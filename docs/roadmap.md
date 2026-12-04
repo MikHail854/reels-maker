@@ -14,6 +14,10 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 | 5 | Mobile apps | backlog | below (may move before 6 — see note) |
 | 6 | Java backend | backlog | below |
 
+## Open questions
+
+- **Product name:** not decided; options, criteria and the rename checklist are in `docs/naming.md`.
+
 ## Product decisions (fixed)
 
 - Core value: **sorting through a whole trip** (culling, duplicates, chapters) + ready posts. Reels build on the same analysis.
