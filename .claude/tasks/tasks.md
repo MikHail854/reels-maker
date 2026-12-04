@@ -18,7 +18,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** `pnpm dev/build/lint/typecheck/test` pass; `core` has no `dom` lib and an ESLint boundary rule (conventions §1).
 
 ## Task 2: Spike — images and I/O throughput
-**Status:** TODO
+**Status:** IN_PROGRESS
 **Depends on:** Task 1
 **Files:**
 - NEW: `spikes/images/` — page: pick a folder → measure per file type: exifr metadata time; embedded-thumbnail presence/size and extract time; `createImageBitmap` with resize (JPEG/PNG/WebP/HEIC-native); libheif-js HEIC decode; 512 px decode; JPEG encode 1080×1350 via OffscreenCanvas; ZIP streaming (client-zip) of 100 JPEGs; `showDirectoryPicker` write + copying originals as streams; video metadata (creation time, GPS, rotation via mediabunny) + poster frame via WebCodecs (H.264, HEVC)
@@ -27,7 +27,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** the decisions in planning §3 (thumbnails, HEIC, directory export, throughput) are recorded with numbers.
 
 ## Task 3: Spike — ML quality and speed
-**Status:** TODO
+**Status:** IN_PROGRESS
 **Depends on:** Task 1
 **Files:**
 - NEW: `spikes/ml/` — page: embeddings for 1000 tier-1 images with 2–3 candidate models (ONNX Runtime Web, WebGPU + WASM); zero-shot with precomputed prompts; aesthetic head; Face Landmarker vs Face Detector speed; **duplicate calibration UI**: shows groups at various thresholds (cosine, dHash, time window) so the product owner can mark right/wrong; junk detection confusion counts
@@ -37,7 +37,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** the model is chosen (license verified), thresholds are calibrated and recorded.
 
 ## Task 4: core — domain types, TripPlan, errors, RNG
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 1
 **Files:**
 - NEW: `packages/core/src/types/media.ts` — `MediaItem`, `CaptureSource` (prd 2.2)
@@ -47,6 +47,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/core/src/types/errors.ts` — `ErrorCode` (prd §4), `AppError`, severity
 - NEW: `packages/core/src/rng.ts` — mulberry32
 - NEW: `packages/core/test/{plan,rng}.test.ts`, `packages/core/test/factories.ts` (item/feature builders)
+- NEW: `@vitest/coverage-v8` + core coverage config (conventions §7, ≥ 90% lines)
 **Done when:** schemas accept valid and reject invalid plans; RNG deterministic; factories ready for later tasks.
 
 ---
@@ -61,6 +62,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/media-web/src/pick.ts` — folder input, recursive drag&drop, multi-select → `File` + `relativePath`
 - NEW: `packages/media-web/src/ingest.ts` — prd 3.1.2–3.1.3, 3.1.5–3.1.8 (types, limits, metadata, `capturedAt` chain, dateRange)
 - NEW: `packages/media-web/src/partialHash.ts` + `packages/core/src/dedupe/exactDup.ts` — prd 3.1.4 (hashing in web, decision in core)
+- NEW: `packages/core/src/time/localWall.ts` — local wall-clock ms of capture (`capturedAt + tzOffsetMin`, else browser offset at ingest) used by `dateRange` (prd 3.1.7) and day boundaries (prd 3.6); `TripSettings.dateRange` is `{ fromWallMs, toWallMs }` inclusive (T4)
 - NEW: tests (Vitest browser mode) on `fixtures/media/` — EXIF with/without offset, GPS, HEIC, iPhone MOV, Android MP4, file without date, oversize mock, duplicate copies
 **Done when:** every 3.1 rule covered; 3000-file limit and exact duplicates verified.
 
@@ -236,9 +238,9 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | # | Task | Phase | Wave | Status | Progress |
 |---|------|-------|------|--------|----------|
 | 1 | Monorepo scaffold | 0 | 1 | DONE | 100% |
-| 2 | Spike: images and I/O | 0 | 2 | TODO | 0% |
-| 3 | Spike: ML quality and speed | 0 | 2 | TODO | 0% |
-| 4 | core: types, TripPlan, errors, RNG | MVP-1 | 2 | TODO | 0% |
+| 2 | Spike: images and I/O | 0 | 2 | IN_PROGRESS | 50% |
+| 3 | Spike: ML quality and speed | 0 | 2 | IN_PROGRESS | 50% |
+| 4 | core: types, TripPlan, errors, RNG | MVP-1 | 2 | DONE | 100% |
 | 5 | Ingest: picking, metadata, exact dups | MVP-1 | 3 | TODO | 0% |
 | 6 | Offline reverse geocoding | MVP-1 | 3 | TODO | 0% |
 | 7 | Looks and LUTs | MVP-1 | 3 | TODO | 0% |
@@ -257,4 +259,4 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **5%** |
+| | **TOTAL** | | | | **9%** |

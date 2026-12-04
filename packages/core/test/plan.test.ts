@@ -1,0 +1,740 @@
+import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
+
+import {
+  AppError,
+  type Chapter,
+  EMPTY_PLAN_OVERRIDES,
+  parsePlanOverrides,
+  parseTripPlan,
+  planOverridesSchema,
+  RECT_EPSILON,
+  type Slide,
+  safeParsePlanOverrides,
+  safeParseTripPlan,
+  type TripPlan,
+  tripPlanSchema,
+} from '../src/index';
+import {
+  makeCarousel,
+  makeChapter,
+  makeExcluded,
+  makeFitSlide,
+  makeOverrides,
+  makePlan,
+  makeSlide,
+  makeSummary,
+} from './factories';
+
+type Schema = { safeParse(value: unknown): z.ZodSafeParseResult<unknown> };
+
+/** `path: code` of every issue reported by `schema` for `value`; empty when valid. */
+function issueKeys(schema: Schema, value: unknown): string[] {
+  const result = schema.safeParse(value);
+  return result.success
+    ? []
+    : result.error.issues.map((i) => `${i.path.map(String).join('.')}: ${i.code}`);
+}
+
+/** `path: code` of every plan issue. */
+function planIssueKeys(value: unknown): string[] {
+  return issueKeys(tripPlanSchema, value);
+}
+
+/** Messages of every plan issue (custom invariants are identified by message). */
+function planIssues(value: unknown): string[] {
+  const result = tripPlanSchema.safeParse(value);
+  return result.success ? [] : result.error.issues.map((i) => i.message);
+}
+
+function overrideIssues(value: unknown): string[] {
+  const result = planOverridesSchema.safeParse(value);
+  return result.success ? [] : result.error.issues.map((i) => i.message);
+}
+
+function withChapter(plan: TripPlan, index: number, patch: Partial<Chapter>): TripPlan {
+  return {
+    ...plan,
+    chapters: plan.chapters.map((c, i) => (i === index ? { ...c, ...patch } : c)),
+  };
+}
+
+/** Plan whose first chapter's carousel is the single `slide`. */
+function withSingleSlide(slide: Slide): TripPlan {
+  return withChapter(makePlan(), 0, { carousel: { coverId: slide.itemId, slides: [slide] } });
+}
+
+function firstChapter(plan: TripPlan): Chapter {
+  const chapter = plan.chapters[0];
+  if (chapter === undefined) throw new Error('plan has no chapters');
+  return chapter;
+}
+
+/** Two 20-photo chapters with a summary of their first photos and `count` alternates. */
+function planWithSummaryAlternates(count: number): TripPlan {
+  const chapters = [makeChapter(1, { photoCount: 20 }), makeChapter(2, { photoCount: 20 })];
+  const summary = makeSummary(chapters);
+  const slideIds = new Set(summary.carousel.slides.map((s) => s.itemId));
+  const alternates = chapters
+    .flatMap((c) => c.itemIds)
+    .filter((id) => !slideIds.has(id))
+    .slice(0, count);
+  return makePlan({ carouselSize: 20, chapters, summary: { ...summary, alternates } });
+}
+
+const SLIDE_COLOR = 'chapters.0.carousel.slides.0.color';
+
+describe('tripPlanSchema — valid plans', () => {
+  // prd 2.3
+  it('accepts a plan when summary is null', () => {
+    expect(planIssueKeys(makePlan())).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.7b
+  it('accepts a plan when it has a summary built from two chapter carousels', () => {
+    const base = makePlan();
+
+    expect(planIssueKeys({ ...base, summary: makeSummary(base.chapters) })).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.8.5
+  it('accepts a fit slide when its crop is the full frame', () => {
+    const chapter = firstChapter(makePlan());
+    const plan = withChapter(makePlan(), 0, {
+      carousel: { coverId: 'ch1-p1', slides: [makeFitSlide('ch1-p1'), makeSlide('ch1-p2')] },
+      alternates: chapter.itemIds.slice(2),
+    });
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.4.4
+  it('accepts excluded items when duplicates carry duplicateOf and other reasons do not', () => {
+    const plan = makePlan({
+      excluded: [
+        makeExcluded('x1', 'near_duplicate', 'ch1-p1'),
+        makeExcluded('x2', 'exact_duplicate', 'ch1-p2'),
+        makeExcluded('x3', 'blurry'),
+      ],
+      undated: ['x3', 'ch1-p1'],
+    });
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.6.5
+  it('accepts a chapter without carousel when it has fewer than 3 photos', () => {
+    const plan = makePlan({
+      chapters: [
+        makeChapter(1),
+        makeChapter(2, { photoCount: 2, videoCount: 1 }),
+        makeChapter(3, { photoCount: 3 }),
+      ],
+    });
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 2.3
+  it('accepts a chapter when it has only videos and no carousel', () => {
+    const plan = makePlan({
+      chapters: [makeChapter(1), makeChapter(2, { photoCount: 0, videoCount: 2 })],
+    });
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 2.1
+  it.each([3, 20])('accepts the plan when carouselSize is the bound %i', (carouselSize) => {
+    const plan = makePlan({
+      carouselSize,
+      chapters: [makeChapter(1, { photoCount: 3 }), makeChapter(2, { photoCount: 3 })],
+    });
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 2.3
+  it('accepts a chapter when dateFrom equals dateTo', () => {
+    const chapter = firstChapter(makePlan());
+
+    expect(planIssueKeys(withChapter(makePlan(), 0, { dateTo: chapter.dateFrom }))).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.6.1
+  it('accepts consecutive chapters when they start at the same time', () => {
+    const plan = makePlan({
+      chapters: [makeChapter(1, { dateFrom: 1000 }), makeChapter(2, { dateFrom: 1000 })],
+    });
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.10
+  it('accepts a place when only the country is known', () => {
+    const plan = withChapter(makePlan(), 0, { place: { name: null, country: 'Georgia' } });
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.10
+  it('accepts a place when only the name is known', () => {
+    const plan = withChapter(makePlan(), 0, { place: { name: 'Tbilisi', country: null } });
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 3.7b.9
+  it('accepts summary alternates when they are kept photos not in the summary', () => {
+    const base = makePlan();
+    const plan = { ...base, summary: { ...makeSummary(base.chapters), alternates: ['ch1-p2'] } };
+
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 3.7b.9
+  it('accepts summary alternates when there are exactly 30', () => {
+    const plan = planWithSummaryAlternates(30);
+
+    expect(plan.summary?.alternates).toHaveLength(30);
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+});
+
+describe('tripPlanSchema — request echo', () => {
+  // prd 2.3
+  it('rejects the plan when version is not 1', () => {
+    expect(planIssueKeys({ ...makePlan(), version: 2 })).toEqual(['version: invalid_value']);
+  });
+
+  // prd 2.1
+  it('rejects the plan when carouselSize is below 3', () => {
+    expect(planIssueKeys(makePlan({ carouselSize: 2 }))).toContain('carouselSize: too_small');
+  });
+
+  // prd 2.1
+  it('rejects the plan when carouselSize is above 20', () => {
+    expect(planIssueKeys(makePlan({ carouselSize: 21 }))).toEqual(['carouselSize: too_big']);
+  });
+
+  // prd 2.1
+  it.each([
+    [-1, 'seed: too_small'],
+    [2 ** 32, 'seed: too_big'],
+    [1.5, 'seed: invalid_type'],
+  ])('rejects the plan when seed is %s', (seed, key) => {
+    expect(planIssueKeys(makePlan({ seed }))).toEqual([key]);
+  });
+
+  // prd 2.1
+  it('rejects the plan when look is unknown', () => {
+    expect(planIssueKeys({ ...makePlan(), look: 'sepia' })).toEqual(['look: invalid_value']);
+  });
+});
+
+describe('tripPlanSchema — carousels', () => {
+  // prd 2.3
+  it('rejects the plan when a carousel has more slides than carouselSize', () => {
+    const plan = makePlan({ carouselSize: 3 });
+
+    expect(planIssues(plan)).toEqual(['carousel slides must not exceed carouselSize']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when the summary has more slides than carouselSize', () => {
+    const base = makePlan({
+      carouselSize: 3,
+      chapters: [makeChapter(1, { photoCount: 3 }), makeChapter(2, { photoCount: 3 })],
+    });
+    const carousel = makeCarousel(['ch1-p1', 'ch1-p2', 'ch2-p1', 'ch2-p2']);
+    const plan = { ...base, summary: { title: 'Trip summary', carousel, alternates: [] } };
+
+    expect(planIssues(plan)).toEqual(['carousel slides must not exceed carouselSize']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when coverId differs from the first slide', () => {
+    const plan = withChapter(makePlan(), 0, {
+      carousel: { coverId: 'ch1-p2', slides: [makeSlide('ch1-p1'), makeSlide('ch1-p2')] },
+    });
+
+    expect(planIssues(plan)).toContain('coverId must equal slides[0].itemId');
+  });
+
+  // prd 2.3
+  it('rejects the plan when a carousel has no slides', () => {
+    const plan = withChapter(makePlan(), 0, { carousel: { coverId: 'ch1-p1', slides: [] } });
+
+    expect(planIssueKeys(plan)).toContain('chapters.0.carousel.slides: too_small');
+  });
+
+  // prd 2.3
+  it('rejects the plan when slide itemIds repeat within a carousel', () => {
+    const plan = withChapter(makePlan(), 0, {
+      carousel: { coverId: 'ch1-p1', slides: [makeSlide('ch1-p1'), makeSlide('ch1-p1')] },
+    });
+
+    expect(planIssues(plan)).toContain('carousel slide itemIds must be unique');
+  });
+
+  // prd 2.3
+  it('rejects the plan when a chapter slide is not a kept photo of that chapter', () => {
+    const plan = withChapter(makePlan(), 0, {
+      carousel: { coverId: 'ch1-p1', slides: [makeSlide('ch1-p1'), makeSlide('ch2-p1')] },
+    });
+
+    expect(planIssues(plan)).toContain('carousel slide must be a kept photo of its chapter');
+  });
+
+  // prd 2.3: videos are never carousel slides
+  it('rejects a chapter carousel when a slide is a video', () => {
+    const chapter = makeChapter(1, { videoCount: 1 });
+    const plan = withChapter(makePlan(), 0, {
+      ...chapter,
+      carousel: makeCarousel(['ch1-p1', 'ch1-v1']),
+    });
+
+    expect(planIssues(plan)).toEqual(['carousel slide must be a kept photo of its chapter']);
+  });
+
+  // prd 3.7.5
+  it('rejects the plan when chapter alternates repeat a carousel slide', () => {
+    const plan = withChapter(makePlan(), 0, { alternates: ['ch1-p1'] });
+
+    expect(planIssues(plan)).toEqual(['alternates must not repeat a slide']);
+  });
+
+  // prd 3.7.5
+  it('rejects the plan when chapter alternates repeat an id', () => {
+    const plan = withChapter(makePlan(), 0, {
+      carousel: makeCarousel(['ch1-p1', 'ch1-p2']),
+      alternates: ['ch1-p3', 'ch1-p3'],
+    });
+
+    expect(planIssues(plan)).toEqual(['chapter alternates must be unique']);
+  });
+});
+
+describe('tripPlanSchema — summary', () => {
+  // prd 2.3, prd 3.7b.3
+  it('rejects the plan when a summary slide is not a kept photo of any chapter', () => {
+    const base = makePlan();
+    const summary = { ...makeSummary(base.chapters), carousel: makeCarousel(['ghost']) };
+
+    expect(planIssues({ ...base, summary })).toEqual([
+      'summary slide must be a kept photo of some chapter',
+    ]);
+  });
+
+  // prd 3.7b.1
+  it('rejects the plan when it has a summary but fewer than 2 chapter carousels', () => {
+    const base = makePlan({ chapters: [makeChapter(1), makeChapter(2, { photoCount: 2 })] });
+    const plan = { ...base, summary: makeSummary(base.chapters) };
+
+    expect(planIssues(plan)).toEqual(['summary requires at least 2 chapters with carousels']);
+  });
+
+  // prd 3.7b.9
+  it('rejects the plan when summary alternates repeat a summary slide', () => {
+    const base = makePlan();
+    const plan = { ...base, summary: { ...makeSummary(base.chapters), alternates: ['ch1-p1'] } };
+
+    expect(planIssues(plan)).toEqual(['alternates must not repeat a slide']);
+  });
+
+  // prd 3.7b.9
+  it('rejects summary alternates when there are more than 30', () => {
+    expect(planIssueKeys(planWithSummaryAlternates(31))).toEqual(['summary.alternates: too_big']);
+  });
+
+  // prd 3.7b.9
+  it('rejects summary alternates when they repeat an id', () => {
+    const base = makePlan();
+    const summary = { ...makeSummary(base.chapters), alternates: ['ch1-p2', 'ch1-p2'] };
+
+    expect(planIssues({ ...base, summary })).toEqual(['summary alternates must be unique']);
+  });
+
+  // prd 3.7b.9
+  it('rejects summary alternates when one is not a kept photo', () => {
+    const base = makePlan({ excluded: [makeExcluded('x1', 'dark')] });
+    const summary = { ...makeSummary(base.chapters), alternates: ['x1'] };
+
+    expect(planIssues({ ...base, summary })).toEqual([
+      'summary alternate must be a kept photo of some chapter',
+    ]);
+  });
+});
+
+describe('tripPlanSchema — chapters', () => {
+  // prd 2.3
+  it('rejects the plan when chapter ids repeat', () => {
+    const plan = withChapter(makePlan(), 1, { id: 'chapter-1' });
+
+    expect(planIssues(plan)).toEqual(['chapter ids must be unique']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when a chapter uses the reserved id "summary"', () => {
+    const plan = withChapter(makePlan(), 0, { id: 'summary' });
+
+    expect(planIssues(plan)).toEqual(['chapter id "summary" is reserved for the summary']);
+  });
+
+  // prd 2.3, prd 3.6.1
+  it('rejects the plan when chapters are not chronological', () => {
+    const base = makePlan();
+    const plan = { ...base, chapters: [...base.chapters].reverse() };
+
+    expect(planIssues(plan)).toEqual(['chapters must be chronological']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when a chapter ends before it starts', () => {
+    const chapter = firstChapter(makePlan());
+    const plan = withChapter(makePlan(), 0, { dateTo: chapter.dateFrom - 1 });
+
+    expect(planIssues(plan)).toEqual(['chapter dateFrom must be <= dateTo']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when an item belongs to two chapters', () => {
+    const plan = withChapter(makePlan(), 1, { videoIds: ['ch1-p4'] });
+
+    expect(planIssues(plan)).toEqual(['an item must belong to one chapter']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when chapter itemIds repeat', () => {
+    const chapter = firstChapter(makePlan());
+    const plan = withChapter(makePlan(), 0, { itemIds: [...chapter.itemIds, 'ch1-p1'] });
+
+    expect(planIssues(plan)).toEqual(['chapter itemIds must be unique']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when chapter videoIds repeat', () => {
+    const plan = withChapter(makePlan(), 0, { videoIds: ['ch1-v1', 'ch1-v1'] });
+
+    expect(planIssues(plan)).toEqual(['chapter videoIds must be unique']);
+  });
+
+  // prd 2.3
+  it('rejects a chapter when an id is both a photo and a video', () => {
+    const plan = withChapter(makePlan(), 0, { videoIds: ['ch1-p2'] });
+
+    expect(planIssues(plan)).toEqual(['chapter videoIds must not repeat itemIds']);
+  });
+
+  // prd 2.3
+  it('rejects a chapter when it has no kept photos or videos', () => {
+    const plan = withChapter(makePlan(), 0, { itemIds: [], videoIds: [], carousel: null });
+
+    expect(planIssues(plan)).toEqual(['chapter must contain a kept item']);
+  });
+
+  // prd 2.3, prd 3.10
+  it('rejects a place when both name and country are null', () => {
+    const plan = withChapter(makePlan(), 0, { place: { name: null, country: null } });
+
+    expect(planIssues(plan)).toEqual(['place needs a name or a country']);
+  });
+
+  // prd 2.3, prd 3.10
+  it('rejects a place when the country is an empty string', () => {
+    const plan = withChapter(makePlan(), 0, { place: { name: 'Tbilisi', country: '' } });
+
+    expect(planIssueKeys(plan)).toEqual(['chapters.0.place.country: too_small']);
+  });
+});
+
+describe('tripPlanSchema — excluded and undated', () => {
+  // prd 2.3
+  it('rejects the plan when an item is both kept and excluded', () => {
+    const plan = makePlan({ excluded: [makeExcluded('ch2-p3', 'dark')] });
+
+    expect(planIssues(plan)).toEqual(['an item cannot be both kept and excluded']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when an item is excluded twice', () => {
+    const plan = makePlan({ excluded: [makeExcluded('x1', 'dark'), makeExcluded('x1', 'blurry')] });
+
+    expect(planIssues(plan)).toEqual(['excluded itemIds must be unique']);
+  });
+
+  // prd 2.3
+  it('rejects the plan when undated itemIds repeat', () => {
+    expect(planIssues(makePlan({ undated: ['x1', 'x1'] }))).toEqual([
+      'undated itemIds must be unique',
+    ]);
+  });
+
+  // prd 2.3, prd 3.4.4
+  it('rejects an excluded item when a duplicate reason lacks duplicateOf', () => {
+    const plan = makePlan({ excluded: [makeExcluded('x1', 'near_duplicate')] });
+
+    expect(planIssueKeys(plan)).toEqual(['excluded.0.duplicateOf: invalid_type']);
+  });
+
+  // prd 2.3
+  it('rejects an excluded item when a non-duplicate reason carries duplicateOf', () => {
+    const plan = makePlan({ excluded: [makeExcluded('x1', 'blurry', 'ch1-p1')] });
+
+    expect(planIssueKeys(plan)).toEqual(['excluded.0: unrecognized_keys']);
+  });
+
+  // prd 2.3
+  it('rejects an excluded item when it is a duplicate of itself', () => {
+    const plan = makePlan({ excluded: [makeExcluded('x1', 'exact_duplicate', 'x1')] });
+
+    expect(planIssues(plan)).toEqual(['an item cannot be a duplicate of itself']);
+  });
+
+  // prd 2.3
+  it('rejects an excluded item when the reason is unknown', () => {
+    const plan = { ...makePlan(), excluded: [{ itemId: 'x1', reason: 'ugly' }] };
+
+    expect(planIssueKeys(plan)).toEqual(['excluded.0.reason: invalid_union']);
+  });
+});
+
+describe('tripPlanSchema — slide framing and color', () => {
+  // prd 2.3, prd 3.8.5
+  it('rejects a fit slide when its crop is not the full frame', () => {
+    const plan = withSingleSlide({ ...makeSlide('ch1-p1'), mode: 'fit' });
+
+    expect(planIssues(plan)).toEqual(['fit slide crop must be the full frame']);
+  });
+
+  // prd 2.3
+  it('rejects a crop when it leaves the frame horizontally', () => {
+    const plan = withSingleSlide(makeSlide('ch1-p1', { crop: { x: 0.5, y: 0, w: 0.6, h: 1 } }));
+
+    expect(planIssues(plan)).toEqual(['rect must fit horizontally: x + w <= 1']);
+  });
+
+  // prd 2.3
+  it('rejects a crop when it leaves the frame vertically', () => {
+    const plan = withSingleSlide(makeSlide('ch1-p1', { crop: { x: 0, y: 0.2, w: 0.5, h: 0.9 } }));
+
+    expect(planIssues(plan)).toEqual(['rect must fit vertically: y + h <= 1']);
+  });
+
+  // prd 2.3: RECT_EPSILON absorbs float rounding (0.07 + (0.93 + (0.1 + 0.2 - 0.3)) > 1)
+  it('accepts a crop when x + w exceeds 1 only by float rounding', () => {
+    const w = 0.93 + (0.1 + 0.2 - 0.3);
+    const plan = withSingleSlide(makeSlide('ch1-p1', { crop: { x: 0.07, y: 0, w, h: 1 } }));
+
+    expect(0.07 + w).toBeGreaterThan(1);
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 2.3
+  it('rejects a crop when x + w exceeds 1 by more than RECT_EPSILON', () => {
+    const w = 0.93 + 2 * RECT_EPSILON;
+    const plan = withSingleSlide(makeSlide('ch1-p1', { crop: { x: 0.07, y: 0, w, h: 1 } }));
+
+    expect(planIssues(plan)).toEqual(['rect must fit horizontally: x + w <= 1']);
+  });
+
+  // prd 2.3
+  it('rejects a crop when its width is zero', () => {
+    const plan = withSingleSlide(makeSlide('ch1-p1', { crop: { x: 0, y: 0, w: 0, h: 1 } }));
+
+    expect(planIssueKeys(plan)).toEqual(['chapters.0.carousel.slides.0.crop.w: too_small']);
+  });
+
+  // prd 3.8.6
+  it.each([
+    [[1, 1.09, 1], `${SLIDE_COLOR}.wbGain.1: too_big`],
+    [[0.91, 1, 1], `${SLIDE_COLOR}.wbGain.0: too_small`],
+  ] as const)('rejects a slide when wbGain is %j', (wbGain, key) => {
+    const plan = withSingleSlide(makeSlide('ch1-p1', { color: { wbGain, exposureGain: 1 } }));
+
+    expect(planIssueKeys(plan)).toEqual([key]);
+  });
+
+  // prd 3.8.6
+  it.each([
+    [0.79, `${SLIDE_COLOR}.exposureGain: too_small`],
+    [1.26, `${SLIDE_COLOR}.exposureGain: too_big`],
+  ])('rejects a slide when exposureGain is %s', (exposureGain, key) => {
+    const color = { wbGain: [1, 1, 1] as const, exposureGain };
+    const plan = withSingleSlide(makeSlide('ch1-p1', { color }));
+
+    expect(planIssueKeys(plan)).toEqual([key]);
+  });
+
+  // prd 3.8.6
+  it.each([
+    [[0.92, 1.08, 1], 1.25],
+    [[1, 1, 1], 0.8],
+  ] as const)(
+    'accepts a slide when gains sit on the PRD bounds (wb %j, exposure %s)',
+    (wbGain, exposureGain) => {
+      const plan = withSingleSlide(makeSlide('ch1-p1', { color: { wbGain, exposureGain } }));
+
+      expect(planIssueKeys(plan)).toEqual([]);
+    },
+  );
+});
+
+describe('parseTripPlan', () => {
+  // prd 2.3
+  it('returns the plan when it is valid', () => {
+    const plan = makePlan();
+
+    expect(parseTripPlan(plan)).toEqual(plan);
+  });
+
+  // prd §4 E_INTERNAL
+  it('throws AppError E_INTERNAL with the zod error as cause when the plan is invalid', () => {
+    const invalid = makePlan({ undated: ['x1', 'x1'] });
+
+    let caught: unknown;
+    try {
+      parseTripPlan(invalid);
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(AppError);
+    const appError = caught as AppError;
+    expect(appError.code).toBe('E_INTERNAL');
+    expect(appError.severity).toBe('blocking');
+    expect(appError.cause).toBeInstanceOf(z.ZodError);
+    expect(appError.details).toEqual({
+      contract: 'TripPlan',
+      issueCount: 1,
+      firstIssue: 'undated.1: undated itemIds must be unique',
+    });
+  });
+
+  // prd §4 E_INTERNAL
+  it('throws AppError E_INTERNAL when the input is not an object', () => {
+    expect(() => parseTripPlan('plan')).toThrow(expect.objectContaining({ code: 'E_INTERNAL' }));
+  });
+});
+
+describe('safeParseTripPlan', () => {
+  // prd 2.3
+  it('returns ok with the plan when it is valid', () => {
+    const plan = makePlan();
+
+    expect(safeParseTripPlan(plan)).toEqual({ ok: true, value: plan });
+  });
+
+  // prd §4 E_INTERNAL
+  it('returns an E_INTERNAL error when the plan is invalid', () => {
+    const result = safeParseTripPlan({});
+
+    expect(result.ok ? null : result.error.code).toBe('E_INTERNAL');
+  });
+});
+
+describe('planOverridesSchema', () => {
+  // prd 2.3
+  it('accepts overrides when they are empty', () => {
+    expect(overrideIssues(EMPTY_PLAN_OVERRIDES)).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.11.2
+  it('accepts every carousel edit when keyed by a chapter id and by "summary"', () => {
+    const overrides = makeOverrides({
+      carousels: {
+        'chapter-1': {
+          slideOrder: ['b', 'a', 'c'],
+          removed: ['d'],
+          replaced: { e: 'f' },
+          coverId: 'b',
+          modes: { a: 'fit', b: 'crop' },
+          title: 'Old town',
+          excludedFromExport: false,
+        },
+        summary: { excludedFromExport: true, title: 'Best of' },
+      },
+      restored: ['x1'],
+    });
+
+    expect(overrideIssues(overrides)).toEqual([]);
+  });
+
+  // prd 2.3
+  it('rejects overrides when version is missing', () => {
+    expect(issueKeys(planOverridesSchema, { carousels: {}, restored: [] })).toEqual([
+      'version: invalid_value',
+    ]);
+  });
+
+  // prd 2.3
+  it('rejects overrides when slideOrder repeats an id', () => {
+    const overrides = makeOverrides({ carousels: { summary: { slideOrder: ['a', 'a'] } } });
+
+    expect(overrideIssues(overrides)).toEqual(['slideOrder ids must be unique']);
+  });
+
+  // prd 2.3
+  it('rejects overrides when removed repeats an id', () => {
+    const overrides = makeOverrides({ carousels: { 'chapter-1': { removed: ['a', 'a'] } } });
+
+    expect(overrideIssues(overrides)).toEqual(['removed ids must be unique']);
+  });
+
+  // prd 2.3
+  it('rejects overrides when an item replaces itself', () => {
+    const overrides = makeOverrides({ carousels: { 'chapter-1': { replaced: { a: 'a' } } } });
+
+    expect(overrideIssues(overrides)).toEqual(['an item cannot replace itself']);
+  });
+
+  // prd 2.3
+  it('rejects overrides when a slide mode is unknown', () => {
+    const overrides = {
+      version: 1,
+      carousels: { 'chapter-1': { modes: { a: 'zoom' } } },
+      restored: [],
+    };
+
+    expect(issueKeys(planOverridesSchema, overrides)).toEqual([
+      'carousels.chapter-1.modes.a: invalid_value',
+    ]);
+  });
+
+  // prd 2.3
+  it('rejects overrides when the title is empty', () => {
+    const overrides = makeOverrides({ carousels: { 'chapter-1': { title: '' } } });
+
+    expect(issueKeys(planOverridesSchema, overrides)).toEqual([
+      'carousels.chapter-1.title: too_small',
+    ]);
+  });
+
+  // prd 3.11.3
+  it('rejects overrides when restored repeats an id', () => {
+    const overrides = makeOverrides({ restored: ['x1', 'x1'] });
+
+    expect(overrideIssues(overrides)).toEqual(['restored ids must be unique']);
+  });
+});
+
+describe('parsePlanOverrides', () => {
+  // prd 2.3
+  it('returns the overrides when they are valid', () => {
+    expect(parsePlanOverrides(EMPTY_PLAN_OVERRIDES)).toEqual(EMPTY_PLAN_OVERRIDES);
+  });
+
+  // prd §4 E_INTERNAL
+  it('throws AppError E_INTERNAL when the overrides are invalid', () => {
+    expect(() => parsePlanOverrides({ version: 2 })).toThrow(
+      expect.objectContaining({ code: 'E_INTERNAL' }),
+    );
+  });
+
+  // prd §4 E_INTERNAL
+  it('returns an E_INTERNAL error from the safe variant when the overrides are invalid', () => {
+    const result = safeParsePlanOverrides(null);
+
+    expect(result.ok ? null : result.error.code).toBe('E_INTERNAL');
+  });
+});

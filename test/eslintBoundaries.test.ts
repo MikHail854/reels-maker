@@ -55,7 +55,7 @@ async function lintRuleIds(location: string, code: string, relPath?: string): Pr
 }
 
 function importing(specifier: string): string {
-  return `import { PACKAGE_NAME } from '${specifier}';\n\nexport const probe = PACKAGE_NAME;\n`;
+  return `import { ERROR_CODES } from '${specifier}';\n\nexport const probe = ERROR_CODES;\n`;
 }
 
 describe('eslint boundaries: core', () => {

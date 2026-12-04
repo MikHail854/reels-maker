@@ -1,0 +1,485 @@
+import { z } from 'zod';
+
+import {
+  EXPOSURE_GAIN_MAX,
+  EXPOSURE_GAIN_MIN,
+  SUMMARY_ALTERNATES_MAX,
+  WB_GAIN_MAX,
+  WB_GAIN_MIN,
+} from '../constants';
+import { type Rect, rectSchema } from './geometry';
+import { type ParseResult, parseWith, safeParseWith } from './parse';
+import type { DeepReadonly } from './readonly';
+import { carouselSizeSchema, lookSchema, seedSchema } from './request';
+
+/** Overrides key of the trip summary carousel; therefore no chapter may use this id (prd 2.3). */
+export const SUMMARY_KEY = 'summary';
+
+/** Reasons that require `duplicateOf` (prd 2.3, prd 3.1.4, prd 3.4.4). */
+export const DUPLICATE_REASONS = ['exact_duplicate', 'near_duplicate'] as const;
+
+/** Reasons that must not carry `duplicateOf` (prd 2.3). */
+export const NON_DUPLICATE_REASONS = [
+  'screenshot',
+  'document',
+  'blurry',
+  'dark',
+  'accidental',
+  'out_of_range',
+  'unsupported',
+  'decode_failed',
+] as const;
+
+/** Why an item is not used (prd 2.3). */
+export const EXCLUDE_REASONS = [...DUPLICATE_REASONS, ...NON_DUPLICATE_REASONS] as const;
+
+/** Exclusion reason (prd 2.3). */
+export type ExcludeReason = (typeof EXCLUDE_REASONS)[number];
+
+const itemIdSchema = z.string().min(1);
+/** Epoch ms (UTC instant). */
+const epochMsSchema = z.number().int();
+const wbGainSchema = z.number().min(WB_GAIN_MIN).max(WB_GAIN_MAX);
+
+/** Slide framing mode (prd 2.3, prd 3.8). */
+export const SLIDE_MODES = ['crop', 'fit'] as const;
+
+/** Slide framing mode. */
+export type SlideMode = (typeof SLIDE_MODES)[number];
+
+function isFullFrame(r: Rect): boolean {
+  return r.x === 0 && r.y === 0 && r.w === 1 && r.h === 1;
+}
+
+/** Per-slide color normalization (prd 3.8.6): gains clamped to their PRD ranges. */
+export const slideColorSchema = z.object({
+  wbGain: z.tuple([wbGainSchema, wbGainSchema, wbGainSchema]),
+  exposureGain: z.number().min(EXPOSURE_GAIN_MIN).max(EXPOSURE_GAIN_MAX),
+});
+
+/**
+ * One carousel slide (prd 2.3): `crop` is a normalized source rect; a `fit` slide uses the full
+ * frame (prd 3.8.5).
+ */
+export const slideSchema = z
+  .object({
+    itemId: itemIdSchema,
+    mode: z.enum(SLIDE_MODES),
+    crop: rectSchema,
+    color: slideColorSchema,
+  })
+  .refine((s) => s.mode !== 'fit' || isFullFrame(s.crop), {
+    message: 'fit slide crop must be the full frame',
+    path: ['crop'],
+  });
+
+/** Carousel (prd 2.3): `slides[0]` is the cover, so `coverId === slides[0].itemId`; ids unique. */
+export const carouselSchema = z
+  .object({
+    coverId: itemIdSchema,
+    slides: z.array(slideSchema).min(1),
+  })
+  .superRefine((c, ctx) => {
+    if (c.slides[0]?.itemId !== c.coverId) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'coverId must equal slides[0].itemId',
+        path: ['coverId'],
+      });
+    }
+    addDuplicateIssues(
+      c.slides.map((s) => s.itemId),
+      ctx,
+      ['slides'],
+      'carousel slide itemIds must be unique',
+    );
+  });
+
+/**
+ * Chapter place from offline reverse geocoding (prd 2.3, prd 3.6.4, prd 3.10): a city `name` and its
+ * `country`; country-only lookups (no city within 50 km) give `{ name: null, country }`. At least
+ * one of the two is set; no place at all is `Chapter.place = null`.
+ */
+export const placeSchema = z
+  .object({
+    name: z.string().min(1).nullable(),
+    country: z.string().min(1).nullable(),
+  })
+  .refine((p) => p.name !== null || p.country !== null, {
+    message: 'place needs a name or a country',
+    path: ['name'],
+  });
+
+/**
+ * Chapter (prd 2.3, prd 3.6). `itemIds` = kept photos, `videoIds` = kept videos — disjoint, both
+ * chronological, together non-empty; `dateFrom`/`dateTo` are epoch ms. Carousel slides come from
+ * `itemIds` only (videos are never slides); `alternates` (prd 3.7.5) never repeat a carousel slide.
+ */
+export const chapterSchema = z
+  .object({
+    id: z
+      .string()
+      .min(1)
+      .refine((id) => id !== SUMMARY_KEY, {
+        message: `chapter id "${SUMMARY_KEY}" is reserved for the summary`,
+      }),
+    title: z.string().min(1),
+    place: placeSchema.nullable(),
+    dateFrom: epochMsSchema,
+    dateTo: epochMsSchema,
+    itemIds: z.array(itemIdSchema),
+    videoIds: z.array(itemIdSchema),
+    carousel: carouselSchema.nullable(),
+    alternates: z.array(itemIdSchema),
+  })
+  .superRefine((ch, ctx) => {
+    if (ch.dateFrom > ch.dateTo) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'chapter dateFrom must be <= dateTo',
+        path: ['dateTo'],
+      });
+    }
+    addDuplicateIssues(ch.itemIds, ctx, ['itemIds'], 'chapter itemIds must be unique');
+    addDuplicateIssues(ch.videoIds, ctx, ['videoIds'], 'chapter videoIds must be unique');
+    addDuplicateIssues(ch.alternates, ctx, ['alternates'], 'chapter alternates must be unique');
+    if (ch.itemIds.length + ch.videoIds.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'chapter must contain a kept item',
+        path: ['itemIds'],
+      });
+    }
+    const photoIds = new Set(ch.itemIds);
+    ch.videoIds.forEach((id, i) => {
+      if (photoIds.has(id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'chapter videoIds must not repeat itemIds',
+          path: ['videoIds', i],
+        });
+      }
+    });
+    if (ch.carousel !== null) {
+      addSubsetIssues(
+        ch.carousel.slides.map((s) => s.itemId),
+        photoIds,
+        ctx,
+        ['carousel', 'slides'],
+        'carousel slide must be a kept photo of its chapter',
+      );
+      addAlternateIssues(ch.alternates, ch.carousel, ctx);
+    }
+  });
+
+/**
+ * Trip summary "best of" (prd 3.7b). Slides come from the kept photos of any chapter;
+ * `alternates` (prd 3.7b.9) are at most {@link SUMMARY_ALTERNATES_MAX} kept photos not in it.
+ */
+export const summarySchema = z
+  .object({
+    title: z.string().min(1),
+    carousel: carouselSchema,
+    alternates: z.array(itemIdSchema).max(SUMMARY_ALTERNATES_MAX),
+  })
+  .superRefine((s, ctx) => {
+    addDuplicateIssues(s.alternates, ctx, ['alternates'], 'summary alternates must be unique');
+    addAlternateIssues(s.alternates, s.carousel, ctx);
+  });
+
+/**
+ * Excluded item (prd 2.3): `duplicateOf` is required for duplicate reasons and forbidden otherwise.
+ */
+export const excludedItemSchema = z.discriminatedUnion('reason', [
+  z
+    .object({
+      itemId: itemIdSchema,
+      reason: z.enum(DUPLICATE_REASONS),
+      duplicateOf: itemIdSchema,
+    })
+    .refine((e) => e.duplicateOf !== e.itemId, {
+      message: 'an item cannot be a duplicate of itself',
+      path: ['duplicateOf'],
+    }),
+  z.strictObject({
+    itemId: itemIdSchema,
+    reason: z.enum(NON_DUPLICATE_REASONS),
+  }),
+]);
+
+const tripPlanObjectSchema = z.object({
+  version: z.literal(1),
+  seed: seedSchema,
+  look: lookSchema,
+  carouselSize: carouselSizeSchema,
+  chapters: z.array(chapterSchema),
+  summary: summarySchema.nullable(),
+  excluded: z.array(excludedItemSchema),
+  undated: z.array(itemIdSchema),
+});
+
+/**
+ * TripPlan — the central contract core → UI → export (prd 2.3). Cross-field invariants:
+ * chapter ids unique and not `"summary"`; chapters chronological; an item belongs to one chapter;
+ * slides ≤ `carouselSize`; summary slides and alternates are kept photos of some chapter; a summary exists only
+ * with ≥ 2 chapter carousels (prd 3.7b.1); an item is never both kept and excluded; excluded and
+ * undated ids are unique.
+ */
+export const tripPlanSchema = tripPlanObjectSchema.superRefine((plan, ctx) => {
+  checkChapters(plan.chapters, ctx);
+  checkCarouselSizes(plan, ctx);
+  checkSummary(plan, ctx);
+  checkExcluded(plan, ctx);
+  addDuplicateIssues(plan.undated, ctx, ['undated'], 'undated itemIds must be unique');
+});
+
+/** Slide color normalization (prd 3.8.6). */
+export type SlideColor = DeepReadonly<z.output<typeof slideColorSchema>>;
+/** One carousel slide (prd 2.3). */
+export type Slide = DeepReadonly<z.output<typeof slideSchema>>;
+/** Carousel; `slides[0]` is the cover (prd 2.3). */
+export type Carousel = DeepReadonly<z.output<typeof carouselSchema>>;
+/** Chapter place (prd 3.6.4). */
+export type Place = DeepReadonly<z.output<typeof placeSchema>>;
+/** Trip chapter (prd 2.3). */
+export type Chapter = DeepReadonly<z.output<typeof chapterSchema>>;
+/** Trip summary carousel (prd 3.7b). */
+export type TripSummary = DeepReadonly<z.output<typeof summarySchema>>;
+/** Excluded item with reason (prd 2.3). */
+export type ExcludedItem = DeepReadonly<z.output<typeof excludedItemSchema>>;
+/** The trip plan (prd 2.3). */
+export type TripPlan = DeepReadonly<z.output<typeof tripPlanSchema>>;
+
+/**
+ * User edits of one carousel (a chapter or the summary), applied on top of a generated plan
+ * (prd 2.3, prd 3.11.2). All fields optional; ids that no longer exist after regeneration are
+ * ignored on apply (Task 18):
+ * - `replaced`: old slide itemId → new itemId (from alternates);
+ * - `removed`: slide itemIds dropped from the carousel;
+ * - `slideOrder`: desired order of the resulting slide itemIds (after replace/remove);
+ * - `coverId`: the chosen cover (moved to slide 0);
+ * - `modes`: itemId → forced `crop`/`fit`;
+ * - `title`: renamed chapter / summary title;
+ * - `excludedFromExport`: the whole carousel is skipped by export.
+ *
+ * The schema validates shape only. Precedence between fields (e.g. a `coverId` that was also
+ * `removed`) and dropping of inconsistent or stale entries are decided by the applier (Task 18).
+ */
+export const carouselOverrideSchema = z
+  .object({
+    slideOrder: z.array(itemIdSchema).optional(),
+    removed: z.array(itemIdSchema).optional(),
+    replaced: z.record(itemIdSchema, itemIdSchema).optional(),
+    coverId: itemIdSchema.optional(),
+    modes: z.record(itemIdSchema, z.enum(SLIDE_MODES)).optional(),
+    title: z.string().min(1).optional(),
+    excludedFromExport: z.boolean().optional(),
+  })
+  .superRefine((o, ctx) => {
+    addDuplicateIssues(o.slideOrder ?? [], ctx, ['slideOrder'], 'slideOrder ids must be unique');
+    addDuplicateIssues(o.removed ?? [], ctx, ['removed'], 'removed ids must be unique');
+    for (const [from, to] of Object.entries(o.replaced ?? {})) {
+      if (from === to) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'an item cannot replace itself',
+          path: ['replaced', from],
+        });
+      }
+    }
+  });
+
+/**
+ * User overrides of a plan (prd 2.3), persisted per trip (prd 3.9.2).
+ * `carousels` is keyed by chapter id or {@link SUMMARY_KEY}; `restored` lists excluded items the
+ * user brought back (prd 3.11.3).
+ */
+export const planOverridesSchema = z
+  .object({
+    version: z.literal(1),
+    carousels: z.record(z.string().min(1), carouselOverrideSchema),
+    restored: z.array(itemIdSchema),
+  })
+  .superRefine((o, ctx) => {
+    addDuplicateIssues(o.restored, ctx, ['restored'], 'restored ids must be unique');
+  });
+
+/** Edits of one carousel (prd 2.3). */
+export type CarouselOverride = DeepReadonly<z.output<typeof carouselOverrideSchema>>;
+/** User overrides of a plan (prd 2.3). */
+export type PlanOverrides = DeepReadonly<z.output<typeof planOverridesSchema>>;
+
+/** Empty overrides (no user edits). */
+export const EMPTY_PLAN_OVERRIDES: PlanOverrides = Object.freeze({
+  version: 1,
+  carousels: Object.freeze({}),
+  restored: Object.freeze([]),
+});
+
+/**
+ * Validates a TripPlan (prd 2.3).
+ *
+ * @throws AppError `E_INTERNAL` (prd §4 "invalid plan") with the `ZodError` as `cause`
+ */
+export function parseTripPlan(value: unknown): TripPlan {
+  return parseWith(tripPlanSchema, value, 'TripPlan');
+}
+
+/** Non-throwing {@link parseTripPlan}: returns the plan or an `E_INTERNAL` AppError. */
+export function safeParseTripPlan(value: unknown): ParseResult<TripPlan> {
+  return safeParseWith(tripPlanSchema, value, 'TripPlan');
+}
+
+/**
+ * Validates plan overrides (prd 2.3), e.g. restored from IndexedDB.
+ *
+ * @throws AppError `E_INTERNAL` with the `ZodError` as `cause`
+ */
+export function parsePlanOverrides(value: unknown): PlanOverrides {
+  return parseWith(planOverridesSchema, value, 'PlanOverrides');
+}
+
+/** Non-throwing {@link parsePlanOverrides}. */
+export function safeParsePlanOverrides(value: unknown): ParseResult<PlanOverrides> {
+  return safeParseWith(planOverridesSchema, value, 'PlanOverrides');
+}
+
+// --- invariant helpers -------------------------------------------------------------------------
+
+type Ctx = z.RefinementCtx;
+type Path = ReadonlyArray<string | number>;
+type RawPlan = z.output<typeof tripPlanObjectSchema>;
+
+function addDuplicateIssues(
+  ids: ReadonlyArray<string>,
+  ctx: Ctx,
+  path: Path,
+  message: string,
+): void {
+  const seen = new Set<string>();
+  ids.forEach((id, i) => {
+    if (seen.has(id)) ctx.addIssue({ code: 'custom', message, path: [...path, i] });
+    seen.add(id);
+  });
+}
+
+function addSubsetIssues(
+  ids: ReadonlyArray<string>,
+  allowed: ReadonlySet<string>,
+  ctx: Ctx,
+  path: Path,
+  message: string,
+): void {
+  ids.forEach((id, i) => {
+    if (!allowed.has(id)) ctx.addIssue({ code: 'custom', message, path: [...path, i] });
+  });
+}
+
+function addAlternateIssues(
+  alternates: ReadonlyArray<string>,
+  carousel: z.output<typeof carouselSchema>,
+  ctx: Ctx,
+): void {
+  const slideIds = new Set(carousel.slides.map((s) => s.itemId));
+  alternates.forEach((id, i) => {
+    if (slideIds.has(id)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'alternates must not repeat a slide',
+        path: ['alternates', i],
+      });
+    }
+  });
+}
+
+function keptIds(chapter: z.output<typeof chapterSchema>): string[] {
+  return [...chapter.itemIds, ...chapter.videoIds];
+}
+
+function checkChapters(chapters: RawPlan['chapters'], ctx: Ctx): void {
+  addDuplicateIssues(
+    chapters.map((c) => c.id),
+    ctx,
+    ['chapters'],
+    'chapter ids must be unique',
+  );
+  const owner = new Map<string, number>();
+  chapters.forEach((chapter, i) => {
+    const prev = chapters[i - 1];
+    if (prev !== undefined && chapter.dateFrom < prev.dateFrom) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'chapters must be chronological',
+        path: ['chapters', i, 'dateFrom'],
+      });
+    }
+    for (const id of new Set(keptIds(chapter))) {
+      if (owner.has(id) && owner.get(id) !== i) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'an item must belong to one chapter',
+          path: ['chapters', i],
+        });
+      }
+      owner.set(id, i);
+    }
+  });
+}
+
+function checkCarouselSizes(plan: RawPlan, ctx: Ctx): void {
+  const message = 'carousel slides must not exceed carouselSize';
+  plan.chapters.forEach((chapter, i) => {
+    if (chapter.carousel !== null && chapter.carousel.slides.length > plan.carouselSize) {
+      ctx.addIssue({ code: 'custom', message, path: ['chapters', i, 'carousel', 'slides'] });
+    }
+  });
+  if (plan.summary !== null && plan.summary.carousel.slides.length > plan.carouselSize) {
+    ctx.addIssue({ code: 'custom', message, path: ['summary', 'carousel', 'slides'] });
+  }
+}
+
+function checkSummary(plan: RawPlan, ctx: Ctx): void {
+  if (plan.summary === null) return;
+  const withCarousel = plan.chapters.filter((c) => c.carousel !== null).length;
+  if (withCarousel < 2) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'summary requires at least 2 chapters with carousels', // prd 3.7b.1
+      path: ['summary'],
+    });
+  }
+  const keptPhotos = new Set(plan.chapters.flatMap((c) => c.itemIds));
+  addSubsetIssues(
+    plan.summary.carousel.slides.map((s) => s.itemId),
+    keptPhotos,
+    ctx,
+    ['summary', 'carousel', 'slides'],
+    'summary slide must be a kept photo of some chapter',
+  );
+  addSubsetIssues(
+    plan.summary.alternates,
+    keptPhotos,
+    ctx,
+    ['summary', 'alternates'],
+    'summary alternate must be a kept photo of some chapter', // prd 3.7b.9
+  );
+}
+
+function checkExcluded(plan: RawPlan, ctx: Ctx): void {
+  addDuplicateIssues(
+    plan.excluded.map((e) => e.itemId),
+    ctx,
+    ['excluded'],
+    'excluded itemIds must be unique',
+  );
+  const kept = new Set(plan.chapters.flatMap(keptIds));
+  plan.excluded.forEach((e, i) => {
+    if (kept.has(e.itemId)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'an item cannot be both kept and excluded',
+        path: ['excluded', i, 'itemId'],
+      });
+    }
+  });
+}

@@ -35,7 +35,7 @@ saliency-based crop, editing of individual photos beyond crop mode and look.
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `files` | `File[]` | yes | — | From folder pick / drag&drop (recursive) / multi-select. 1..3000 media files |
-| `dateRange` | `{ from: Date, to: Date }` | no | all | Keep only items captured in the range (cuts off non-trip photos) |
+| `dateRange` | `{ fromWallMs, toWallMs } \| null` | no | `null` (all) | Keep only items captured in the range (cuts off non-trip photos). Local wall-clock time of capture written as UTC ms (`Date.UTC(y, m, d, …)`), both ends inclusive (3.1.7) |
 | `carouselSize` | int 3..20 | yes | 10 | Target photos per carousel |
 | `look` | `"natural" \| "warm" \| "cinematic" \| "film"` | yes | `natural` | Color look for the whole trip |
 | `seed` | uint32 | no | random | Tie-breaks |
@@ -67,11 +67,12 @@ saliency-based crop, editing of individual photos beyond crop mode and look.
 | `version` | `1` | Schema version |
 | `seed`, `look`, `carouselSize` | | Echo of the request |
 | `chapters` | `Chapter[]` | Chronological |
-| `summary` | `{ title: string, carousel: Carousel } \| null` | "Итоги поездки" — the best of the whole trip (3.7b); `null` when the trip has < 2 chapters with carousels |
+| `summary` | `{ title: string, carousel: Carousel, alternates: string[] } \| null` | "Итоги поездки" — the best of the whole trip (3.7b); `null` when the trip has < 2 chapters with carousels |
 | `excluded` | `{ itemId, reason: ExcludeReason, duplicateOf?: itemId }[]` | Everything not used, with a reason (restorable) |
 | `undated` | `itemId[]` | Items with `capturedAtSource = "fileModified"` (shown with a warning) |
 
-`Chapter`: `{ id, title, place: { name, country } | null, dateFrom, dateTo, itemIds: string[] (kept, chronological), videoIds: string[], carousel: Carousel | null, alternates: string[] }`.
+`Chapter`: `{ id, title, place: { name: string | null, country: string | null } | null, dateFrom, dateTo, itemIds: string[] (kept photos, chronological), videoIds: string[] (kept videos; disjoint from itemIds, never in carousels), carousel: Carousel | null, alternates: string[] }`.
+A country-only place (3.10) is `{ name: null, country }`; at least one of `name`/`country` is non-empty. Dates are epoch ms.
 `Carousel`: `{ coverId, slides: Slide[] }` (slides[0] is the cover).
 `Slide`: `{ itemId, mode: "crop" | "fit", crop: Rect (normalized source coords; for "fit" — full frame), color: { wbGain: [r,g,b], exposureGain } }`.
 `ExcludeReason`: `"exact_duplicate" | "near_duplicate" | "screenshot" | "document" | "blurry" | "dark" | "accidental" | "out_of_range" | "unsupported" | "decode_failed"`.
