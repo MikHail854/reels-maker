@@ -185,6 +185,7 @@ Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the
 2. Per carousel: reorder (drag), remove a slide, replace a slide from alternates, set cover, toggle `crop`/`fit`, rename the chapter, exclude the chapter from export.
 3. "Excluded" bin grouped by reason; restore an item → it becomes a regular kept photo of its chapter (not auto-added to the carousel).
 4. Global: look, carousel size, date range, "Пересобрать" (new seed, overrides kept).
+5. Any photo thumbnail (slides, alternates, "Excluded" bin, chapter photos) opens a full-screen preview on tap/click: the original decoded to the screen size (not the tier-2 512 px), EXIF orientation applied, pinch/wheel zoom up to 100 % pixels, swipe/arrow keys to the neighbours of the same list, Esc/back closes; actions of the list (restore, replace, remove) are available in the preview. Reason: blur, closed eyes and small text cannot be judged from thumbnails (owner feedback, T3 labelling).
 
 ### 3.12 Export
 1. Carousels: render each slide at 1080×1350 with the same renderer as preview (3.8), encode JPEG q 0.90, strip metadata; pack into a ZIP (store) streamed into a Blob, or write into a directory if the user chose "в папку" (`showDirectoryPicker`).

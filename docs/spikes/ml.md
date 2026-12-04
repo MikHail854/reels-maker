@@ -1,7 +1,8 @@
 # Spike T3: ML quality and speed
 
 Status: the tooling is ready, the model and license research is done, and a synthetic headless speed baseline is measured.
-Not done yet: calibration on the real trip set, which needs `fixtures/private/` and the product owner's labels. Thresholds stay at the PRD values until then.
+The first real-set calibration (2026-12-04, see "Real-set calibration") is **invalid for every ML threshold**: all three embedding sets in that export were degenerate.
+It also showed that the duplicate labels describe scenes, not near-identical shots. Thresholds stay at the PRD values; a re-run is needed.
 Preliminary model choice: **OpenAI CLIP ViT-B/32**, with **one** precision variant for both backends (fp16 is preferred, see below). Final choice at the gate.
 
 ## Purpose
@@ -238,21 +239,111 @@ Takeaways:
 - Known limitation: the Speed tab's "files" source and the faces benchmark on "files" still decode originals with `createImageBitmap`
   (HEIC fails there in Chrome); use the "items" source (tier-1 JPEGs) for HEIC sets.
 
-## Results on the real trip set
+## Real-set calibration (2026-12-04)
 
-TBD, filled in at the gate from the exported JSON.
+Input: `fixtures/private/results/t3-calibration-2026-12-04.json` (spike export, salted ids). 416 photos (388 HEIC), 0 decode failures.
+1391 candidate pairs ≤ 300 s. Models: `clip-b32-openai`, `clip-b32-laion2b` and `siglip-b16-224`, int8 (`quantized`) only, so int8 and fp16 were not compared.
+Analyze ran in headed Chrome 158 on Windows 11 with a real WebGPU adapter (AMD gcn-5), and the EP setting was most likely the default "WebGPU → WASM".
+The export does not record the embedding EP.
+Duplicate labels: all 416 photos were reviewed, giving 53 clusters, 273 photos (66%) in multi-photo clusters and 1553 labelled duplicate pairs.
+Junk labels: ok 394 (377 of them from random samples), blurry 6, screenshot 5, unlabelled 11.
+Full aggregate report: `fixtures/private/results/t3-calibration-report.md` (git-ignored).
 
-| Setting | Model | Precision | Recall | Groups | Notes |
-|---|---|---|---|---|---|
-| prd: 120 s, cos ≥ 0.93 OR dHash ≤ 8 | TBD | | | | |
-| best F1 | TBD | | | | |
-| dHash only (degraded, prd 3.2.6) | — | | | | |
+### How to reproduce
 
-| Junk rule | zs 0.5 P/R | zs 0.6 P/R | zs 0.7 P/R | Chosen |
+```
+tools/ml/.venv/Scripts/python -I tools/ml/calibrate.py fixtures/private/results/t3-calibration-<date>.json fixtures/private/results/t3-calibration-report.md
+```
+
+The script uses the stdlib only and takes about 2 s. It reimplements `dups.ts` (`components`, `scoreDups`) and `junk.ts` (`classify`, `scoreJunk`), and writes aggregates only.
+Its section 1, "Input validity", must pass before any other number in the report means anything.
+
+### Method
+
+- **Duplicates (prd 3.4).** Rule: pair within the window AND (cos ≥ T_cos OR dHash ≤ T_ham). Groups are union-find components. A pair is a true duplicate when both photos are in the same labelled cluster.
+  - Sweep: window 60/120/300 s (300 s is the export's candidate window, "∞"), cos 0.80–0.97 step 0.01 or off, and dHash ≤ 6–16 or off.
+  - Pair metrics: P/R/F1. Group metrics: pure groups, groups that merge ≥ 2 labelled clusters, hidden photos, *lost distinct units* (labelled clusters or unique photos hidden behind another unit's winner), and residual copies.
+  - Also: pairwise AP by cosine, and a **time-only baseline** (every pair ≤ g s is a duplicate).
+- **Embedding validity.** Run before anything else. Physical bursts (≤ 2 s apart, dHash ≤ 6, n = 22) must embed with a median cos ≥ 0.93; a working CLIP gives > 0.95.
+  A model also fails if its pair-cosine spread (p95−p5) is < 0.05 or its zero-shot top-label std is < 0.01.
+- **Junk (prd 3.3).** Rules in PRD order. Precision on labelled flagged photos, with Wilson 95% intervals. Recall uses the stratified estimate of `scoreJunk`.
+
+### Finding 1: every embedding set is degenerate, so no ML threshold can be calibrated from this export
+
+| Model (int8) | Pair cos min / median / max | Burst cos (n = 22) | Zero-shot | AUC vs labels |
 |---|---|---|---|---|
-| screenshot / document / accidental / dark / blurry | TBD | | | |
+| OpenAI CLIP B/32 | 0.996 / 0.998 / 1.000 | 0.998 | `travel` ≈ 0.20 on every photo; 203 distinct vectors of 416 | 0.52 |
+| LAION CLIP B/32 | 0.751 / 0.830 / 0.921 | **0.850** | `screenshot` ≥ 0.6 on 406 of 416 photos | 0.45 |
+| SigLIP B/16 | 1.000 on every pair | 1.000 | one identical vector for all 416 photos | 0.50 |
 
-Chosen thresholds: **TBD** (prd 3.3/3.4 values stay until the gate).
+- On a varied trip, a working CLIP gives unrelated pairs a cos of roughly 0.5–0.8 and near-identical frames ≥ 0.95. Here OpenAI and SigLIP embeddings are (near-)constant.
+  LAION puts near-identical frames at 0.78–0.89, and its scores do not separate duplicates from non-duplicates.
+  The LAION V1 aesthetic score is 5.18–5.47 on all photos, which also means a constant input.
+- The cause is the embeddings, not the tier-1 images. The failure is the same for HEIF-thumbnail, EXIF-thumbnail and decoded tier-1 inputs, and dHash computed from the same tier-1 images is sane (next finding).
+- **Most likely cause: the int8 dynamic-quantized graphs ran on the WebGPU EP on a real AMD GPU.** Footnote ² above already shows that these graphs have no WebGPU kernels and get split between CPU and GPU.
+  This run suggests that, besides being slow, the split output is wrong. This is not proven, because the export lacks the EP.
+- Consequence: every model-dependent row of the report reduces to "all pairs in the window are similar" (OpenAI, SigLIP) or to noise (LAION).
+  Model ranking, cos thresholds, zero-shot thresholds and the aesthetic head **cannot be judged from this run**.
+
+### Finding 2: the duplicate labels describe scenes or moments, not near-identical shots
+
+- dHash works. Pairs ≤ 2 s apart have a median Hamming distance of 7 (p25 4).
+- In the labelled clusters most pairs are far apart in time and look different:
+
+| | Value |
+|---|---|
+| Labelled duplicate pairs by time gap (≤ 300 s) | ≤ 2 s: 48 · 3–30 s: 243 · 31–120 s: 269 · 121–300 s: 312; another 681 pairs are > 300 s apart (only reachable through chains) |
+| Cluster time span, 47 multi-photo clusters: min / p25 / median / p75 / max | 2 / 6 / 63 / 296 / 1399 s |
+| Clusters spanning > 30 s | 25 of 47, holding 220 of the 273 clustered photos |
+| 38-photo cluster | span ≈ 23 min; only 261 of 703 pairs are ≤ 300 s apart; dHash min / median 7 / 30 (unrelated images ≈ 32) |
+| 21-photo cluster | span ≈ 18 min; 97 of 210 pairs ≤ 300 s; dHash min / median 4 / 26 |
+| dHash AUC (labelled duplicate vs not) | 0.54, near chance |
+| Time-only grouping "every pair ≤ 300 s" | P 0.66 · R 1.00 · F1 **0.80**, the best of all settings. It hides 336 of 416 photos and loses 110 distinct labelled units |
+| PRD dHash-only degraded mode (120 s, ≤ 8) | P 0.69 · R 0.03 |
+
+- The labels are best explained by "photos taken at the same place within a few minutes". That is a scene or moment, not the near-duplicate notion of prd 3.4 (same shot, keep one).
+- The labelling setup likely pushed toward this. The owner labelled groups proposed at the loosest setting (300 s, cos 0.85) with degenerate embeddings, which is effectively all photos within 300 s chained together.
+  The owner then split only some of these groups.
+- **This is a product question, not a model-quality result.** Should a "duplicate" hide every photo of the same scene except one, or only repeated shots?
+  The PRD already covers "best of a scene" through chapters (3.6) and carousel selection (3.7). prd 3.4 hides photos from the main set, so the owner's scene-level labels would hide 226 of 416 photos (54%) from the main set.
+- The 22 clusters spanning ≤ 30 s (53 photos) are closer to bursts, but too few to calibrate on. Even there, dHash ≤ 8 finds only R 0.05, because handheld re-shots move the frame enough to change a 9×8 dHash.
+  Re-shot detection therefore needs a working embedding.
+
+### Finding 3: junk (low-confidence labels, indicative only)
+
+The owner judged junk from thumbnails that were too small to see blur, darkness or closed eyes, so many blurry photos were probably marked `ok`.
+**No junk threshold is moved on this data.** A re-label with a full-size preview is needed.
+
+| Rule (PRD value) | Flagged | Labelled true among flagged | Comment |
+|---|---|---|---|
+| screenshot, PNG without `Make` (3.3.1) | 5 | 5 / 5 (Wilson 0.57–1.00) | all 5 labelled screenshots were caught by this deterministic part |
+| screenshot / document / accidental zero-shot ≥ 0.60 | — | — | not evaluable: the embeddings are degenerate (LAION would flag 406 photos as screenshots) |
+| accidental, exposure < 0.10 and colorfulness < 0.05 | 0 | — | no such photo in this set |
+| dark, exposure < 0.15 | 1 | 0 / 1 | only 1 photo is < 0.20, so the sweep 0.10–0.20 cannot be distinguished |
+| blurry, sharpnessNorm < 0.12 (no big face) | 17 | 5 / 17 → P 0.29 (0.13–0.53) | the 6 labelled-blurry photos have sharpnessNorm 0.005–0.153. At 0.08: 9 flagged, 4 TP. At 0.16: 22 flagged, 6 TP |
+
+The low blurry precision is consistent with blur missed in the small thumbnails, so it is not evidence that the threshold is too loose.
+
+### Recommended thresholds
+
+| prd item | Recommendation | Basis |
+|---|---|---|
+| 3.4.1 window 120 s | **keep** | no valid embedding data; the scene-level labels cannot calibrate a near-duplicate window |
+| 3.4.2 cos ≥ 0.93 | **keep** | the embeddings in this export are degenerate |
+| 3.4.2 dHash ≤ 8 | **keep** | dHash is sane on true bursts (median 7 at ≤ 2 s), but the labels are not near-duplicate labels |
+| 3.3 zero-shot 0.60 | **keep** | not evaluable (degenerate embeddings) |
+| 3.3 dark 0.15, accidental 0.10 / 0.05 | **keep** | 0–1 photos in range, no signal |
+| 3.3 blurry 0.12 | **keep** | labels low-confidence; the labelled-blurry photos all sit ≤ 0.153, consistent with 0.12–0.16 |
+| Model choice | **unchanged preliminary choice** (OpenAI CLIP B/32) | ranking impossible from this run. Licences: OpenAI and LAION are MIT with the non-binding "deployed use" card text; SigLIP is Apache-2.0; MobileCLIP is rejected (research-only licence). Only OpenAI B/32 has an aesthetic head |
+
+### Needed before the gate
+
+1. **Re-run embeddings on the WASM EP.** The embedding cache key is `modelKey|itemKey` and does **not** include the EP, so first clear the page's IndexedDB `emb` store (site data).
+   Otherwise the broken vectors are reused. Labels in localStorage survive this, and ids stay the same (same salt).
+   Tick `fp16` as well, to compare int8 and fp16.
+2. Spike fixes: put the EP into the embedding cache key and the export (`embRuns`), and refuse int8 on WebGPU in Analyze. Then run `calibrate.py` section 1 on the new export before reading anything else.
+3. Owner decision, then re-label if needed: does "duplicate" mean the same shot (prd 3.4) or the same scene? If it means the same shot, re-label the duplicates with that instruction. The tool keeps cluster labels, so splitting the scene clusters into shots is enough.
+4. Re-label junk with a full-size preview (blurry, dark, eyes).
 
 ## Recommendation (preliminary)
 
@@ -285,4 +376,4 @@ fp16 is 134 ms/img on 4-thread WASM, about 2.2 min per 1000 photos. Switch to in
 
 - `spikes/ml/` — the page (`src/`), `vite.config.ts` (COOP/COEP plus same-origin mounts; the build never copies weights), `scripts/bench.ts` (headless runner), `scripts/analyze-real.ts` (headless Analyze on a real folder), `models.json` (committed metadata),
   `public/prompts/*.json` and `public/heads/*.json` (small, committed), `public/models/` (weights, git-ignored).
-- `tools/ml/` — `registry.py` (candidates, pinned revisions, license facts), `download_models.py`, `build_prompts.py`, `reference_check.py`, `prompts_src.json`, `requirements.txt`, `.gitignore` (`.venv/`, `out/`).
+- `tools/ml/` — `registry.py` (candidates, pinned revisions, license facts), `download_models.py`, `build_prompts.py`, `reference_check.py`, `calibrate.py` (offline calibration report from the export), `prompts_src.json`, `requirements.txt`, `.gitignore` (`.venv/`, `out/`).

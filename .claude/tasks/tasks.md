@@ -210,8 +210,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Files:**
 - NEW: `apps/web/src/app/{store.ts,i18n/ru.ts}` — state, all strings incl. error messages (prd §4)
 - NEW: `apps/web/src/screens/{Unsupported,Pick,Processing,Review,Excluded,Export,About}.tsx`
-- NEW: `apps/web/src/components/{ChapterCard,CarouselEditor,SlideThumb,AlternatesDrawer,LookPicker,ProgressStages,ErrorBanner}.tsx`
-- Behavior: prd 3.11 (all edits; the "Итоги поездки" card first, with the same editor), date range, look, carousel size, "Пересобрать"; export dialog (ZIP / folder / originals toggle); About with GeoNames attribution and licenses
+- NEW: `apps/web/src/components/{ChapterCard,CarouselEditor,SlideThumb,AlternatesDrawer,LookPicker,ProgressStages,ErrorBanner,PhotoViewer}.tsx` — PhotoViewer = full-screen preview with zoom (prd 3.11.5)
+- Behavior: prd 3.11 (all edits, full-screen preview 3.11.5; the "Итоги поездки" card first, with the same editor), date range, look, carousel size, "Пересобрать"; export dialog (ZIP / folder / originals toggle); About with GeoNames attribution and licenses
 **Done when:** full flow works by hand in Chrome desktop and Android; layout from 360 px; keyboard-accessible.
 
 ## Task 21: QA — E2E, performance, degradation
