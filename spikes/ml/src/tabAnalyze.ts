@@ -2,6 +2,7 @@
 import { DEFAULT_SPIKE_ITEMS, MAX_FILES, poolSize } from './config';
 import { cache } from './db';
 import { asyncHandler, checked, h, inputValue, ms, setStatus, table } from './dom';
+import { timingStats } from './imageMetrics';
 import type { Ep } from './embed.worker';
 import { rejectedModels } from './manifest';
 import { analyzeFeatures, embedItems, filterPhotos, type PickedFile } from './pipeline';
@@ -23,8 +24,60 @@ function onPick(ev: Event): void {
   const limit = Math.min(MAX_FILES, Number(inputValue('limit')) || DEFAULT_SPIKE_ITEMS);
   picked = filterPhotos(input.files, limit);
   setStatus(
-    `${String(picked.length)} photos selected (${String(state.skippedOther)} other files ignored, limit ${String(limit)}).`,
+    `${String(picked.length)} photos selected (${String(state.skippedOther)} other files and ${String(state.skippedSystem)} ignored system files skipped, limit ${String(limit)}).`,
   );
+}
+
+function countBy<T>(xs: readonly T[], key: (x: T) => string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const x of xs) out[key(x)] = (out[key(x)] ?? 0) + 1;
+  return out;
+}
+
+/**
+ * Aggregates of the last Analyze run for headless runners (window.__SPIKE_ANALYZE__).
+ * PRIVACY: counts and timings only — no names, paths, times or coordinates.
+ */
+export function analyzeAggregates(wall: { featuresSec: number; totalSec: number }): unknown {
+  const it = state.items;
+  const byExt = (f: (x: (typeof it)[number]) => number): Record<string, unknown> =>
+    Object.fromEntries(
+      [...new Set(it.map((x) => x.ext))].map((e) => [
+        e,
+        timingStats(it.filter((x) => x.ext === e).map(f)),
+      ]),
+    );
+  return {
+    picked: picked.length,
+    skippedOther: state.skippedOther,
+    skippedSystem: state.skippedSystem,
+    analysed: it.length,
+    analysedByExt: countBy(it, (x) => x.ext),
+    errors: countBy(state.errors, (e) => `${e.code} .${e.ext}`),
+    tier1Source: countBy(it, (x) => `${x.ext}:${x.tier1Source}`),
+    decodePath: countBy(it, (x) => `${x.ext}:${x.decodePath}`),
+    exifTime: countBy(it, (x) => `${x.ext}:${x.timeSource}`),
+    gps: countBy(it, (x) => `${x.ext}:${String(x.hasGps)}`),
+    make: countBy(it, (x) => `${x.ext}:${String(x.hasMake)}`),
+    wall,
+    metaMs: byExt((x) => x.timings.metaMs),
+    tier2Ms: byExt((x) => x.timings.tier2Ms),
+    tier1Ms: byExt((x) => x.timings.tier1Ms),
+    facesMs: byExt((x) => x.timings.facesMs),
+    embeddings: Object.fromEntries(
+      [...state.embRuns.entries()].map(([k, r]) => [
+        k,
+        {
+          ep: r.ep,
+          loadMs: r.loadMs,
+          cached: r.cached,
+          preprocess: timingStats(r.preprocessMs),
+          infer: timingStats(r.inferMs),
+        },
+      ]),
+    ),
+    warnings: state.warnings.map((w) => w.slice(0, 160)),
+  };
 }
 
 async function run(rerender: () => void): Promise<void> {
@@ -62,9 +115,10 @@ async function run(rerender: () => void): Promise<void> {
         await embedItems(m, variant, opts, signal, progress);
       }
     }
-    setStatus(
-      `Done: features ${ms((tA - t0) / 1000)} s, total ${ms((performance.now() - t0) / 1000)} s.`,
-    );
+    const wall = { featuresSec: (tA - t0) / 1000, totalSec: (performance.now() - t0) / 1000 };
+    (window as Window & { __SPIKE_ANALYZE__?: unknown }).__SPIKE_ANALYZE__ =
+      analyzeAggregates(wall);
+    setStatus(`Done: features ${ms(wall.featuresSec)} s, total ${ms(wall.totalSec)} s.`);
   } catch (e) {
     setStatus(
       e instanceof DOMException && e.name === 'AbortError' ? 'E_CANCELLED' : `Error: ${String(e)}`,
@@ -81,6 +135,8 @@ function summary(): HTMLElement {
   const avg = (f: (x: (typeof it)[number]) => number): string =>
     ms(it.reduce((s, x) => s + f(x), 0) / it.length);
   const thumbs = it.filter((x) => x.tier1Source === 'exif-thumb').length;
+  const heifThumbs = it.filter((x) => x.tier1Source === 'heif-thumb').length;
+  const libheif = it.filter((x) => x.decodePath === 'libheif').length;
   const exifTime = it.filter((x) => x.timeSource === 'exif').length;
   const runs = [...state.embRuns.entries()].map(([k, r]) => {
     const mean = r.inferMs.reduce((a, b) => a + b, 0) / Math.max(1, r.inferMs.length);
@@ -93,7 +149,7 @@ function summary(): HTMLElement {
     h(
       'p',
       {},
-      `Items: ${String(it.length)} · decode failures (E_DECODE_FAILED): ${String(state.errors.length)} · tier-1 from EXIF thumbnail: ${String(thumbs)} · EXIF time: ${String(exifTime)}`,
+      `Items: ${String(it.length)} · decode failures (E_DECODE_FAILED): ${String(state.errors.length)} · tier-1 from EXIF thumbnail: ${String(thumbs)} · from HEIF thumbnail item: ${String(heifThumbs)} · decoded via libheif: ${String(libheif)} · EXIF time: ${String(exifTime)}`,
     ),
     h(
       'p',

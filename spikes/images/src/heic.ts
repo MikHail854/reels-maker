@@ -1,7 +1,8 @@
 /**
  * libheif-js (LGPL-3.0, loaded lazily as a separate wasm module — allowed by conventions §6)
- * wrapper used inside workers (prd 3.2.4). The JS API decodes only at full size: there is no
- * downscaled decode, so we downscale afterwards via createImageBitmap(ImageData, resize).
+ * wrapper used inside workers (prd 3.2.4). The JS API (and libheif's C decoding options) has no
+ * downscaled decode: the primary image is always decoded at full size and downscaled afterwards
+ * via createImageBitmap(ImageData, resize). The thumbnail item can be decoded on its own.
  */
 type DisplayTarget = { data: Uint8ClampedArray<ArrayBuffer>; width: number; height: number };
 type HeifImageLike = {
@@ -76,6 +77,9 @@ export type LibheifDecode = {
   loadMs: number | null;
   thumbDecodeMs: number | null;
   thumbError: string | null;
+  /** Size libheif produced for the thumbnail item (proves it decoded the thumb, not the primary). */
+  thumbWidthPx: number | null;
+  thumbHeightPx: number | null;
 };
 
 /**
@@ -108,7 +112,7 @@ export async function decodeWithLibheif(
       resizeQuality: 'medium',
     });
     const t4 = performance.now();
-    let thumb: { ms: number | null; error: string | null } | null = null;
+    let thumb: ThumbDecode | null = null;
     try {
       thumb = thumbItemId === null ? null : await decodeThumbItem(lib, decoder, thumbItemId);
     } catch (e) {
@@ -126,6 +130,8 @@ export async function decodeWithLibheif(
       loadMs,
       thumbDecodeMs: thumb?.ms ?? null,
       thumbError: thumb?.error ?? null,
+      thumbWidthPx: thumb?.widthPx ?? null,
+      thumbHeightPx: thumb?.heightPx ?? null,
     };
   } finally {
     for (const img of images) img.free();
@@ -133,23 +139,96 @@ export async function decodeWithLibheif(
   }
 }
 
+type ThumbDecode = {
+  ms: number | null;
+  error: string | null;
+  widthPx: number | null;
+  heightPx: number | null;
+};
+
 async function decodeThumbItem(
   lib: LibHeif,
   decoder: HeifDecoderLike,
   itemId: number,
-): Promise<{ ms: number | null; error: string | null }> {
+): Promise<ThumbDecode> {
   const t0 = performance.now();
   const handle = lib.heif_js_context_get_image_handle(decoder.decoder, itemId);
   if (!handle || typeof (handle as { code?: unknown }).code === 'number') {
-    return { ms: null, error: 'handle-unavailable' };
+    return { ms: null, error: 'handle-unavailable', widthPx: null, heightPx: null };
   }
   const img = new lib.HeifImage(handle);
   try {
-    await display(img);
-    return { ms: performance.now() - t0, error: null };
+    const px = await display(img);
+    return { ms: performance.now() - t0, error: null, widthPx: px.width, heightPx: px.height };
   } catch {
-    return { ms: null, error: 'display-failed' };
+    return { ms: null, error: 'display-failed', widthPx: null, heightPx: null };
   } finally {
     img.free();
+  }
+}
+
+export type LibheifThumb = {
+  /** Thumbnail pixels with libheif's transforms (irot/imir) applied, ≤ `maxLongSidePx`. */
+  bitmap: ImageBitmap;
+  widthPx: number;
+  heightPx: number;
+  readMs: number;
+  parseMs: number;
+  decodeMs: number;
+  loadMs: number | null;
+};
+
+/**
+ * Tier-1 input for HEIC (prd 3.2.1): decodes ONLY the HEIF thumbnail item (`thmb`, iPhone: hvc1
+ * 416×312 or 320×240) via libheif — the primary grid is never decoded. libheif applies the
+ * item's `irot`, so the result is upright. The caller takes ownership of `bitmap` and closes it.
+ */
+export async function decodeLibheifThumbnail(
+  file: Blob,
+  thumbItemId: number,
+  maxLongSidePx: number,
+): Promise<LibheifThumb> {
+  const { lib, loadMs } = await loadLibheif();
+  const t0 = performance.now();
+  const buf = new Uint8Array(await file.arrayBuffer()); // photos only (prd 3.13)
+  const t1 = performance.now();
+  const decoder = new lib.HeifDecoder();
+  let images: HeifImageLike[] = [];
+  try {
+    images = decoder.decode(buf); // parses the container and creates handles; no pixel decode
+    const t2 = performance.now();
+    const handle = lib.heif_js_context_get_image_handle(decoder.decoder, thumbItemId);
+    if (!handle || typeof (handle as { code?: unknown }).code === 'number') {
+      throw new Error('libheif: thumbnail handle unavailable');
+    }
+    const img = new lib.HeifImage(handle);
+    let px: DisplayTarget;
+    try {
+      px = await display(img);
+    } finally {
+      img.free();
+    }
+    const scale = Math.min(1, maxLongSidePx / Math.max(px.width, px.height));
+    const data = new ImageData(px.data, px.width, px.height);
+    const bitmap =
+      scale < 1
+        ? await createImageBitmap(data, {
+            resizeWidth: Math.round(px.width * scale),
+            resizeHeight: Math.round(px.height * scale),
+            resizeQuality: 'medium',
+          })
+        : await createImageBitmap(data);
+    return {
+      bitmap,
+      widthPx: px.width,
+      heightPx: px.height,
+      readMs: t1 - t0,
+      parseMs: t2 - t1,
+      decodeMs: performance.now() - t2,
+      loadMs,
+    };
+  } finally {
+    for (const im of images) im.free();
+    if (decoder.decoder) lib.heif_context_free(decoder.decoder);
   }
 }

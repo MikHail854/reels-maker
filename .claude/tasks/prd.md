@@ -90,7 +90,7 @@ User edits are applied as **overrides** on top of the generated plan: `{ chapter
 
 ### 3.1 Ingest
 1. Sources: folder pick (`<input webkitdirectory>`), drag&drop of files/folders (recursive via `webkitGetAsEntry`), multi-select.
-2. Accepted: photo `jpg, jpeg, heic, heif, png, webp`; video `mp4, mov, m4v`. Others are ignored silently (counted in the summary: "пропущено N файлов другого типа").
+2. Accepted: photo `jpg, jpeg, heic, heif, png, webp`; video `mp4, mov, m4v`. Others are ignored silently (counted in the summary: "пропущено N файлов другого типа"). OS sidecar files (macOS AppleDouble `._*`, `.DS_Store`, `Thumbs.db`) are skipped even when their extension matches and are not counted.
 3. Limits: ≤ 3000 media files (extra → `E_TOO_MANY_FILES`, the first 3000 by capture order are kept, user is told); photo ≤ 50 MB, video ≤ 8 GB (larger → `E_FILE_TOO_LARGE`, excluded `unsupported`). No total limit (files are never loaded whole).
 4. Exact duplicates are detected before analysis: same `size` and same SHA-256 of the first and last 64 KB → keep the one with the earliest `capturedAt` (tie: shortest path); others → `exact_duplicate`.
 5. Metadata — photos via exifr (`DateTimeOriginal`, `OffsetTimeOriginal`, GPS, `Make`/`Model`, `Orientation`); videos via mediabunny (creation time, location atom if present, rotation, duration, codec).

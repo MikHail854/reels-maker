@@ -60,7 +60,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Files:**
 - NEW: `packages/media-web/src/capabilities.ts` — `E_UNSUPPORTED_BROWSER` checks; feature flags (HEIC native, directory export, WebGPU)
 - NEW: `packages/media-web/src/pick.ts` — folder input, recursive drag&drop, multi-select → `File` + `relativePath`
-- NEW: `packages/media-web/src/ingest.ts` — prd 3.1.2–3.1.3, 3.1.5–3.1.8 (types, limits, metadata, `capturedAt` chain, dateRange)
+- NEW: `packages/media-web/src/ingest.ts` — prd 3.1.2–3.1.3, 3.1.5–3.1.8 (types, limits, metadata, `capturedAt` chain, dateRange); skip OS sidecar files (macOS AppleDouble `._*`, `.DS_Store`, `Thumbs.db`) silently, counted separately from other ignored types
 - NEW: `packages/media-web/src/partialHash.ts` + `packages/core/src/dedupe/exactDup.ts` — prd 3.1.4 (hashing in web, decision in core)
 - NEW: `packages/core/src/time/localWall.ts` — local wall-clock ms of capture (`capturedAt + tzOffsetMin`, else browser offset at ingest) used by `dateRange` (prd 3.1.7) and day boundaries (prd 3.6); `TripSettings.dateRange` is `{ fromWallMs, toWallMs }` inclusive (T4)
 - NEW: tests (Vitest browser mode) on `fixtures/media/` — EXIF with/without offset, GPS, HEIC, iPhone MOV, Android MP4, file without date, oversize mock, duplicate copies
@@ -238,8 +238,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | # | Task | Phase | Wave | Status | Progress |
 |---|------|-------|------|--------|----------|
 | 1 | Monorepo scaffold | 0 | 1 | DONE | 100% |
-| 2 | Spike: images and I/O | 0 | 2 | IN_PROGRESS | 70% |
-| 3 | Spike: ML quality and speed | 0 | 2 | IN_PROGRESS | 70% |
+| 2 | Spike: images and I/O | 0 | 2 | IN_PROGRESS | 90% |
+| 3 | Spike: ML quality and speed | 0 | 2 | IN_PROGRESS | 80% |
 | 4 | core: types, TripPlan, errors, RNG | MVP-1 | 2 | DONE | 100% |
 | 5 | Ingest: picking, metadata, exact dups | MVP-1 | 3 | TODO | 0% |
 | 6 | Offline reverse geocoding | MVP-1 | 3 | TODO | 0% |

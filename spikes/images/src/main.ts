@@ -121,7 +121,7 @@ function renderDataset(): void {
   for (const f of state.files) counts.set(kindOf(f.name), (counts.get(kindOf(f.name)) ?? 0) + 1);
   const mb = state.files.reduce((s, f) => s + f.size, 0) / 1048576;
   el('dataset').textContent =
-    `${state.files.length} files, ${mb.toFixed(0)} MB — ${[...counts].map(([k, n]) => `${k}: ${n}`).join(', ')}`;
+    `${state.files.length} files, ${mb.toFixed(0)} MB — ${[...counts].map(([k, n]) => `${k === 'system' ? 'ignored system files' : k}: ${n}`).join(', ')}`;
 }
 
 function renderBenchToggles(): void {

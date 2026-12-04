@@ -101,6 +101,6 @@ export default defineConfig({
   preview: { headers: crossOriginIsolationHeaders },
   worker: { format: 'es' },
   // ORT ships its own wasm loader; pre-bundling breaks its relative asset resolution.
-  optimizeDeps: { exclude: ['onnxruntime-web'] },
+  optimizeDeps: { exclude: ['onnxruntime-web', 'libheif-js'] }, // libheif: self-contained wasm bundle
   build: { target: 'es2022', copyPublicDir: false, chunkSizeWarningLimit: 2000 },
 });

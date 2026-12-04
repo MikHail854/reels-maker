@@ -8,19 +8,33 @@ import { itemId } from './ids';
 import { state, type ModelKey } from './state';
 import type { EmbeddingModelInfo, EmbeddingRecord, ItemRecord, Tier1Mode } from './types';
 
+const SYSTEM_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
+
+/** OS sidecar/system file — not user media. */
+export function isSystemFile(name: string): boolean {
+  return name.startsWith('._') || SYSTEM_NAMES.has(name.toLowerCase());
+}
+
 export type PickedFile = { readonly file: File; readonly relPath: string };
 export type Progress = (phase: string, done: number, total: number) => void;
 
 export function filterPhotos(files: Iterable<File>, limit: number): PickedFile[] {
   const out: PickedFile[] = [];
   let skipped = 0;
+  let system = 0;
   for (const file of files) {
+    // OS sidecars (macOS AppleDouble `._*`, .DS_Store, Thumbs.db) are not photos: ignore, count apart.
+    if (isSystemFile(file.name)) {
+      system++;
+      continue;
+    }
     const relPath = file.webkitRelativePath || file.name;
     const ext = (relPath.split('.').pop() ?? '').toLowerCase();
     if ((PHOTO_EXTENSIONS as readonly string[]).includes(ext)) out.push({ file, relPath });
     else skipped++;
   }
   state.skippedOther = skipped;
+  state.skippedSystem = system;
   out.sort((a, b) => a.relPath.localeCompare(b.relPath));
   return out.slice(0, limit);
 }

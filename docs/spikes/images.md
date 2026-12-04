@@ -1,7 +1,8 @@
 # Spike T2: images and I/O throughput
 
-Status: tool ready. A synthetic baseline was measured headlessly on desktop Chromium/Edge.
-Not done yet: real trip set, Safari, Firefox and mobile. Verdict: TBD (at the gate).
+Status: tool ready. A synthetic baseline was measured headlessly on desktop Chromium/Edge, and the real trip set
+(568 files) was measured on Windows in Chromium 159 (headless), Edge 158 and Chrome 158 (headed) — see "Real-set run (2026-12-04)".
+Not done yet: Safari, Firefox and mobile. Verdict: TBD (at the gate).
 
 ## Purpose
 
@@ -28,6 +29,15 @@ Plain `chromium` needs a one-time `npx -y pnpm@10.34.9 exec playwright install c
 The repo minimum is 22.12. With an older Node, use the `dev` page and click "Run synthetic" instead.
 
 ### Real trip set (product owner)
+
+Automated (Windows, desktop browsers): `cd spikes/images && node run-real.ts <chromium|msedge|chrome> <folder> <outDir> [--headed]`,
+e.g. `node run-real.ts msedge ../../fixtures/private/trip ../../fixtures/private/results --headed`.
+It writes `images-<channel>.{md,json}` (aggregates only) and `images-<channel>-memory.txt`: the peak private bytes / working set of the
+launched browser's whole process tree (all descendants of the browser processes started by the script; the user's own browser is not counted),
+sampled every 2 s via `Win32_Process`, overall and per bench phase. The script uses `chromium.launch` on purpose: with
+`launchServer` + `connect`, Playwright copies every file given to `setInputFiles` into `%TEMP%\playwright-artifacts-*` (a full copy of the trip).
+
+Manual (any browser):
 
 1. Put the trip (~1000 photos and videos, as exported from the phones/cameras) into `fixtures/private/trip/`.
    The folder is git-ignored. Never commit it.
@@ -77,6 +87,7 @@ Per-file ms are measured under that concurrency.
 | `libheif` | libheif-js wasm in a worker: read, parse, full decode, downscale to 512. Also tries to decode the HEIF thumbnail item. | 3.2.4 |
 | `pipeline` | image part of the per-photo analysis without ML. Per photo: exif + hash; tier 1 (dHash + 224² readback); tier 2 (Laplacian variance, mean luma on 512 px). Tier 1 uses the thumbnail if it is ≥ 160 px. Otherwise **one** 512 decode serves both tiers (tier 1 is downscaled from it, `tier1Source: from512`). HEIC without native support: one libheif full decode serves both tiers. | 3.2.x |
 | `video` | mediabunny `BlobSource` (streaming): container, codec, rotation, duration, creation time, location atom presence, HDR, `VideoDecoder.isConfigSupported` of the real track config. Poster at 10% of the duration via `VideoSampleSink`, drawn at a 256 px short side. | 3.1.5, 3.2.3 |
+| `heicWebCodecs` | HEIC without libheif: the HEIF `hvc1` items go to a WebCodecs `VideoDecoder` (hardware HEVC where available). Thumbnail item, and the primary `grid` (48 tiles of 512² or 45 of 640×896 on iPhone) decoded tile by tile and drawn straight into a 512 px canvas, `irot` applied. Facts: codec string, `isConfigSupported`, ms, upright check. Sample of 30. | 3.2.4 |
 | `encode` | 100 slides: cover-crop to 1080×1350, `convertToBlob` JPEG q0.90. HEIC without native support goes through libheif (full decode → crop → encode); `decodePath` shows which path was used. | 2.4 |
 | `zip` | client-zip `makeZip` store-only of the 100 JPEGs: stream to null and to a Blob | 2.4 |
 | Directory test | `showDirectoryPicker` → new subfolder. Writes the ZIP stream, 100 single JPEGs, and copies N originals via `File.stream().pipeTo()`. | 3.12 |
@@ -107,6 +118,7 @@ Neither source sees decoded image memory or GPU memory. The browser task manager
 | WebGL2 / EXT_color_buffer_float | ✓ / ✓ | ✓ / ✓ | ? | ? | ? | ? | ? |
 | VideoDecoder H.264 High 1080p / 4K | ✓ / ✓ | ✓ / ✓ | ? | ? | ? | ? | ? |
 | VideoDecoder HEVC Main 1080p / Main10 4K | ✓ / ✓ (HW) | ✗ / ✗ | ? | ? | ? | ? | ? |
+| VideoDecoder HEIF `hvc1` items (`hvc1.3.E.L90.B0`, real set) | ✓ (headed, HW) | ✗ | ✓ (Chrome 158 headed, HW) | ? | ? | ? | ? |
 | VideoEncoder H.264 1080×1920 / HEVC | ✓ / ✗ | ✓ / ✗ | ? | ? | ? | ? | ? |
 | AudioEncoder present | ✓ | ✓ | ? | ? | ? | ? | ? |
 | measureUserAgentSpecificMemory | ✓ | ✓ | ? | ? | ? | ? | ? |
@@ -180,6 +192,73 @@ Synthetic findings (to confirm on real files):
 - **HEVC decode** depends on the build/OS: Edge on this machine (hardware) supports it, Playwright Chromium does not.
 - **Export is far below the 60 s budget.** It is dominated by full-size decodes, which are needed anyway for 1080×1350 output.
   HEIC slides in Chrome go through libheif. That cost is not measured yet (no HEIC file); the real set will show it in `encode` group `heic`, `decodePath: libheif`.
+
+### Real-set run (2026-12-04)
+
+Product owner's trip, `fixtures/private/trip/`: 568 files, 4.97 GB — 388 HEIC (743 MB, iPhone), 148 MOV HEVC (4.0 GB), 23 JPEG, 5 PNG,
+4 DNG (unsupported → ignored). Machine: the same Ryzen 5 5600H laptop, Windows 11, 4 workers; the owner's own Chrome was running during the runs,
+so absolute times carry ~±20% noise (libheif p50 moved 750 → 850–1110 ms between runs).
+Raw reports: `fixtures/private/results/images-<browser>.{md,json}` + `-memory.txt` (git-ignored, aggregates only).
+
+**Root causes found by the first run and fixed:**
+
+1. **exifr failed on 93% of HEIC ("Unknown file format").** exifr 7.1.3 `HeifFileParser.canHandle` returns false when the `ftyp` box is longer
+   than 50 bytes. Current iPhones write a 52-byte `ftyp` (major `heic`, compatible `mif1,MiHB,MiHA,heix,MiHE,MiPr,miaf,heic,tmap`): 361/388 files.
+   The 27 that parsed had a 28/40-byte `ftyp`. Not related to file size, chunked reading or the exifr build. Fix (`src/exifUtil.ts`): replace the
+   registered `heic` parser with a subclass whose `canHandle` reads the brands of an `ftyp` of any size. Cost: none (exif p50 1.6 ms/HEIC).
+   Result: HEIC EXIF 100% parsed, DateTimeOriginal 100%, OffsetTimeOriginal 100%, GPS 98.7%, Make/Model 100% (all three browsers).
+   Everything imports exifr through `exifUtil.ts` so the patch is applied before the first parse. Production: same patch in `media-web`, or an upstream fix.
+2. **GPS was missing in the pipeline proxy** even where exifr worked: `pick: ['latitude','longitude']` yields nothing, because exifr derives them
+   from `GPSLatitude/GPSLongitude/*Ref`, which must be picked too (`EXIF_META_PICK`).
+3. **"HEIC thumbnails not found" was the same exifr bug**, not the box parser: `exifr.thumbnail()` threw for the 361 files, so the thumb bench
+   failed before its facts were recorded; the 27 files that did run have no thumbnail item. Real numbers: **93% (361/388) of HEICs carry a `thmb`
+   item**, `hvc1`, 416×312 (354) or 320×240 (7), with the same `irot` as the primary. libheif's `thumbItemDecodeMs` (~10–13 ms) really decoded
+   that item (output long side 416). HEIC has no EXIF IFD1 thumbnail (`exifr.thumbnail` → none). `heifBoxes.ts` now also parses all `iref` types
+   (v0/v1), `iloc` (v0–2, construction methods 0/1), `idat`, `hvcC`, grid descriptors and per-item `irot`.
+4. **libheif has no downscaled decode** — neither libheif-js nor libheif's C decoding options offer scaling for HEVC. Skipped (prd 3.2.4 note holds).
+5. Video location atoms: `com.apple.quicktime.location.ISO6709` is present in 143/148 clips and **parses to a valid lat/lon in 100% of them**
+   (`locationParsesToLatLon`). The first run's `locationSource` label showed the accuracy key that happens to come first; now fixed to prefer ISO6709.
+6. Memory: the page cannot measure it (`measureUserAgentSpecificMemory` → SecurityError in a Playwright page; main heap only). `run-real.ts`
+   now samples the browser's process tree (see "How to run").
+
+**New HEIC paths:**
+- **Tier 1 = HEIF thumbnail item via libheif** (`decodeLibheifThumbnail`): reads the file, parses the container, decodes only the thumbnail
+  handle → ≤ 256 px bitmap. libheif applies `irot`, output is upright in 100% of 361 files. ~20 ms instead of a ~0.9–1.1 s full decode.
+  27 HEICs (7%) without a thumbnail item get tier 1 from the tier-2 image.
+- **Tier 2 via WebCodecs HEVC** (`heifWebCodecs.ts`): each grid tile is an independent IDR picture in length-prefixed NAL format, so it is
+  decoded exactly like an MP4 `hvc1` key sample with `description = hvcC`. The codec string is built from `hvcC` (`hvc1.3.E.L90.B0` — Main Still
+  Picture); a Main fallback string exists but was not needed. Works in **Edge and Chrome on this machine (hardware HEVC)**, not in Playwright
+  Chromium. The pipeline picks the path at startup by decoding the first HEIC's thumbnail item with WebCodecs (`pipelineHeicPath`).
+  The WebCodecs thumbnail (35–55 ms, fresh decoder per item) is slower than libheif's (~20 ms), so tier 1 stays on libheif everywhere.
+
+| Metric (real set) | Chromium 159 headless | Edge 158 headed | Chrome 158 headed |
+|---|---|---|---|
+| HEIC EXIF parsed / DateTimeOriginal / Offset / GPS / Make | 100 / 100 / 100 / 98.7 / 100% | same | same |
+| HEIF thumbnail item ≥ 160 px · upright after libheif | 93% · 100% | 93% · 100% | 93% · 100% |
+| HEIC tier 1 (thumb item via libheif, read+parse+decode) p50 / p95 ms | 17.6 / 25.6 | 22.7 / 40.2 | 23.9 / 44.3 |
+| libheif full decode p50 / p95 ms (12.2 MP p50, 24.5 MP p95) | 851 / 2082 | 1027 / 2060 | 1112 / 2616 |
+| WebCodecs HEVC grid → 512 px p50 / p95 ms (48 tiles) | not supported | 298 / 524 | 269 / 353 |
+| pipeline HEIC path · HEIC tier 2 p50 / p95 ms | libheif · 830 / 1656 | webcodecs · 372 / 528 | webcodecs · 307 / 449 |
+| pipeline photos/s → est. 1000 photos (share of 5 min) | 4.36 → 229 s (76%) | 10.0 → 100 s (33%) | 11.75 → 85 s (28%) |
+| export 100 slides (HEIC via libheif) · ZIP → Blob | 23.4 s · 149 ms | 32.8 s · 258 ms | 31.2 s · 171 ms |
+| video: decoder supported · poster ok · poster p50 ms | 0% · 0% · — | 100% · 96.6% · 511 | 100% · 97.3% · 334 |
+| video: creation time · location atom · location → lat/lon · meta p50 ms | 100% · 143/148 · 100% · 5.3 | same · 4.5 | same · 5.1 |
+| peak memory, browser process tree: private / working set (MB) | 2015 / 1773 | 2511 / 2682 | 2641 / 2624 |
+
+Before the fixes (first run, Chromium headless): HEIC EXIF 7%, tier 1 = full libheif decode for all HEIC (p50 781 ms), 4.78 photos/s → 209 s per
+1000 photos. The pipeline number above is for this set's mix (93% HEIC); "est. 1000" scales it linearly.
+The headless Chromium figure is slower than the first run mostly because of machine load (libheif p50 851 vs 752 ms); the tier-1 saving does not show
+in the total because tier 2 still needs the full libheif decode for every HEIC (prd 3.2.2: tier 2 covers survivors and all near-dup members, ≈ most photos).
+
+Video posters (HDR HLG HEVC, rotation 90 on 144/148): 3–5 failures per run in Edge/Chrome (`EncodingError: Decoding error`,
+`Unsupported configuration`, `Error during flush`) with 4 workers decoding in parallel; the first Edge run had 148/148. Likely hardware-decoder
+contention — production should limit concurrent HEVC decoders (e.g. 1–2) and retry once.
+
+Peak private memory per phase (MB) — Chromium / Edge / Chrome: thumb 677 / 634 / 733 · `libheif` 1833 / 1835 / 2003 · pipeline 2015 / 1738 / 1807 ·
+encode 1758 / **2511** / **2641** · zip 305 / 917 / 938. The peaks come from libheif full decodes in 4 workers at once (12–24 MP → RGBA 48–96 MB
+plus the YCbCr planes inside each worker's wasm heap, which never shrinks) and, in export, from full-size decodes for 1080×1350 slides.
+**Over the prd §5 1.5 GB budget** in every browser. Mitigations to evaluate in T-production: at most 1–2 libheif workers, recreate the libheif
+module (or the worker) after N decodes to drop the grown wasm heap, WebCodecs grid decode straight to the target size for export too.
 
 ### Real trip set — template (fill from the page's Markdown export)
 

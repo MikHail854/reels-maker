@@ -31,6 +31,8 @@ tools/ml/.venv/Scripts/python -I tools/ml/reference_check.py --variant fp16     
 npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml dev     # http://localhost:5173 (COOP/COEP on)
 # headless synthetic baseline (needs `npx -y pnpm@10.34.9 exec playwright install chromium` once)
 npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml bench -- --n 40 --eps wasm,webgpu --threads 1,4 --variants quantized,fp16
+# headless "Analyze" on a real folder (no labelling) → aggregates JSON (counts, timings; no names)
+cd spikes/ml && node scripts/analyze-real.ts --folder ../../fixtures/private/trip --ep wasm   --out ../../fixtures/private/results/ml-analyze-chromium-wasm.json [--variants clip-b32-openai:quantized,clip-b32-openai:fp16] [--channel msedge] [--headed]
 ```
 
 The commands work the same in PowerShell 5.1 and Git Bash (no `cd … &&`). `scripts/bench.ts` runs as TypeScript through Node's
@@ -197,6 +199,45 @@ Metrics definitions:
   - recall ≈ TP_est / (TP_est + FN_est). If every flagged photo is labelled, this reduces to TP_flagged / (TP_flagged + FN_sample · N_nonflagged / n_sampled).
   - Labels carry the `sampled` flag in the export, so the estimate can be recomputed offline.
 
+## Real-set run (2026-12-04)
+
+Analyze only (no labelling) on the product owner's trip (`fixtures/private/trip/`, 416 photos: 388 HEIC, 23 JPEG, 5 PNG; 148 videos and 4 DNG skipped),
+headless Playwright Chromium 159, Windows 11, Ryzen 5 5600H, pool of 4 feature workers, FaceDetector on, tier-1 mode "thumb-first".
+Raw: `fixtures/private/results/ml-analyze-chromium-{wasm,auto}.json` (git-ignored, aggregates only).
+
+**HEIC support added** (`src/heic.ts`, `src/heifBoxes.ts`, `src/exifrHeic.ts` — copies of the T2 code, spikes do not import each other):
+- Decode: `createImageBitmap` first (Safari decodes HEIC natively); after the first HEIC failure in a worker, HEIC goes to libheif-js
+  (lazy-loaded wasm, one container parse per file). libheif applies `irot`, so the outputs are upright and EXIF orientation is never applied again.
+- Tier 1: the HEIF thumbnail item (`thmb`, 416×312 / 320×240 `hvc1`, ≥ 160 px) decoded on its own → `tier1Source: heif-thumb`.
+  HEICs without one (7%) get tier 1 from the 512 px tier-2 image. Tier 2 and the faces input = full libheif decode → 512 px.
+  The tier-1 JPEG in IndexedDB (used by the duplicate/junk UI thumbnails and the embeddings) therefore exists for HEIC too.
+- EXIF: the exifr `ftyp` > 50 bytes bug (see `docs/spikes/images.md`, real-set run) is patched; GPS needs the raw `GPS*` tags in `pick`.
+  `ItemRecord` gained `decodePath` and `hasGps`; `ANALYSIS_VERSION` → 2.
+- Picking ignores OS sidecars (`._*` AppleDouble, `.DS_Store`, `Thumbs.db`, `desktop.ini`) and counts them as "ignored system files".
+
+| Metric | Result |
+|---|---|
+| Photos analysed / decode failures | **416 / 0** (before: 28 analysable, 388 × `E_DECODE_FAILED`) |
+| Decode path | HEIC 388 × libheif · JPEG/PNG native |
+| Tier-1 source | HEIC: 361 HEIF thumbnail item, 27 from tier 2 · JPEG: 16 EXIF thumbnail, 7 decode · PNG: 5 decode |
+| EXIF time / GPS / Make | HEIC 388/388 · 383/388 · 388/388; JPEG 22/23 · 21/23 · 22/23; PNG time 5/5, no GPS |
+| Features wall (416 photos, 4 workers) | 100–107 s |
+| HEIC per photo p50 / p95 ms: meta · tier-2 (libheif full decode → 512) · tier-1 (thumb item) · faces | 2.5 / 5.8 · 846–918 / 1709–1929 · 12.9–13.4 / 21–23 · 5.6 / 9.1 |
+| JPEG per photo p50 ms: meta · tier-2 · tier-1 | 1.9 · 82 · 3.5 |
+| OpenAI CLIP B/32 **int8**, WASM (4 threads): load · preprocess p50 · infer p50 / p95 | 1.58 s · 12.6 ms · **78 / 83 ms** |
+| OpenAI CLIP B/32 **fp16**, WASM (4 threads): load · preprocess p50 · infer p50 / p95 | 1.69 s · 14.5 ms · **132 / 139 ms** |
+| Embedding wall, both variants (832 inferences, one embed worker) | ~100 s |
+| EP auto (WebGPU → SwiftShader in headless): int8 · fp16 infer p50 | 772 ms · 19 ms, but fp16 raised WGSL validation errors (`f16` extension not enabled) — **fp16-on-WebGPU numbers from headless are not trustworthy**; measure in a headed browser with a real GPU |
+
+Takeaways:
+- HEIC now works end to end in Chrome-class browsers; the feature pass is dominated by the libheif full decode for tier 2 (~0.85–0.9 s p50 per
+  HEIC with 4 workers busy), not by ML. T2 measured a WebCodecs HEVC tile path at ~0.27–0.30 s for the same 512 px output in Edge/Chrome with
+  hardware HEVC (not ported here; the spike page keeps libheif only).
+- Per-photo ML on the real set matches the synthetic baseline: int8 78 ms, fp16 132 ms on 4-thread WASM → 1000 photos ≈ 1.3 min (int8) / 2.2 min (fp16) for embeddings alone.
+- Not run: labelling/calibration (P/R) — that needs the owner's labels.
+- Known limitation: the Speed tab's "files" source and the faces benchmark on "files" still decode originals with `createImageBitmap`
+  (HEIC fails there in Chrome); use the "items" source (tier-1 JPEGs) for HEIC sets.
+
 ## Results on the real trip set
 
 TBD, filled in at the gate from the exported JSON.
@@ -231,7 +272,8 @@ fp16 is 134 ms/img on 4-thread WASM, about 2.2 min per 1000 photos. Switch to in
 3. Model variant: a single precision for all backends is required, because int8 and fp16 embeddings differ by cos 0.93–0.96. Choose fp16 (176 MB, slower on WASM, fast on GPU) or int8 (89 MB; very slow on WebGPU → WASM only) from the real-set calibration. Model caching via the Cache API and the first-load download size are also open (planning).
 4. PIL-compatible bicubic resize (or an in-graph resize) is required in `analysis-web`. Port `spikes/ml/src/resample.ts`.
 5. Not measured: Safari/iOS and Firefox (WebGPU availability, WASM threads), Android Chrome, and mobile memory for 2 ORT sessions plus MediaPipe.
-6. HEIC in this spike only works where `createImageBitmap` decodes it (Safari). Chrome needs the libheif path from T2.
+6. ~~HEIC in this spike only works where `createImageBitmap` decodes it (Safari).~~ Done 2026-12-04: libheif path + HEIF thumbnail tier 1 (see "Real-set run").
+   Open: port the WebCodecs HEVC tile decode (T2) for tier 2 where hardware HEVC exists.
 7. Capture time: exifr returns `DateTimeOriginal` as a wall-clock time interpreted in the *browser's* time zone; `OffsetTimeOriginal` is ignored.
    Photos without EXIF use `File.lastModified` (true UTC). Time differences between two EXIF photos (the duplicate window) are correct,
    but a pair mixing an EXIF photo and a lastModified-only photo can be off by the time-zone offset. Such photos are rare in camera sets and are counted in Analyze ("EXIF time").
@@ -241,6 +283,6 @@ fp16 is 134 ms/img on 4-thread WASM, about 2.2 min per 1000 photos. Switch to in
 
 ## Files
 
-- `spikes/ml/` — the page (`src/`), `vite.config.ts` (COOP/COEP plus same-origin mounts; the build never copies weights), `scripts/bench.ts` (headless runner), `models.json` (committed metadata),
+- `spikes/ml/` — the page (`src/`), `vite.config.ts` (COOP/COEP plus same-origin mounts; the build never copies weights), `scripts/bench.ts` (headless runner), `scripts/analyze-real.ts` (headless Analyze on a real folder), `models.json` (committed metadata),
   `public/prompts/*.json` and `public/heads/*.json` (small, committed), `public/models/` (weights, git-ignored).
 - `tools/ml/` — `registry.py` (candidates, pinned revisions, license facts), `download_models.py`, `build_prompts.py`, `reference_check.py`, `prompts_src.json`, `requirements.txt`, `.gitignore` (`.venv/`, `out/`).

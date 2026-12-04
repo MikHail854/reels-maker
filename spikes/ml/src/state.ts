@@ -40,6 +40,8 @@ export const state = {
   items: [] as ItemRecord[],
   errors: [] as ItemError[],
   skippedOther: 0,
+  /** Ignored OS sidecars (AppleDouble `._*`, .DS_Store). */
+  skippedSystem: 0,
   emb: new Map<ModelKey, Map<string, Float32Array>>(),
   embRuns: new Map<ModelKey, EmbedRunInfo>(),
   warnings: [] as string[],

@@ -19,13 +19,43 @@ const POSTER_SHORT_SIDE_PX = 256;
 /** Which location atom (if any) carries GPS. Returns the atom family, never the coordinates. */
 function locationSource(raw: MetadataTags['raw']): string {
   if (!raw) return 'none';
-  for (const [key, value] of Object.entries(raw)) {
-    if (value === null) continue;
-    if (key.toLowerCase().includes('location.iso6709')) return 'keys-iso6709';
-    if (key === '©xyz' || key.endsWith('xyz')) return 'udta-xyz';
-    if (key.toLowerCase().includes('location')) return `other:${key.slice(0, 40)}`;
-  }
-  return 'none';
+  const keys = Object.entries(raw)
+    .filter(([, v]) => v !== null)
+    .map(([k]) => k);
+  // Apple writes several location keys (ISO6709 + accuracy); report the coordinate-bearing one.
+  if (keys.some((k) => k.toLowerCase().includes('location.iso6709'))) return 'keys-iso6709';
+  if (keys.some((k) => k === '©xyz' || k.endsWith('xyz'))) return 'udta-xyz';
+  const other = keys.find((k) => k.toLowerCase().includes('location'));
+  return other ? `other:${other.slice(0, 40)}` : 'none';
+}
+
+/** ISO 6709 `±DD.DDDD±DDD.DDDD…/` → whether it holds a valid lat/lon (values never leave the worker). */
+function parsesToLatLon(value: unknown): boolean {
+  const text =
+    typeof value === 'string'
+      ? value
+      : value instanceof Uint8Array
+        ? new TextDecoder().decode(value)
+        : Array.isArray(value) && typeof value[0] === 'string'
+          ? value[0]
+          : '';
+  const m = /([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)/.exec(text);
+  if (!m) return false;
+  const lat = Number(m[1]);
+  const lon = Number(m[2]);
+  return (
+    Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
+  );
+}
+
+/** True when any location atom parses to a valid coordinate pair. */
+function locationParsed(raw: MetadataTags['raw']): boolean | null {
+  if (!raw) return null;
+  const entries = Object.entries(raw).filter(
+    ([k, v]) => v !== null && (k.toLowerCase().includes('location') || k.endsWith('xyz')),
+  );
+  if (entries.length === 0) return null;
+  return entries.some(([, v]) => parsesToLatLon(v));
 }
 
 function validDate(d: Date | null | undefined): boolean {
@@ -56,6 +86,7 @@ async function metaFacts(
       displayLongSidePx: Math.max(track.displayWidth, track.displayHeight),
       hasCreationTime: validDate(tags.creationTime) || validDate(tags.date),
       locationSource: locationSource(tags.raw),
+      locationParsesToLatLon: locationParsed(tags.raw),
       hdr,
       decoderConfigSupported: supported,
     },

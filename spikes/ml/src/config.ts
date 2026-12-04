@@ -1,9 +1,9 @@
 /** PRD constants used by the spike (defaults; the calibration UI varies them). */
 
 /** Bump when feature extraction changes so the IndexedDB cache is invalidated (prd 3.9). */
-export const ANALYSIS_VERSION = 1;
+export const ANALYSIS_VERSION = 2; // v2: HEIC via libheif + HEIF thumbnail tier 1, exifr HEIC fix
 
-/** prd 3.1.2 — photo extensions; HEIC only decodes where the browser supports it (no libheif in this spike). */
+/** prd 3.1.2 — photo extensions; HEIC decodes natively where supported (Safari), else via libheif. */
 export const PHOTO_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'] as const;
 /** prd 3.1.3 */
 export const MAX_FILES = 3000;

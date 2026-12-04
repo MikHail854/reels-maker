@@ -56,7 +56,9 @@ export function toMarkdown(r: RunReport): string {
     `\n### Dataset\n\n${table(
       ['kind', 'files', 'total MB', 'p50 MB', 'p95 MB'],
       Object.entries(r.dataset).map(([k, d]) => [k, d.count, d.totalMB, d.p50MB, d.p95MB]),
-    )}`,
+    )}
+
+Ignored: ${r.ignored.system} system files (AppleDouble \`._*\`, .DS_Store), ${r.ignored.other} unsupported files.`,
   );
   parts.push(extraTable('HEIC path', r.heic));
   parts.push(

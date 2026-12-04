@@ -17,12 +17,16 @@ export type ItemRecord = {
   readonly ext: string;
   readonly isPng: boolean;
   readonly hasMake: boolean;
+  /** EXIF GPS present (the coordinates themselves are not stored). */
+  readonly hasGps: boolean;
   /** Epoch-like ms, only used for ordering/differences (EXIF wall time or lastModified). */
   readonly timeMs: number;
   readonly timeSource: 'exif' | 'lastModified';
   readonly widthPx: number;
   readonly heightPx: number;
-  readonly tier1Source: 'exif-thumb' | 'decode' | 'short224';
+  readonly tier1Source: 'exif-thumb' | 'heif-thumb' | 'decode' | 'short224';
+  /** How the photo was decoded: browser-native or libheif (HEIC in Chrome/Edge/Firefox). */
+  readonly decodePath: 'native' | 'libheif';
   /** JPEG tier-1 image (orientation applied). Stays in IndexedDB on this device. */
   readonly tier1: Blob;
   /** 64-bit difference hash as 16 hex chars (prd 3.2.1). */

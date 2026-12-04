@@ -1,11 +1,14 @@
 /** Per-photo benchmarks. Run inside workers (bench.worker.ts). One decoded image at a time. */
+import { EXIF_META_PICK, exifrOrientation, exifrParse, exifrThumbnail } from './exifUtil';
 import {
-  orientation as exifrOrientation,
-  parse as exifrParse,
-  thumbnail as exifrThumbnail,
-} from 'exifr';
-import { parseHeif } from './heifBoxes';
-import { decodeWithLibheif } from './heic';
+  bestThumbnail,
+  type HeifInfo,
+  parseHeif,
+  readHevcItem,
+  readHevcPrimary,
+} from './heifBoxes';
+import { decodeHevcImage, decodeHevcThumb, hevcDecoderConfig } from './heifWebCodecs';
+import { decodeLibheifThumbnail, decodeWithLibheif } from './heic';
 import { orientedDims, probeDims, type Dims } from './probe';
 import { errorCategory, round } from './stats';
 import type { Facts, FileResult } from './types';
@@ -46,20 +49,6 @@ export async function benchHash(file: File, group: string): Promise<FileResult> 
   }
 }
 
-const EXIF_PICK = [
-  'DateTimeOriginal',
-  'OffsetTimeOriginal',
-  'Make',
-  'Model',
-  'Orientation',
-  'GPSLatitude',
-  'GPSLongitude',
-  'GPSLatitudeRef',
-  'GPSLongitudeRef',
-  'latitude',
-  'longitude',
-];
-
 function field(meta: unknown, key: string): unknown {
   return typeof meta === 'object' && meta !== null
     ? (meta as Record<string, unknown>)[key]
@@ -70,7 +59,7 @@ function field(meta: unknown, key: string): unknown {
 export async function benchExif(file: File, group: string): Promise<FileResult> {
   try {
     const t0 = performance.now();
-    const meta: unknown = await exifrParse(file, { pick: EXIF_PICK, translateValues: false });
+    const meta: unknown = await exifrParse(file, { pick: EXIF_META_PICK, translateValues: false });
     const ms = performance.now() - t0;
     const lat = field(meta, 'latitude');
     const orientation = field(meta, 'Orientation');
@@ -133,25 +122,50 @@ function thumbOrientationFacts(thumb: Dims, raw: Dims | null, orientation: numbe
   };
 }
 
+/** Oriented size of the primary after `irot` (what an upright tier-1 image must match). */
+function uprightPrimary(info: HeifInfo | null): Dims | null {
+  const w = info?.primary?.widthPx;
+  const h = info?.primary?.heightPx;
+  if (!info || !w || !h) return null;
+  const swap = info.primaryRotationDeg === 90 || info.primaryRotationDeg === 270;
+  return swap ? { widthPx: h, heightPx: w } : { widthPx: w, heightPx: h };
+}
+
+/** HEIF thumbnail item facts + a libheif decode of ONLY that item (tier-1 candidate, prd 3.2.1). */
 async function heifThumbFacts(file: File): Promise<Facts> {
   const t0 = performance.now();
   const info = await parseHeif(file).catch(() => null);
-  const best = info?.thumbnails
-    .filter((t) => t.widthPx && t.heightPx)
-    .sort(
-      (a, b) =>
-        Math.max(b.widthPx ?? 0, b.heightPx ?? 0) - Math.max(a.widthPx ?? 0, a.heightPx ?? 0),
-    )[0];
+  const heifParseMs = performance.now() - t0;
+  const best = bestThumbnail(info);
   const longSide = best ? Math.max(best.widthPx ?? 0, best.heightPx ?? 0) : null;
-  return {
-    heifParseMs: performance.now() - t0,
+  const facts: Facts = {
+    heifParseMs,
     heifParsed: info !== null,
     heifThumbItem: info ? info.thumbnails.length > 0 : null,
     heifThumbCodec: best?.type ?? null,
     heifThumbLongSidePx: longSide,
     heifThumbGe160: longSide === null ? (info ? false : null) : longSide >= THUMB_MIN_LONG_SIDE_PX,
     heifIrotDeg: info ? String(info.primaryRotationDeg) : null,
+    heifThumbIrotDeg: best ? String(best.rotationDeg) : null,
   };
+  if (!best || longSide === null || longSide < THUMB_MIN_LONG_SIDE_PX) return facts;
+  try {
+    const r = await decodeLibheifThumbnail(file, best.id, 256);
+    r.bitmap.close();
+    const upright = uprightPrimary(info);
+    return {
+      ...facts,
+      heifThumbDecodeMs: r.readMs + r.parseMs + r.decodeMs, // excludes the one-off wasm load
+      heifThumbDecodeOnlyMs: r.decodeMs,
+      heifThumbOutLongSidePx: Math.max(r.widthPx, r.heightPx),
+      heifThumbUpright: upright
+        ? aspectClose(r.widthPx / r.heightPx, upright.widthPx / upright.heightPx)
+        : null,
+      heifThumbDecodeOk: true,
+    };
+  } catch {
+    return { ...facts, heifThumbDecodeOk: false };
+  }
 }
 
 /** prd 3.2.1: embedded EXIF thumbnail presence/size/extract time and orientation behaviour. */
@@ -164,12 +178,14 @@ export async function benchThumb(file: File, kind: string): Promise<FileResult> 
     const extractMs = performance.now() - t0;
     const base: Facts = { orientation: String(orientation), extractMs, ...heif };
     if (!bytes || bytes.length === 0) {
+      // HEIC: no EXIF IFD1 thumbnail; tier 1 uses the HEIF thumbnail item decoded by libheif.
+      const heifUsable = heif.heifThumbDecodeOk === true && heif.heifThumbUpright !== false;
       return {
         ok: true,
         ms: extractMs,
         bytes: file.size,
         group: kind,
-        facts: { ...base, hasThumb: false, usableForTier1: false },
+        facts: { ...base, hasThumb: false, usableForTier1: heifUsable },
       };
     }
     const t1 = performance.now();
@@ -228,7 +244,7 @@ export function touch(bmp: ImageBitmap): void {
 }
 
 /** Draws a bitmap to a canvas and reads pixels back (what metrics/embedding code will do). */
-export function readback(bmp: ImageBitmap): ImageData {
+export function readback(bmp: ImageBitmap | OffscreenCanvas): ImageData {
   const canvas = new OffscreenCanvas(bmp.width, bmp.height);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('2d context unavailable');
@@ -286,7 +302,7 @@ export async function benchDecode(
 export async function benchLibheif(file: File): Promise<FileResult> {
   try {
     const info = await parseHeif(file).catch(() => null);
-    const thumbId = info?.thumbnails[0]?.id ?? null;
+    const thumbId = bestThumbnail(info)?.id ?? null;
     const t0 = performance.now();
     const r = await decodeWithLibheif(file, 512, thumbId);
     // Exclude the one-off wasm load (reported separately as libheifLoadMs).
@@ -306,8 +322,58 @@ export async function benchLibheif(file: File): Promise<FileResult> {
         megapixels: round((r.fullWidthPx * r.fullHeightPx) / 1e6),
         thumbItemDecodeMs: r.thumbDecodeMs,
         thumbItemDecodeError: r.thumbError,
+        thumbItemOutLongSidePx:
+          r.thumbWidthPx === null || r.thumbHeightPx === null
+            ? null
+            : Math.max(r.thumbWidthPx, r.thumbHeightPx),
       },
     };
+  } catch (e) {
+    return fail(e, file, 'heic');
+  }
+}
+
+/**
+ * Experimental HEIC path (no libheif): HEIF hvc1 items → WebCodecs VideoDecoder. Thumbnail item
+ * (tier 1) and the primary grid composed directly at 512 px (tier 2, prd 3.2.2).
+ */
+export async function benchHeicWebCodecs(file: File): Promise<FileResult> {
+  try {
+    const t0 = performance.now();
+    const img = await readHevcPrimary(file);
+    const readMs = performance.now() - t0;
+    const first = img.tiles[0];
+    if (!first) throw new Error('heif: no tiles');
+    const support = await hevcDecoderConfig(first);
+    const facts: Facts = {
+      codec: support.codecTried,
+      configSupported: support.config !== null,
+      mainProfileFallback: support.config ? support.mainFallback : null,
+      tiles: img.tiles.length,
+      readItemsMs: readMs,
+    };
+    if (!support.config) return { ok: true, ms: readMs, bytes: file.size, group: 'heic', facts };
+    const t1 = performance.now();
+    const c512 = await decodeHevcImage(img, support.config, 512);
+    const primaryMs = performance.now() - t1;
+    readback(c512);
+    const info = await parseHeif(file);
+    const upright = uprightPrimary(info);
+    facts.primaryTo512Ms = primaryMs;
+    facts.primaryUpright = upright
+      ? aspectClose(c512.width / c512.height, upright.widthPx / upright.heightPx)
+      : null;
+    const best = bestThumbnail(info);
+    if (best) {
+      const t2 = performance.now();
+      const item = await readHevcItem(file, best.id);
+      const thumbCfg = await hevcDecoderConfig(item);
+      if (thumbCfg.config) {
+        await decodeHevcThumb(item, thumbCfg.config, best.rotationDeg);
+        facts.thumbMs = performance.now() - t2;
+      } else facts.thumbConfigSupported = false;
+    }
+    return { ok: true, ms: readMs + primaryMs, bytes: file.size, group: 'heic', facts };
   } catch (e) {
     return fail(e, file, 'heic');
   }

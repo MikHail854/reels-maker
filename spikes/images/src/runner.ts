@@ -5,6 +5,7 @@ import type { Capabilities } from './capabilities';
 import { benchZip } from './exportIo';
 import { type FileKind, isPhoto, isVideo, kindOf } from './kinds';
 import { MemoryMonitor } from './memory';
+import type { HeicPath } from './pipeline';
 import { WorkerPool } from './pool';
 import { dist, round, summarize } from './stats';
 import type { BenchSummary, Extra, FileResult, MemorySample, PhaseTiming } from './types';
@@ -18,6 +19,7 @@ export const BENCHES = [
   'decode512',
   'decodeFull',
   'libheif',
+  'heicWebCodecs',
   'video',
   'pipeline',
   'encode',
@@ -50,6 +52,8 @@ export type RunReport = {
   capabilities: Capabilities;
   heic: Extra;
   dataset: DatasetStats;
+  /** Files not analysed: OS sidecars (`system`) and unsupported extensions (`other`). Counts only. */
+  ignored: { system: number; other: number };
   phases: PhaseTiming[];
   memory: MemorySample[];
   memoryPeak: { mainHeap: number | null; ua: number | null; uaNote: string };
@@ -150,7 +154,18 @@ async function heicInfo(
     out.libheifLoadMs =
       lib?.loadMs === null || lib?.loadMs === undefined ? null : round(lib.loadMs);
     out.libheifVersion = lib?.version ?? 'load-failed';
+    const wc = first ? await api.heicWebCodecsProbe(first.file).catch(() => null) : null;
+    out.webCodecsHevcItemDecode = wc?.ok ?? null;
+    out.webCodecsHevcCodec = wc?.codec ?? null;
+    out.webCodecsHevcMainFallback = wc?.mainFallback ?? null;
   }
+  const path: HeicPath =
+    out.nativeCreateImageBitmap === true
+      ? 'native'
+      : out.webCodecsHevcItemDecode === true
+        ? 'webcodecs'
+        : 'libheif';
+  out.pipelineHeicPath = path;
   return out;
 }
 
@@ -215,7 +230,7 @@ async function runPhotoBenches(
   run: Run,
   opts: RunOptions,
   photos: Item[],
-  heicNative: boolean,
+  heicPath: HeicPath,
 ): Promise<void> {
   const has = (b: BenchId): boolean => opts.benches.includes(b);
   if (has('hash')) await run.bench('hash', photos, (api, it) => api.hash(it.file, it.kind));
@@ -239,8 +254,15 @@ async function runPhotoBenches(
     );
     await run.bench('libheif', heics, (api, it) => api.libheif(it.file));
   }
+  if (has('heicWebCodecs')) {
+    const heics = perKind(
+      photos.filter((p) => p.kind === 'heic'),
+      opts.fullDecodeLimit,
+    );
+    await run.bench('heicWebCodecs', heics, (api, it) => api.heicWebCodecs(it.file));
+  }
   if (has('pipeline'))
-    await run.bench('pipeline', photos, (api, it) => api.pipeline(it.file, it.kind, heicNative));
+    await run.bench('pipeline', photos, (api, it) => api.pipeline(it.file, it.kind, heicPath));
 }
 
 export async function runAll(
@@ -249,9 +271,12 @@ export async function runAll(
   caps: Capabilities,
   log: Log,
 ): Promise<{ report: RunReport; jpegs: Blob[] }> {
-  const all = files
-    .map((file) => ({ file, kind: kindOf(file.name) }))
-    .filter((i) => i.kind !== 'other');
+  const classified = files.map((file) => ({ file, kind: kindOf(file.name) }));
+  const ignored = {
+    system: classified.filter((i) => i.kind === 'system').length,
+    other: classified.filter((i) => i.kind === 'other').length,
+  };
+  const all = classified.filter((i) => i.kind !== 'other' && i.kind !== 'system');
   const items = opts.sampleLimit > 0 ? all.slice(0, opts.sampleLimit) : all;
   const photos = items.filter((i) => isPhoto(i.kind));
   const videos = items.filter((i) => isVideo(i.kind));
@@ -261,8 +286,9 @@ export async function runAll(
   try {
     const heic = await heicInfo(pool, items, caps);
     const heicNative = heic.nativeCreateImageBitmap === true;
-    log(`HEIC native: ${String(heic.nativeCreateImageBitmap)}`);
-    await runPhotoBenches(run, opts, photos, heicNative);
+    const heicPath = heic.pipelineHeicPath as HeicPath;
+    log(`HEIC native: ${String(heic.nativeCreateImageBitmap)}, pipeline HEIC path: ${heicPath}`);
+    await runPhotoBenches(run, opts, photos, heicPath);
     if (opts.benches.includes('video'))
       await run.bench('video', videos, (api, it) => api.video(it.file, it.kind));
     const jpegs = opts.benches.includes('encode') ? await exportPhase(run, photos, heicNative) : [];
@@ -283,6 +309,7 @@ export async function runAll(
       capabilities: caps,
       heic,
       dataset: datasetStats(items),
+      ignored,
       phases: run.phases,
       memory: run.mem.samples(),
       memoryPeak: run.mem.overallPeakMB(),

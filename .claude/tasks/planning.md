@@ -48,17 +48,26 @@ Forbidden: AGPL/GPL (essentia.js, Ultralytics YOLO, aubio…).
 8. **Progressive UI:** chapters and carousels appear as analysis advances; tier-1 results are enough for a first draft.
 9. **The P95 sharpness normalization** is recomputed in core from raw values when the item set changes. Raw values are cached.
 
-## 3. Decisions pending on Phase 0 (recorded here after T2/T3)
+## 3. Phase 0 decisions (real trip set: 568 files — 388 HEIC, 148 HEVC MOV, 23 JPG, 5 PNG, 4 DNG; Windows laptop, 2026-12-04)
 
-| Question | Options | Task |
-|---|---|---|
-| Embedding model | CLIP ViT-B/32 int8 / SigLIP-base / MobileCLIP-S0/S1: speed × quality × license | T3 |
-| Duplicate/junk thresholds (3.3, 3.4) | Calibrate on the real trip set; update prd | T3 |
-| Embedded thumbnails good enough for tier 1? | yes / partly (min size) / no → downscaled decode | T2, T3 |
-| HEIC in Chrome: libheif speed | acceptable / tier-1 via thumbnail only / "best in Safari" note | T2 |
-| Directory export in Safari/Firefox | none → ZIP only (expected) | T2 |
-| Face Landmarker vs Face Detector | speed vs smile/eyes | T3 |
-| Analysis throughput target (prd §5) | confirm or revise | T2, T3 |
+Details and raw numbers: `docs/spikes/images.md`, `docs/spikes/ml.md`; result files in `fixtures/private/results/` (local only).
+
+| Question | Decision | Evidence | Task |
+|---|---|---|---|
+| Embedded thumbnails for tier 1? | **Yes.** JPEG: EXIF thumbnail (160 px) when present (70%), rotate by EXIF Orientation ourselves (thumbnail is not pre-rotated). HEIC: the HEIF `thmb` item (416×312 / 320×240, 93%) decoded by libheif, ≈20 ms vs ≈0.9 s full decode; libheif applies rotation. Else decode once at 512 px and derive tier 1 from it | T2 real run | T8 |
+| HEIC decode path | Tier 1 = libheif thumbnail item everywhere. Tier 2 (512 px) = **WebCodecs HEVC tiles** when a startup probe passes (Chrome/Edge with hardware HEVC: 307–372 ms vs 830 ms libheif), else libheif full decode. Never UA sniffing | T2 real run | T8 |
+| exifr on HEIC | exifr 7.1.3 rejects HEIC with `ftyp` > 50 bytes (93% of this iPhone set). Carry the subclass patch (`spikes/images/src/exifUtil.ts`) into media-web and report upstream. GPS: pick raw `GPSLatitude/Longitude/*Ref` tags too | T2 real run | T5 |
+| Video metadata / poster | mediabunny: creation time 100%, rotation, ISO 6709 location 143/148 → lat/lon 100%. Posters need HEVC: Edge/Chrome 97% (HDR HLG ok), headless Chromium 0% → poster `null`, video still placed by time/GPS (prd 3.2.3). Limit concurrent HEVC decoders to 2 and retry a failed poster once | T2 real run | T8 |
+| Directory export | Chromium only (`showDirectoryPicker` present). Safari/Firefox: ZIP only (to confirm in T21) | T2 capabilities | T15 |
+| Throughput (prd §5: 1000 photos ≤ 5 min) | Images only: Chrome 85 s, Edge 100 s, Chromium without HEVC 229 s per 1000 photos. ML embeddings (CLIP B/32, WASM 4 threads): int8 ≈ 80 ms, fp16 ≈ 132 ms per photo → +80…130 s. **Target holds in Chrome/Edge**; browsers without hardware HEVC are at the limit | T2 + T3 real runs | T19 |
+| Peak memory (prd §5: ≤ 1.5 GB) | **Over budget: 2.0–2.6 GB**, caused by full-size libheif decodes in 4 workers (wasm heap never shrinks) during tier 2 and export. Mitigation: libheif in ≤ 2 workers, recycle the libheif worker after N decodes, use the WebCodecs path for export too; re-measure in T21 | T2 real run | T8, T15, T21 |
+| Export speed (≤ 60 s for 10×10) | 23–33 s with HEIC via libheif | T2 real run | T15 |
+| OS sidecar files | Skip `._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini` at picking (prd 3.1.2) | real set | T5 |
+| Embedding model | **Pending labelling.** Preliminary: OpenAI CLIP ViT-B/32, one precision variant on all backends (int8 vs fp16 decided by calibration); MobileCLIP rejected (licence). Product owner to confirm the CLIP "deployed use" caveat | T3 | T13 |
+| Duplicate/junk thresholds (3.3, 3.4) | **Pending labelling** on the real set | T3 | T16, T17 |
+| Tier-1 size (prd 3.2.1 "≤ 256 px") | **Pending:** compare "short side 224" in calibration | T3 | T8, T13 |
+| Face Landmarker vs Face Detector | Similar speed (≈10 ms/img at 512 px); Landmarker gives smile/eyes → **Landmarker** (re-check cost on real faces in calibration) | T3 | T14 |
+| Not measured yet | Safari, Firefox, Android/iOS, WebGPU on a real GPU | — | T21 |
 
 ## 4. New components
 

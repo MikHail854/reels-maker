@@ -16,6 +16,7 @@
     "@mediapipe/tasks-vision": "catalog:",
     "comlink": "catalog:",
     "exifr": "catalog:",
+    "libheif-js": "catalog:",
     "onnxruntime-web": "catalog:"
   },
   "devDependencies": {
