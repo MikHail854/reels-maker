@@ -91,6 +91,7 @@ async function autobench(params: URLSearchParams): Promise<void> {
       params.get('verify') === '0'
         ? []
         : (params.get('verifyVariants') ?? 'quantized,fp16').split(','),
+    verifyEps: (params.get('verifyEps') ?? 'wasm').split(',') as Ep[],
   };
   await runSpeed(opts);
   (window as Window & { __SPIKE_BENCH__?: unknown }).__SPIKE_BENCH__ = state.bench;

@@ -17,6 +17,8 @@ export type LoadOptions = {
   eps: readonly Ep[];
   threads: number;
   preprocess: PreprocessConfig;
+  /** ORT graph optimization level (default 'all'); test knob for the WebGPU numerics investigation. */
+  graphOptimizationLevel?: 'disabled' | 'basic' | 'extended' | 'all';
 };
 export type LoadResult =
   | {
@@ -112,7 +114,7 @@ const api = {
         if (ep === 'webgpu' && !('gpu' in navigator)) throw new Error('navigator.gpu missing');
         session = await ort.InferenceSession.create(bytes, {
           executionProviders: [ep],
-          graphOptimizationLevel: 'all',
+          graphOptimizationLevel: opts.graphOptimizationLevel ?? 'all',
         });
         cfg = opts.preprocess;
         // CLIP exports: `image_embeds` (projected); SigLIP vision: `pooler_output` (attention-pool head).

@@ -109,7 +109,9 @@ export async function verifyPreprocessing(
   model: EmbeddingModelInfo,
   variant: string,
   threads: number,
+  ep: Ep = 'wasm',
 ): Promise<VerifyResult[]> {
+  const gol = new URLSearchParams(location.search).get('gol');
   const res = await fetch(`/models/ref/${model.id}.${variant}.json`);
   if (!res.ok) return [];
   const ref = parseRef(await res.json());
@@ -123,9 +125,12 @@ export async function verifyPreprocessing(
   try {
     const load = await api.load({
       url: `/${file.path}`,
-      eps: ['wasm'],
+      eps: [ep],
       threads,
       preprocess: model.preprocess,
+      ...(gol === 'disabled' || gol === 'basic' || gol === 'extended'
+        ? { graphOptimizationLevel: gol }
+        : {}),
     });
     if (!load.ok) return [];
     const direct = await api.embed(blobs, 1, 'direct');
@@ -140,6 +145,7 @@ export async function verifyPreprocessing(
       return {
         model: model.id,
         variant,
+        ep,
         image: name,
         direct: py ? cosine(py.embedding, d) : NaN,
         viaTier1: py ? cosine(py.embedding, t) : NaN,

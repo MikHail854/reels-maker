@@ -15,7 +15,8 @@ import {
 import { saveLabels } from './labels';
 import { seededShuffle } from './rng';
 import { aestheticNorm, aestheticScore, zeroShot } from './scoring';
-import { modelKeys, state, thumbUrl, type ModelKey } from './state';
+import { openPreview } from './preview';
+import { defaultModelKey, modelKeys, modelLabel, state, thumbUrl, type ModelKey } from './state';
 import type { ItemRecord, ZsMode } from './types';
 
 /** Labelling view defaults to the LOOSEST thresholds so stricter settings are covered by the same labels. */
@@ -123,9 +124,9 @@ function setLabel(
   rerender();
 }
 
-function card(
+/** ✓ / ✗ (or ok) / true-class select + current label; shared by the thumbnail card and the preview. */
+function labelControls(
   it: ItemRecord,
-  caption: string,
   flagged: JunkLabel | null,
   rerender: () => void,
 ): HTMLElement {
@@ -133,9 +134,7 @@ function card(
   const cur = state.labels.junk[it.id];
   return h(
     'span',
-    { class: 'thumb' },
-    h('img', { src: thumbUrl(it), alt: '', loading: 'lazy' }),
-    h('span', { class: 'lbl' }, caption),
+    {},
     flagged
       ? h(
           'button',
@@ -167,6 +166,49 @@ function card(
       { class: `lbl ${cur === undefined ? 'muted' : cur === flagged ? 'ok' : 'bad'}` },
       cur ?? 'unlabelled',
     ),
+  );
+}
+
+/** Thumbnail with label controls; clicking the image opens the full-size preview of `list`. */
+function card(
+  it: ItemRecord,
+  caption: string,
+  flagged: JunkLabel | null,
+  list: readonly ItemRecord[],
+  captionOf: (x: ItemRecord) => string,
+  rerender: () => void,
+): HTMLElement {
+  const byId = new Map(list.map((x) => [x.id, x]));
+  const open = (): void =>
+    openPreview({
+      ids: list.map((x) => x.id),
+      index: list.indexOf(it),
+      caption: (id) => {
+        const x = byId.get(id);
+        return x ? captionOf(x) : '';
+      },
+      actions: (id, refresh) => {
+        const x = byId.get(id);
+        return x
+          ? labelControls(x, flagged, () => {
+              rerender();
+              refresh();
+            })
+          : null;
+      },
+    });
+  return h(
+    'span',
+    { class: 'thumb' },
+    h('img', {
+      src: thumbUrl(it),
+      alt: '',
+      loading: 'lazy',
+      title: 'Click: full-size preview',
+      onclick: open,
+    }),
+    h('span', { class: 'lbl' }, caption),
+    labelControls(it, flagged, rerender),
   );
 }
 
@@ -231,7 +273,8 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
     root.replaceChildren(h('p', {}, 'Analyse a folder first (tab 1).'));
     return;
   }
-  if (ui.model === '') ui.model = modelKeys()[0] ?? 'none';
+  if (ui.model === '' || (ui.model !== 'none' && !state.emb.has(ui.model)))
+    ui.model = defaultModelKey();
   const zs = zsMap();
   const pred = predict(zs, { zs: ui.zs, darkExposure: ui.dark, blurrySharpnessNorm: ui.blurry });
   const nonFlagged = seededShuffle(
@@ -276,7 +319,9 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
               rerender();
             },
           },
-          ...modelKeys().map((k) => h('option', { value: k, selected: k === ui.model }, k)),
+          ...modelKeys().map((k) =>
+            h('option', { value: k, selected: k === ui.model }, modelLabel(k)),
+          ),
           h(
             'option',
             { value: 'none', selected: ui.model === 'none' },
@@ -326,7 +371,16 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
         h(
           'div',
           { class: 'thumbs' },
-          ...shown.map((it) => card(it, caption(it, zs?.get(it.id)), l, rerender)),
+          ...shown.map((it) =>
+            card(
+              it,
+              caption(it, zs?.get(it.id)),
+              l,
+              shown,
+              (x) => caption(x, zs?.get(x.id)),
+              rerender,
+            ),
+          ),
         ),
         items.length > ui.shownPerRule
           ? h(
@@ -349,7 +403,16 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
       h(
         'div',
         { class: 'thumbs' },
-        ...nonFlagged.map((it) => card(it, caption(it, zs?.get(it.id)), null, rerender)),
+        ...nonFlagged.map((it) =>
+          card(
+            it,
+            caption(it, zs?.get(it.id)),
+            null,
+            nonFlagged,
+            (x) => caption(x, zs?.get(x.id)),
+            rerender,
+          ),
+        ),
       ),
       h(
         'p',

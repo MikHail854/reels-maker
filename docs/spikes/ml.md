@@ -2,7 +2,9 @@
 
 Status: the tooling is ready, the model and license research is done, and a synthetic headless speed baseline is measured.
 The first real-set calibration (2026-12-04, see "Real-set calibration") is **invalid for every ML threshold**: all three embedding sets in that export were degenerate.
-It also showed that the duplicate labels describe scenes, not near-identical shots. Thresholds stay at the PRD values; a re-run is needed.
+**Root cause found and fixed (see "Root cause: ORT Web WebGPU EP"):** ONNX Runtime Web 1.31.1's WebGPU EP computes wrong embeddings (int8: degenerate; fp16: drift).
+The spike now blocks WebGPU for embeddings (WASM only), keys the embedding cache by EP, records the EP in the export, and runs an embedding-validity self-check after every Analyze.
+The first export also showed that the duplicate labels describe scenes, not near-identical shots; the Duplicates tab now states the prd 3.4 definition. Thresholds stay at the PRD values; a re-run is needed (see "Owner re-run").
 Preliminary model choice: **OpenAI CLIP ViT-B/32**, with **one** precision variant for both backends (fp16 is preferred, see below). Final choice at the gate.
 
 ## Purpose
@@ -33,7 +35,12 @@ npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml dev     # http://localhost:5173
 # headless synthetic baseline (needs `npx -y pnpm@10.34.9 exec playwright install chromium` once)
 npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml bench -- --n 40 --eps wasm,webgpu --threads 1,4 --variants quantized,fp16
 # headless "Analyze" on a real folder (no labelling) → aggregates JSON (counts, timings; no names)
-cd spikes/ml && node scripts/analyze-real.ts --folder ../../fixtures/private/trip --ep wasm   --out ../../fixtures/private/results/ml-analyze-chromium-wasm.json [--variants clip-b32-openai:quantized,clip-b32-openai:fp16] [--channel msedge] [--headed]
+cd spikes/ml && node scripts/analyze-real.ts --folder ../../fixtures/private/trip --ep wasm   --out ../../fixtures/private/results/ml-analyze-chromium-wasm.json [--variants clip-b32-openai:quantized,clip-b32-openai:fp16] [--channel chrome] [--headed] [--allow-webgpu] [--subset heic|other] [--profile <tmp dir>] [--clear-emb]
+# the output JSON has `aggregates.validity` (embedding self-check) and `aggregates.labels` (labels matched to items)
+# browser vs Python reference on WebGPU too (real GPU: headed Chrome)
+npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml bench -- --n 40 --eps wasm,webgpu --threads 4 --variants quantized,fp16 --models clip-b32-openai --faces 0 --verify-eps wasm,webgpu --channel chrome --headed [--gol disabled|basic]
+# regression: labels survive "Clear embedding cache"/"Clear IndexedDB cache" + re-Analyze (throwaway profile; counts only)
+cd spikes/ml && node scripts/labels-survive.ts --folder ../../fixtures/private/trip --profile <tmp dir>
 ```
 
 The commands work the same in PowerShell 5.1 and Git Bash (no `cd … &&`). `scripts/bench.ts` runs as TypeScript through Node's
@@ -73,7 +80,7 @@ LAION's card copies the same text. The license (MIT) permits the use, so this is
 Still, it needs a conscious product/legal decision before we ship. SigLIP (Apache-2.0) has no such statement.
 The MobileCLIP-S1 card still links `LICENSE_weights_data` (apple-ascl), but that file now returns 404. The repository's current weights license is AMLR.
 
-² Dynamic-int8 graphs (`MatMulInteger`/`DynamicQuantizeLinear`) have no WebGPU kernels. ORT then splits the graph and copies data between CPU and GPU, which makes them 10–25× slower than on WASM (measured on SwiftShader; the effect is a missing-kernel issue and should persist on real GPUs).
+² Dynamic-int8 graphs (`MatMulInteger`/`DynamicQuantizeLinear`) have no WebGPU kernels. ORT then splits the graph and copies data between CPU and GPU, which makes them 10–25× slower than on WASM (measured on SwiftShader; the effect is a missing-kernel issue and should persist on real GPUs). **The WebGPU output is also wrong** (int8 and fp16), see "Root cause: ORT Web WebGPU EP"; every WebGPU number in this table is a speed number only.
 Rule: **int8 must never run on the WebGPU EP** (no kernels). Loading a different file per EP is ruled out, because int8 and fp16 embeddings are not interchangeable (see "Preprocessing check" below).
 
 ³ The upstream `model_quantized.onnx` quantizes the patch-embedding Conv into `ConvInteger(int8)`. ONNX Runtime (Python CPU and WASM) has no kernel for it.
@@ -164,22 +171,34 @@ Time needed: about 15–25 min of compute for ~1000 photos and 3 models, plus ab
 
 1. Run the tooling commands above once (models, prompts, reference). Start `dev` and open the page in **desktop Chrome or Edge**.
    The trip folder can live anywhere: the page uses the browser's folder picker. `fixtures/private/trip/` is the suggested location (git-ignored).
-2. **1 · Analyze:** choose the folder and keep limit 1000. Keep tier-1 = "EXIF thumb if ≥160 px (prd)", FaceDetector on, EP "WebGPU → WASM".
-   Tick both `quantized` and `fp16` for each model (the variant is part of the model key; both are calibrated). Click **Analyze**.
-   - HEIC files fail in Chrome with `E_DECODE_FAILED`, because this spike has no libheif. They are counted, but use JPEGs where possible.
-   - The results are cached in IndexedDB. Re-runs only compute what is missing. To compare tier-1 modes, run again with "always decode" or "experiment: short side 224": each mode gets its own cache.
+2. **1 · Analyze:** choose the folder and keep limit 1000. Keep tier-1 = "EXIF thumb if ≥160 px (prd)", FaceDetector on, **EP "WASM (validated)"** (default).
+   Defaults tick `clip-b32-openai` `quantized` and `fp16` (the variant is part of the model key; both are calibrated). Click **Analyze**.
+   - WebGPU is blocked for embeddings (wrong numerics, see "Root cause"); "allow WebGPU EP" exists only to re-test that bug.
+   - After the run, check **Embedding validity self-check** under the run table. A red banner = degenerate vectors: do not label or calibrate on that model.
+   - HEIC goes through libheif in Chrome/Edge (see "Real-set run").
+   - The results are cached in IndexedDB. Re-runs only compute what is missing. Embeddings are cached per model:variant **and EP**.
+     To compare tier-1 modes, run again with "always decode" or "experiment: short side 224": each mode gets its own cache.
+   - "Clear embedding cache" drops embeddings only; "Clear IndexedDB cache" drops features and embeddings. **Labels are in localStorage and survive both**
+     (item ids = hash of relative path + size + mtime, unchanged by re-analysis; verified by `scripts/labels-survive.ts`).
 3. **2 · Speed:** source "picked originals" or "analysed tier-1 images", images 100, all models, WASM + WebGPU, threads `1,4`. Click Run. This gives the real per-face Landmarker cost and real ms/img.
-4. **3 · Duplicates:** choose the embedding (start with `clip-b32-openai:quantized`).
-   - Set the **loosest** setting (window 300 s, cosine 0.85, dHash 14). Label every group: **Correct** (all the same scene/burst; you would keep one), **Wrong** (no two are duplicates), or **Should split**.
+4. **3 · Duplicates:** the embedding defaults to the first model that passed the validity check (degenerate models are marked "DEGENERATE, do not use").
+   - **Definition (prd 3.4): a duplicate is the same shot taken again** — a burst, or a re-shot seconds later with almost the same framing, where you would keep one.
+     Photos of the same place or scene with a different framing are **not** duplicates (scenes are handled by chapters 3.6 and carousel selection 3.7).
+   - Groups are proposed at the **PRD setting** (window 120 s, cosine ≥ 0.93, dHash ≤ 8), not the loosest one, so they do not anchor the labeller into scene groups.
+     Label every group: **Correct** (all the same shot), **Wrong** (no two are duplicates), or **Should split**.
      In split mode, clicking a photo cycles through the letters already used, then one new letter (up to Z), then "–" (unique). The same letter means duplicates; then Save.
      A label only changes relations *inside* the group. Earlier links to photos outside the group are kept.
      If a split would contradict them, the page asks before overriding.
-     Stricter settings only split the loose groups further, so these labels cover every stricter setting.
-   - Then use **Find missed duplicates**: page through the time-ordered list, select duplicates that were not grouped, click "Mark selected as one cluster", then "Mark page reviewed". This gives recall.
+   - **Your labelled clusters** (collapsed section, largest first) shows the existing labelled clusters with the same buttons. Split the old scene clusters
+     into same-shot groups there ("Should split"), or "Wrong" if none of them are repeats.
+   - Click any thumbnail for a **full-size preview** (original file, HEIC via libheif, EXIF orientation applied): wheel/pinch/double-click zoom to 100 % and beyond,
+     drag to pan, ←/→ neighbours in the same list, Esc closes. In split mode the preview opens from the ⤢ button and shows a "letter" button.
+   - Then use **Find missed duplicates**: page through the time-ordered list, select ("select" button, or in the preview) duplicates that were not grouped, click "Mark selected as one cluster", then "Mark page reviewed". This gives recall.
    - Open **Threshold grid**: pair precision/recall for every cosine × dHash at each window. Repeat for the other models (the labels are shared).
 5. **4 · Junk:** the labelling view opens at the **loosest thresholds** (zero-shot 0.5, dark exposure < 0.20, blurry sharpNorm < 0.16).
    Every stricter setting flags a subset of these photos, so one round of labels covers the whole sweep. Keep it there while labelling.
    - For each rule, label the flagged photos: ✓ = correct, ✗ = not junk, or pick the true class from the menu.
+     Click a thumbnail for the full-size preview (judge blur at 100 %); the same ✓ / ✗ / class controls are in the preview bar.
      The list is a seeded random order, so a partial review is still a random sample. "Show more" adds 60 more.
    - Then label 2–3 random samples of **not flagged** photos: correct the real misses, then click "Another sample".
      That button first marks every still-unlabelled photo of the current sample as `ok` (sampled), so the sample counts both misses and non-misses.
@@ -187,7 +206,8 @@ Time needed: about 15–25 min of compute for ~1000 photos and 3 models, plus ab
    - The tables show precision and recall at zero-shot 0.5/0.6/0.7, dark 0.10/0.15/0.20 and blurry 0.08/0.12/0.16.
      Each cell shows its coverage ("labelled k of n").
 6. **5 · Export:** "Export calibration JSON" (salted ids, metrics, zero-shot, pair similarities, labels) and "Export benchmark JSON".
-   Hand both files over. They allow every threshold decision to be recomputed offline. Labels survive reloads (localStorage) until "Reset labels".
+   Hand both files over. They allow every threshold decision to be recomputed offline. Labels survive reloads (localStorage) until "Reset labels"
+   ("Reset duplicate labels only" / "Reset junk labels only" clear one kind, with confirmation).
 
 Metrics definitions:
 - Duplicate precision = labelled-duplicate pairs / predicted pairs, counted over pairs where both photos were reviewed. Recall = found / all labelled-duplicate pairs.
@@ -280,8 +300,8 @@ Its section 1, "Input validity", must pass before any other number in the report
   LAION puts near-identical frames at 0.78–0.89, and its scores do not separate duplicates from non-duplicates.
   The LAION V1 aesthetic score is 5.18–5.47 on all photos, which also means a constant input.
 - The cause is the embeddings, not the tier-1 images. The failure is the same for HEIF-thumbnail, EXIF-thumbnail and decoded tier-1 inputs, and dHash computed from the same tier-1 images is sane (next finding).
-- **Most likely cause: the int8 dynamic-quantized graphs ran on the WebGPU EP on a real AMD GPU.** Footnote ² above already shows that these graphs have no WebGPU kernels and get split between CPU and GPU.
-  This run suggests that, besides being slow, the split output is wrong. This is not proven, because the export lacks the EP.
+- **Cause (proven afterwards, see "Root cause: ORT Web WebGPU EP"): the graphs ran on the WebGPU EP**, whose int8 output is wrong on any adapter.
+  The degeneracy is identical for HEIC, JPEG and PNG inputs (OpenAI int8 pair cos median 0.998 for HEIC–HEIC, HEIC–JPEG and JPEG–JPEG pairs alike), so the input path is not involved.
 - Consequence: every model-dependent row of the report reduces to "all pairs in the window are similar" (OpenAI, SigLIP) or to noise (LAION).
   Model ranking, cos thresholds, zero-shot thresholds and the aesthetic head **cannot be judged from this run**.
 
@@ -338,16 +358,85 @@ The low blurry precision is consistent with blur missed in the small thumbnails,
 
 ### Needed before the gate
 
-1. **Re-run embeddings on the WASM EP.** The embedding cache key is `modelKey|itemKey` and does **not** include the EP, so first clear the page's IndexedDB `emb` store (site data).
-   Otherwise the broken vectors are reused. Labels in localStorage survive this, and ids stay the same (same salt).
-   Tick `fp16` as well, to compare int8 and fp16.
-2. Spike fixes: put the EP into the embedding cache key and the export (`embRuns`), and refuse int8 on WebGPU in Analyze. Then run `calibrate.py` section 1 on the new export before reading anything else.
-3. Owner decision, then re-label if needed: does "duplicate" mean the same shot (prd 3.4) or the same scene? If it means the same shot, re-label the duplicates with that instruction. The tool keeps cluster labels, so splitting the scene clusters into shots is enough.
-4. Re-label junk with a full-size preview (blurry, dark, eyes).
+1. ~~Spike fixes: EP in the embedding cache key and the export (`embRuns`), refuse WebGPU, validity check.~~ Done (see "Root cause"). `ANALYSIS_VERSION` → 3.
+2. **Owner re-run on WASM** (see "Owner re-run"), then run `calibrate.py` section 1 on the new export before reading anything else.
+3. Re-label duplicates from scratch as **same shot** (prd 3.4; owner confirmed) after "Reset duplicate labels only".
+4. Re-label junk from scratch with the full-size preview (blurry, dark, eyes) after "Reset junk labels only".
+
+## Root cause: ORT Web WebGPU EP (2026-12-04, second pass)
+
+Setup: Windows 11, Ryzen 5 5600H, the owner's trip (416 photos: 388 HEIC, 23 JPEG, 5 PNG), `onnxruntime-web` 1.31.1, tier-1 "thumb-first", 4 WASM threads.
+Headed **Chrome 158** (WebGPU adapter `amd / gcn-5`, real GPU) and headless **Chromium 159** (WebGPU adapter `google / swiftshader`, CPU).
+Raw aggregates: `fixtures/private/results/v3-*.json` and `spikes/ml/results/bench-2026-12-04T17-*.json` (git-ignored).
+
+**1. Browser vs Python reference** (`--verify-eps wasm,webgpu`, the 4 reference PNGs, cos to the Python embedding of the same graph; target ≥ 0.99):
+
+| Graph | WASM (Chrome 158) | WebGPU, AMD gcn-5 (Chrome 158) | WebGPU, SwiftShader (Chromium 159) |
+|---|---|---|---|
+| OpenAI CLIP int8 | 0.987–0.994 | **0.387–0.491** | **0.384–0.492** |
+| LAION CLIP int8 | 0.989–0.992 | **0.231–0.265** | **0.231–0.265** |
+| SigLIP int8 | 0.989–0.998 | **0.280–0.324**, same zero-shot for every image | **0.280–0.324** |
+| OpenAI CLIP fp16 | **1.0000** | **0.746–0.967** (landscape → `accidental` 0.92 instead of `screenshot` 0.84) | 0.0000 (zero vectors: no `shader-f16`) |
+| SigLIP fp16 | **1.0000** | **0.730–0.996** | 0.0000 |
+
+- int8 on WebGPU is wrong by the same amount on a real AMD GPU and on SwiftShader: an **ORT Web WebGPU EP bug** with these dynamic-quantized graphs (DynamicQuantizeLinear/MatMulInteger, partly on CPU), not a driver issue.
+- `graphOptimizationLevel` `disabled` / `basic` / `all` give identical WebGPU numbers (`--gol`), so it is not a graph-fusion bug either.
+- fp16 on the AMD GPU is not degenerate but drifts far beyond any duplicate threshold; on SwiftShader it outputs zeros. **WebGPU is not usable for embeddings in this ORT version, for either variant.**
+- WASM agrees with Python, so our preprocessing (`resample.ts`, normalisation, NCHW layout) is correct; the same worker code feeds both EPs.
+
+**2. Real set, embedding-validity self-check** (`src/validity.ts`; 3000 seeded random pairs; near-identical = ≤ 2 s apart and dHash ≤ 6, n = 22):
+
+| Run | Pair cos min / median / max | Spread p95−p5 | Near-identical cos min / median / max | Zero-shot top std | Identical vectors | Aesthetic std | Verdict |
+|---|---|---|---|---|---|---|---|
+| int8 WASM (Chromium 159 headless / Chrome 158) | 0.252 / 0.538 / 0.958 | 0.339 | 0.887 / **0.946** / 0.988 | 0.171 | 0% | 1.00 | ok |
+| fp16 WASM (both) | 0.257 / 0.542 / 0.970 | 0.325 | 0.925 / **0.966** / 0.990 | 0.139 | 0% | 0.94 | ok |
+| int8 WebGPU (Chrome 158, AMD) | 0.996 / 0.998 / 1.000 | **0.002** | 0.997 / 0.998 / 1.000 | 0.020 | **51%** | 0.05 | **DEGENERATE** (= the owner's export) |
+| fp16 WebGPU (Chrome 158, AMD) | 0.350 / 0.646 / 0.976 | 0.280 | 0.933 / 0.961 / 0.992 | 0.179 | 0% | 0.97 | passes the aggregate check, **but wrong** (next table) |
+
+By input path (pair cos median, HEIC–HEIC vs non-HEIC pairs): int8 WASM 0.533 vs 0.555; int8 WebGPU 0.998 vs 0.998. The HEIC path (libheif, HEIF thumbnail item) behaves like JPEG/PNG.
+
+**3. Per-item agreement** (cos between two runs on the same 416 tier-1 images, min / median / max):
+
+| Pair | Agreement |
+|---|---|
+| fp16 WebGPU vs fp16 WASM | 0.511 / **0.769** / 0.918 |
+| int8 WebGPU vs int8 WASM | 0.219 / **0.393** / 0.499 |
+| int8 WASM vs fp16 WASM (quantization error on real photos) | 0.769 / **0.889** / 0.964 |
+
+The aggregate self-check cannot catch the fp16 WebGPU drift (its vectors look like a plausible embedding space); only the reference check and this agreement can.
+The int8-vs-fp16 gap on real photos (median 0.889) is larger than on the synthetic references (0.93–0.96): **int8 and fp16 are separate embedding spaces**, never mix them.
+
+**Fixes in the spike:**
+- `pipeline.effectiveEps`: WebGPU is removed from the EP list for embeddings (all variants) → WASM; Analyze shows "(WebGPU blocked)". The checkbox "allow WebGPU EP (wrong numerics, test only)" re-enables it for re-testing.
+- Analyze EP default = **WASM (validated)**; model defaults = `clip-b32-openai` `quantized` + `fp16`.
+- Embedding cache key = `model:variant | EP | itemKey` (itemKey contains the tier-1 mode and `ANALYSIS_VERSION`), so vectors of different EPs are never reused or mixed. `ANALYSIS_VERSION` 2 → 3.
+- Embedding-validity self-check after each model (`src/validity.ts`): pairwise cos quantiles and spread, near-identical frames cos, zero-shot top-label stdev and per-label mean/stdev, identical-vector fraction, non-finite count, aesthetic stdev,
+  plus per-item agreement with cached WASM vectors of the same model. Degenerate if median pair cos > 0.98, spread < 0.05, near-identical median < 0.93, zero-shot stdev < 0.01, > 20% identical vectors, or any NaN.
+  Shown as a table plus a red banner on the Analyze tab, exposed as `__SPIKE_ANALYZE__.validity`, exported as `validity`, and degenerate models are marked in the Duplicates/Junk model selects.
+- Export: `embRuns` (EP used, requested order, WebGPU-blocked flag, threads, cached count) per model:variant, plus `validity`. `calibrate.py` prints the EP per model, treats any `webgpu` run as untrusted, and warns when an export has no EP.
+
+**Production consequence (prd 3.13 / planning §3 say "WebGPU EP → WASM"):** with ORT Web 1.31.1, embeddings must run on WASM only.
+Re-test WebGPU on every ORT upgrade with `bench --verify-eps webgpu` (≥ 0.99 to the Python reference on every image) before enabling it. Speed on WASM (Chrome 158, 4 threads): int8 48 ms, fp16 122 ms per image p50, i.e. about 0.8 / 2.0 min per 1000 photos.
+For reference, WebGPU on the AMD GPU would be int8 221 ms (slower than WASM: CPU/GPU split) and fp16 46 ms.
+
+## Owner re-run
+
+1. `npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml dev`, open the printed URL in Chrome.
+2. **1 · Analyze**: pick the trip folder. Leave the defaults: tier-1 "EXIF thumb if ≥160 px (prd)", FaceDetector on, **EP "WASM (validated)"**, "allow WebGPU" unticked,
+   models `clip-b32-openai` **quantized + fp16** ticked (others unticked). Click **Clear embedding cache** (old WebGPU vectors), then **Analyze** (≈ 3–4 min; features are recomputed once because `ANALYSIS_VERSION` changed).
+3. Check the **Embedding validity self-check** table: both rows "ok", near-identical median ≈ 0.95–0.97, pair cos median ≈ 0.54, no red banner. EP column says `wasm`.
+4. The first labels are unreliable (owner, 2026-12-04), so start both from scratch: **5 · Export** → **Reset duplicate labels only** and **Reset junk labels only**
+   (each asks for confirmation and keeps the other kind; the salt and ids stay, so exports remain comparable). "Reset labels" still deletes everything.
+5. **3 · Duplicates**: read the instruction line (duplicate = repeat of the same shot, prd 3.4). Label the proposed groups (PRD setting: Correct / Should split / Wrong),
+   then the "Find missed duplicates" pass. Use the full-size preview whenever framing is unclear. ("Your labelled clusters" shows existing clusters if you keep old labels instead.)
+6. **4 · Junk**: label the flagged photos using the full-size preview (blur at 100 %); then 2–3 random not-flagged samples.
+7. **5 · Export** → "Export calibration JSON"; then
+   `tools/ml/.venv/Scripts/python -I tools/ml/calibrate.py <export.json> fixtures/private/results/t3-calibration-report.md` and read section 1 first (EP must be `wasm`).
+Existing labels are kept: they are keyed by the local item id, which re-analysis does not change, and exported with the same salt.
 
 ## Recommendation (preliminary)
 
-**OpenAI CLIP ViT-B/32**, using **one** precision variant for every backend. Preliminary: **fp16 (176 MB)** on both WebGPU and WASM.
+**OpenAI CLIP ViT-B/32**, using **one** precision variant for every backend, **on WASM only** while ORT Web's WebGPU EP is wrong (see "Root cause"). Preliminary: **fp16 (176 MB)**.
 fp16 is 134 ms/img on 4-thread WASM, about 2.2 min per 1000 photos. Switch to int8 (89 MB, 78 ms/img on WASM) only if the real-set duplicate and junk P/R with int8 is as good: int8 moves embeddings by cos ≈ 0.93–0.96. Reasons:
 
 - It is the fastest of the candidates, tied with LAION (78 ms/img int8 / 134 ms/img fp16 on WASM 4 threads; 33 ms/img fp16 on WebGPU-SwiftShader). SigLIP costs 2.4–6.4× more per image, for 1000–3000 photos on phones.
@@ -360,7 +449,8 @@ fp16 is 134 ms/img on 4-thread WASM, about 2.2 min per 1000 photos. Switch to in
 
 1. Is the OpenAI/LAION card text "deployed use out of scope" acceptable (product/legal)? If not → SigLIP, and the aesthetic term changes.
 2. Tier-1 size (prd 3.2.1): keep "≤ 256 px long side / EXIF thumb ≥ 160", or move to "short side ≥ 224"? Decide on real-set P/R (both modes are on the page).
-3. Model variant: a single precision for all backends is required, because int8 and fp16 embeddings differ by cos 0.93–0.96. Choose fp16 (176 MB, slower on WASM, fast on GPU) or int8 (89 MB; very slow on WebGPU → WASM only) from the real-set calibration. Model caching via the Cache API and the first-load download size are also open (planning).
+3. Model variant: a single precision for all backends is required, because int8 and fp16 embeddings differ by cos 0.93–0.96 on the references and median 0.889 (min 0.77) on the real trip.
+   **WebGPU for embeddings is off** until an ORT version passes `bench --verify-eps webgpu` (planning §3 / prd 3.13 assume "WebGPU → WASM": product/architecture decision to record). Choose fp16 (176 MB, slower on WASM, fast on GPU) or int8 (89 MB; very slow on WebGPU → WASM only) from the real-set calibration. Model caching via the Cache API and the first-load download size are also open (planning).
 4. PIL-compatible bicubic resize (or an in-graph resize) is required in `analysis-web`. Port `spikes/ml/src/resample.ts`.
 5. Not measured: Safari/iOS and Firefox (WebGPU availability, WASM threads), Android Chrome, and mobile memory for 2 ORT sessions plus MediaPipe.
 6. ~~HEIC in this spike only works where `createImageBitmap` decodes it (Safari).~~ Done 2026-12-04: libheif path + HEIF thumbnail tier 1 (see "Real-set run").
@@ -374,6 +464,7 @@ fp16 is 134 ms/img on 4-thread WASM, about 2.2 min per 1000 photos. Switch to in
 
 ## Files
 
-- `spikes/ml/` — the page (`src/`), `vite.config.ts` (COOP/COEP plus same-origin mounts; the build never copies weights), `scripts/bench.ts` (headless runner), `scripts/analyze-real.ts` (headless Analyze on a real folder), `models.json` (committed metadata),
+- `spikes/ml/` — the page (`src/`), `vite.config.ts` (COOP/COEP plus same-origin mounts; the build never copies weights), `scripts/bench.ts` (headless runner), `scripts/analyze-real.ts` (headless Analyze on a real folder), `scripts/labels-survive.ts` (labels survive re-analysis), `models.json` (committed metadata),
+  `src/validity.ts` (embedding self-check), `src/preview.ts` + `src/preview.worker.ts` (full-size labelling preview),
   `public/prompts/*.json` and `public/heads/*.json` (small, committed), `public/models/` (weights, git-ignored).
 - `tools/ml/` — `registry.py` (candidates, pinned revisions, license facts), `download_models.py`, `build_prompts.py`, `reference_check.py`, `calibrate.py` (offline calibration report from the export), `prompts_src.json`, `requirements.txt`, `.gitignore` (`.venv/`, `out/`).

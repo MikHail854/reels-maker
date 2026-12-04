@@ -66,6 +66,16 @@ export const cache = {
       tx.onerror = () => reject(tx.error ?? new Error('clear failed'));
     });
   },
+  /** Embeddings only (features and labels stay; labels live in localStorage, not here). */
+  async clearEmb(): Promise<void> {
+    const db = await open();
+    const tx = db.transaction('emb', 'readwrite');
+    tx.objectStore('emb').clear();
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('clear failed'));
+    });
+  },
   async persist(): Promise<boolean> {
     return navigator.storage.persist();
   },

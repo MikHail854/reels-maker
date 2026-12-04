@@ -110,3 +110,64 @@ pre {
   white-space: pre-wrap;
   font-size: 12px;
 }
+.banner-bad {
+  margin: 8px 0;
+  padding: 8px;
+  border: 2px solid #d33;
+  background: #d332;
+  color: #d33;
+  font-weight: bold;
+}
+.thumb img {
+  cursor: zoom-in;
+}
+.thumb .pv-open {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 0 4px;
+}
+.instruction {
+  padding: 6px;
+  border-left: 4px solid #e80;
+  background: #e802;
+  font-weight: bold;
+}
+.pv-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  color: #eee;
+}
+.pv-stage {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+.pv-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.pv-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 6px;
+  background: #222;
+}
+.pv-info {
+  flex: 1;
+  font-size: 12px;
+}
+.pv-actions button,
+.pv-actions select {
+  font-size: 14px;
+}

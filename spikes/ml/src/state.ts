@@ -1,5 +1,6 @@
 /** In-memory session state of the spike page (features come from / go to IndexedDB). */
 import { loadLabels } from './labels';
+import type { Validity } from './validity';
 import type {
   AestheticHead,
   EmbedBenchResult,
@@ -13,7 +14,13 @@ import type {
 export type ModelKey = `${string}:${string}`; // `${modelId}:${variant}`
 
 export type EmbedRunInfo = {
+  /** EP that produced the vectors (also part of the embedding cache key). */
   readonly ep: string;
+  /** EP order requested in the UI, e.g. `webgpu→wasm`. */
+  readonly requestedEps: string;
+  /** true when WebGPU was requested but removed: its numerics are wrong (pipeline.effectiveEps). */
+  readonly blockedWebGpu: boolean;
+  readonly threads: number;
   readonly loadMs: number;
   readonly preprocessMs: readonly number[];
   readonly inferMs: readonly number[];
@@ -23,6 +30,7 @@ export type EmbedRunInfo = {
 export type VerifyResult = {
   model: string;
   variant: string;
+  ep: string;
   image: string;
   direct: number;
   viaTier1: number;
@@ -44,6 +52,8 @@ export const state = {
   skippedSystem: 0,
   emb: new Map<ModelKey, Map<string, Float32Array>>(),
   embRuns: new Map<ModelKey, EmbedRunInfo>(),
+  /** Embedding-validity self-check per model:variant of the last run (validity.ts). */
+  validity: new Map<ModelKey, Validity>(),
   warnings: [] as string[],
   bench: {
     embed: [] as EmbedBenchResult[],
@@ -58,6 +68,18 @@ export const state = {
 
 export function modelKeys(): ModelKey[] {
   return [...state.emb.keys()];
+}
+
+/** First model whose embeddings passed the validity self-check; 'none' (dHash only) otherwise. */
+export function defaultModelKey(): ModelKey | 'none' {
+  return modelKeys().find((k) => state.validity.get(k)?.degenerate !== true) ?? 'none';
+}
+
+/** Embedding select label: marks models that failed the validity self-check. */
+export function modelLabel(k: ModelKey): string {
+  const v = state.validity.get(k);
+  const ep = state.embRuns.get(k)?.ep;
+  return `${k}${ep ? ` @${ep}` : ''}${v?.degenerate ? ' — DEGENERATE, do not use' : ''}`;
 }
 
 const thumbUrls = new Map<string, string>();

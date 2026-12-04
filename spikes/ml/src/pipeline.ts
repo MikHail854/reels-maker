@@ -7,6 +7,8 @@ import type { FeaturesApi } from './features.worker';
 import { itemId } from './ids';
 import { state, type ModelKey } from './state';
 import type { EmbeddingModelInfo, EmbeddingRecord, ItemRecord, Tier1Mode } from './types';
+import { cosine } from './scoring';
+import { embeddingValidity, quantiles, type Quantiles } from './validity';
 
 const SYSTEM_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 
@@ -106,40 +108,113 @@ export async function analyzeFeatures(
   state.items.sort((a, b) => a.timeMs - b.timeMs);
 }
 
+/**
+ * ORT Web 1.31.1 WebGPU EP computes wrong embeddings (docs/spikes/ml.md "Root cause"): int8 graphs
+ * give cos 0.23–0.49 to the Python reference on a real AMD GPU AND on SwiftShader (degenerate on the
+ * trip), fp16 drifts to 0.73–0.97 (AMD) or returns zeros (SwiftShader). WASM matches Python
+ * (int8 ≥ 0.987, fp16 1.0000). Unless explicitly allowed for a test, WebGPU is removed → WASM.
+ */
+export function effectiveEps(
+  eps: readonly Ep[],
+  allowWebGpu: boolean,
+): { eps: Ep[]; blocked: boolean } {
+  if (allowWebGpu || !eps.includes('webgpu')) return { eps: [...eps], blocked: false };
+  const rest = eps.filter((e) => e !== 'webgpu');
+  return { eps: rest.length ? rest : ['wasm'], blocked: true };
+}
+
+/** Cache key of one embedding: model:variant + EP actually used + item key (tier-1 mode, ANALYSIS_VERSION). */
+export function embCacheKey(key: ModelKey, ep: string, itemKey: string): string {
+  return `${key}|${ep}|${itemKey}`;
+}
+
+async function cachedEmbs(key: ModelKey, ep: string): Promise<Map<string, Float32Array>> {
+  const map = new Map<string, Float32Array>();
+  for (const it of state.items) {
+    const hit = await cache.getEmb(embCacheKey(key, ep, it.key));
+    if (hit) map.set(it.id, hit.embedding);
+  }
+  return map;
+}
+
+/**
+ * Per-item cosine against WASM vectors of the same model (any variant) already in the cache: shows
+ * EP drift (e.g. fp16 on WebGPU vs fp16 on WASM) and int8 error (int8 vs fp16, both WASM).
+ */
+async function agreement(
+  model: EmbeddingModelInfo,
+  key: ModelKey,
+  ep: string,
+  map: ReadonlyMap<string, Float32Array>,
+): Promise<Record<string, Quantiles>> {
+  const out: Record<string, Quantiles> = {};
+  for (const v of Object.keys(model.vision)) {
+    const ref: ModelKey = `${model.id}:${v}`;
+    if (ref === key && ep === 'wasm') continue;
+    const other = await cachedEmbs(ref, 'wasm');
+    const cos: number[] = [];
+    for (const [id, e] of map) {
+      const o = other.get(id);
+      if (o) cos.push(cosine(e, o));
+    }
+    if (cos.length) out[`${v}@wasm`] = quantiles(cos);
+  }
+  return out;
+}
+
+async function recordValidity(
+  model: EmbeddingModelInfo,
+  key: ModelKey,
+  ep: string,
+  map: Map<string, Float32Array>,
+): Promise<void> {
+  const head = model.aestheticHead ? state.heads.get(model.aestheticHead) : undefined;
+  const v = embeddingValidity(state.items, map, state.prompts.get(model.id), head);
+  state.validity.set(key, { ...v, agreement: await agreement(model, key, ep, map) });
+  if (v.degenerate) state.warnings.push(`${key}: DEGENERATE embeddings — ${v.reasons.join('; ')}`);
+}
+
 /** Phase B: embeddings of tier-1 images for one model/variant; prd 3.2.6 degrades on load failure. */
 export async function embedItems(
   model: EmbeddingModelInfo,
   variant: string,
-  opts: { eps: readonly Ep[]; threads: number; batch: number },
+  opts: { eps: readonly Ep[]; threads: number; batch: number; allowWebGpu: boolean },
   signal: AbortSignal,
   onProgress: Progress,
 ): Promise<void> {
   const key: ModelKey = `${model.id}:${variant}`;
   const file = model.vision[variant];
   if (!file) return;
-  const map = new Map<string, Float32Array>();
-  const todo: ItemRecord[] = [];
-  for (const it of state.items) {
-    const hit = await cache.getEmb(`${key}|${it.key}`);
-    if (hit) map.set(it.id, hit.embedding);
-    else todo.push(it);
-  }
-  const cached = map.size;
-  onProgress(`embed ${key}`, map.size, state.items.length);
-  if (todo.length === 0) {
-    state.emb.set(key, map);
-    state.embRuns.set(
-      key,
-      state.embRuns.get(key) ?? { ep: 'cache', loadMs: 0, preprocessMs: [], inferMs: [], cached },
+  const { eps, blocked } = effectiveEps(opts.eps, opts.allowWebGpu);
+  if (blocked)
+    state.warnings.push(
+      `${key}: WebGPU EP blocked (wrong embeddings in ORT Web 1.31.1) → WASM; see docs/spikes/ml.md`,
     );
-    return;
+  const run = { requestedEps: opts.eps.join('→'), blockedWebGpu: blocked, threads: opts.threads };
+  // A full cache hit for one EP needs no session; vectors of different EPs are never mixed.
+  for (const ep of eps) {
+    const hits = await cachedEmbs(key, ep);
+    if (hits.size === state.items.length && hits.size > 0) {
+      state.emb.set(key, hits);
+      state.embRuns.set(key, {
+        ep,
+        ...run,
+        loadMs: 0,
+        preprocessMs: [],
+        inferMs: [],
+        cached: hits.size,
+      });
+      await recordValidity(model, key, ep, hits);
+      onProgress(`embed ${key} (${ep}, cache)`, hits.size, state.items.length);
+      return;
+    }
   }
   const { api, worker } = newEmbedWorker();
   try {
     const t0 = performance.now();
     const load = await api.load({
       url: `/${file.path}`,
-      eps: opts.eps,
+      eps,
       threads: opts.threads,
       preprocess: model.preprocess,
     });
@@ -148,8 +223,12 @@ export async function embedItems(
       return;
     }
     const loadMs = performance.now() - t0;
+    const map = await cachedEmbs(key, load.ep);
+    const cached = map.size;
+    const todo = state.items.filter((it) => !map.has(it.id));
     const preprocessMs: number[] = [];
     const inferMs: number[] = [];
+    onProgress(`embed ${key} (${load.ep})`, map.size, state.items.length);
     for (let i = 0; i < todo.length; i += 32) {
       if (signal.aborted) throw new DOMException('cancelled', 'AbortError');
       const chunk = todo.slice(i, i + 32);
@@ -163,7 +242,8 @@ export async function embedItems(
         const embedding = r.embeddings.slice(j * r.dim, (j + 1) * r.dim);
         map.set(c.id, embedding);
         return {
-          key: `${key}|${c.key}`,
+          key: embCacheKey(key, load.ep, c.key),
+          ep: load.ep,
           embedding,
           preprocessMs: r.preprocessMs[j] ?? 0,
           inferMs: r.inferMs[j] ?? 0,
@@ -174,7 +254,8 @@ export async function embedItems(
       onProgress(`embed ${key} (${load.ep})`, map.size, state.items.length);
     }
     state.emb.set(key, map);
-    state.embRuns.set(key, { ep: load.ep, loadMs, preprocessMs, inferMs, cached });
+    state.embRuns.set(key, { ep: load.ep, ...run, loadMs, preprocessMs, inferMs, cached });
+    await recordValidity(model, key, load.ep, map);
   } finally {
     await api.dispose().catch(() => undefined);
     worker.terminate();

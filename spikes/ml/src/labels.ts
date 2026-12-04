@@ -145,6 +145,20 @@ export function dupTruth(s: LabelState): DupTruth {
   };
 }
 
+/** Drops duplicate labels (clusters + reviewed) only; junk labels, salt and ids stay. */
+export function resetDupLabels(s: LabelState): void {
+  s.cluster = {};
+  s.reviewed = {};
+  saveLabels(s);
+}
+
+/** Drops junk labels (incl. the sampled flags) only; duplicate labels, salt and ids stay. */
+export function resetJunkLabels(s: LabelState): void {
+  s.junk = {};
+  s.junkSampled = {};
+  saveLabels(s);
+}
+
 export function resetLabels(): LabelState {
   const s = fresh();
   saveLabels(s);

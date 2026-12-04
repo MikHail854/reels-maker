@@ -59,8 +59,9 @@ export type ItemError = {
 };
 
 export type EmbeddingRecord = {
-  /** `${modelKey}|${itemKey}` */
+  /** `${modelKey}|${ep}|${itemKey}` (pipeline.embCacheKey): a re-run on another EP never reuses vectors. */
   readonly key: string;
+  readonly ep: string;
   readonly embedding: Float32Array;
   readonly preprocessMs: number;
   readonly inferMs: number;

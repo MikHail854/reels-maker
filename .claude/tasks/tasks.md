@@ -58,7 +58,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Status:** TODO
 **Depends on:** Task 2, Task 4
 **Files:**
-- NEW: `packages/media-web/src/capabilities.ts` — `E_UNSUPPORTED_BROWSER` checks; feature flags (HEIC native, directory export, WebGPU)
+- NEW: `packages/media-web/src/capabilities.ts` — `E_UNSUPPORTED_BROWSER` checks; feature flags (HEIC native, HEVC WebCodecs, directory export)
 - NEW: `packages/media-web/src/pick.ts` — folder input, recursive drag&drop, multi-select → `File` + `relativePath`
 - NEW: `packages/media-web/src/ingest.ts` — prd 3.1.2–3.1.3, 3.1.5–3.1.8 (types, limits, metadata, `capturedAt` chain, dateRange); skip OS sidecar files (macOS AppleDouble `._*`, `.DS_Store`, `Thumbs.db`) silently, counted separately from other ignored types
 - NEW: `packages/media-web/src/partialHash.ts` + `packages/core/src/dedupe/exactDup.ts` — prd 3.1.4 (hashing in web, decision in core)
@@ -136,7 +136,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Status:** TODO
 **Depends on:** Task 3, Task 8
 **Files:**
-- NEW: `packages/analysis-web/src/embed.worker.ts` — ONNX Runtime Web (WebGPU → WASM), chosen model (T3), L2-normalized embedding, aesthetic head, zero-shot softmax with `prompts.json` (prd 3.2.1, 3.3, 3.5)
+- NEW: `packages/analysis-web/src/embed.worker.ts` — ONNX Runtime Web (WASM only — WebGPU EP numerically wrong, planning §3), chosen model and one precision variant (T3), embedding validity self-check, L2-normalized embedding, aesthetic head, zero-shot softmax with `prompts.json` (prd 3.2.1, 3.3, 3.5)
 - NEW: `packages/analysis-web/src/models.ts` — lazy load + Cache API; failure → `E_MODEL_LOAD_FAILED` degraded mode (prd 3.2.6)
 - NEW: `tools/ml/build_prompts.py` (final) → `packages/assets/ml/prompts.json`; `packages/assets/ml/models.md` (sources, licenses, hashes)
 - NEW: tests — known image pairs (similar/dissimilar cosine), zero-shot on screenshot/document fixtures, degraded mode

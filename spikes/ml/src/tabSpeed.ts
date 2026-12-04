@@ -16,6 +16,8 @@ export type SpeedOptions = {
   faces: boolean;
   /** vision variants to verify against the Python reference; [] = skip */
   verify: readonly string[];
+  /** EPs for the reference check (WASM = the validated baseline; WebGPU exposes EP numerics). */
+  verifyEps: readonly Ep[];
 };
 
 async function inputs(source: SpeedOptions['source'], n: number): Promise<Blob[]> {
@@ -79,10 +81,12 @@ export async function runSpeed(o: SpeedOptions): Promise<void> {
   }
   for (const variant of o.verify) {
     for (const m of state.models.filter((x) => x.available[variant])) {
-      setStatus(`verify preprocessing ${m.id}:${variant}…`);
-      state.bench.verify.push(
-        ...(await verifyPreprocessing(m, variant, o.threads[0] ?? poolSize())),
-      );
+      for (const ep of o.verifyEps) {
+        setStatus(`verify preprocessing ${m.id}:${variant} on ${ep}…`);
+        state.bench.verify.push(
+          ...(await verifyPreprocessing(m, variant, o.threads[0] ?? poolSize(), ep)),
+        );
+      }
     }
   }
   setStatus('Benchmark done.');
@@ -144,6 +148,7 @@ export function speedTables(): HTMLElement {
       [
         'verify model',
         'variant',
+        'EP',
         'image',
         'cos direct',
         'cos via tier-1 (256 long)',
@@ -154,6 +159,7 @@ export function speedTables(): HTMLElement {
       b.verify.map((r) => [
         r.model,
         r.variant,
+        r.ep,
         r.image,
         r.direct.toFixed(4),
         r.viaTier1.toFixed(4),
@@ -249,6 +255,7 @@ export function renderSpeed(root: HTMLElement, rerender: () => void): void {
               batch: Number(inputValue('b-batch')) || 1,
               faces: checked('b-faces'),
               verify: checked('b-verify') ? ['quantized', 'fp16'] : [],
+              verifyEps: (['wasm', 'webgpu'] as const).filter((e) => checked(`b-${e}`)),
             });
             rerender();
           }),

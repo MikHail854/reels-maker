@@ -21,7 +21,8 @@ import {
   saveLabels,
   type PartitionResult,
 } from './labels';
-import { modelKeys, state, thumbUrl, type ModelKey } from './state';
+import { openPreview, type PreviewOptions } from './preview';
+import { defaultModelKey, modelKeys, modelLabel, state, thumbUrl, type ModelKey } from './state';
 
 const MAX_WINDOW = Math.max(...DUP_WINDOWS_SEC);
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -55,6 +56,8 @@ const ui = {
   browsePage: 0,
   selected: new Set<string>(),
   gridOpen: false,
+  clustersOpen: false,
+  shownClusters: 20,
 };
 
 let pairsCache: { key: string; items: DupItem[]; pairs: Pair[] } | null = null;
@@ -79,25 +82,63 @@ function persist(rerender: () => void): void {
   rerender();
 }
 
+/**
+ * `onopen` = full-size preview (image click). `onclick` (split mode) takes the image click instead;
+ * the preview then opens from the small ⤢ button.
+ */
 function thumb(
   idx: number,
   items: DupItem[],
-  extra: { letter?: string | null; selected?: boolean; onclick?: () => void; caption?: string },
+  extra: {
+    letter?: string | null;
+    selected?: boolean;
+    onclick?: () => void;
+    onopen?: () => void;
+    caption?: string;
+    after?: HTMLElement;
+  },
 ): HTMLElement {
   const it = state.items[idx];
   if (!it) return h('span');
   const prev = items[idx - 1];
   return h(
     'span',
-    { class: `thumb${extra.selected ? ' selected' : ''}`, onclick: extra.onclick },
-    h('img', { src: thumbUrl(it), alt: '', loading: 'lazy' }),
+    { class: `thumb${extra.selected ? ' selected' : ''}` },
+    h('img', {
+      src: thumbUrl(it),
+      alt: '',
+      loading: 'lazy',
+      title: extra.onclick ? 'Click: cycle letter' : 'Click: full-size preview',
+      onclick: extra.onclick ?? extra.onopen,
+    }),
     extra.letter !== undefined ? h('span', { class: 'letter' }, extra.letter ?? '–') : null,
+    extra.onclick && extra.onopen
+      ? h('button', { class: 'pv-open', title: 'Full-size preview', onclick: extra.onopen }, '⤢')
+      : null,
     h(
       'span',
       { class: 'lbl' },
       extra.caption ?? (prev ? `+${((it.timeMs - prev.timeMs) / 1000).toFixed(0)}s` : ''),
     ),
+    extra.after ?? null,
   );
+}
+
+function dupCaption(id: string): string {
+  const c = state.labels.cluster[id];
+  return `${state.labels.reviewed[id] ? 'reviewed' : 'not reviewed'}${c ? ` · labelled cluster ${c}` : ''}`;
+}
+
+/** Opener for the preview over the photos `idxs` (item indices) with optional label actions. */
+function previewer(
+  idxs: readonly number[],
+  items: DupItem[],
+  actions?: PreviewOptions['actions'],
+): (k: number) => () => void {
+  const ids = idxs.map((i) => items[i]?.id ?? '');
+  return (k) => () => {
+    openPreview({ ids, index: k, caption: dupCaption, ...(actions ? { actions } : {}) });
+  };
 }
 
 function controls(rerender: () => void): HTMLElement {
@@ -124,7 +165,9 @@ function controls(rerender: () => void): HTMLElement {
             rerender();
           },
         },
-        ...modelKeys().map((k) => h('option', { value: k, selected: k === ui.model }, k)),
+        ...modelKeys().map((k) =>
+          h('option', { value: k, selected: k === ui.model }, modelLabel(k)),
+        ),
         h(
           'option',
           { value: 'none', selected: ui.model === 'none' },
@@ -257,6 +300,32 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
         : 'split'
     : 'unlabelled';
   const splitting = ui.split && ui.split.ids.join() === ids.join() ? ui.split : null;
+  const cycle = (k: number): void => {
+    if (!splitting) return;
+    splitting.letters[k] = nextLetter(splitting.letters, splitting.letters[k] ?? null);
+  };
+  // In split mode the preview shows the letter of the photo and cycles it like a thumbnail click.
+  const open = previewer(
+    g,
+    items,
+    splitting
+      ? (id, refresh) => {
+          const k = ids.indexOf(id);
+          return h(
+            'button',
+            {
+              title: 'cycle: used letters → a new letter → – (unique)',
+              onclick: () => {
+                cycle(k);
+                rerender();
+                refresh();
+              },
+            },
+            `letter: ${splitting.letters[k] ?? '–'} (click to cycle)`,
+          );
+        }
+      : undefined,
+  );
   return h(
     'div',
     { class: `strip${reviewed ? ' done' : ''}` },
@@ -267,12 +336,13 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
         splitting
           ? {
               letter: splitting.letters[k] ?? null,
+              onopen: open(k),
               onclick: () => {
-                splitting.letters[k] = nextLetter(splitting.letters, splitting.letters[k] ?? null);
+                cycle(k);
                 rerender();
               },
             }
-          : {},
+          : { onopen: open(k) },
       ),
     ),
     h(
@@ -359,6 +429,23 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
   const start = ui.browsePage * PAGE;
   const idxs = Array.from({ length: Math.min(PAGE, items.length - start) }, (_, k) => start + k);
   const pageIds = idxs.map((i) => items[i]?.id ?? '');
+  const toggle = (id: string): void => {
+    if (ui.selected.has(id)) ui.selected.delete(id);
+    else ui.selected.add(id);
+  };
+  const open = previewer(idxs, items, (id, refresh) =>
+    h(
+      'button',
+      {
+        onclick: () => {
+          toggle(id);
+          rerender();
+          refresh();
+        },
+      },
+      ui.selected.has(id) ? 'selected ✓ (click to unselect)' : 'select',
+    ),
+  );
   return h(
     'fieldset',
     {},
@@ -366,22 +453,28 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
     h(
       'p',
       { class: 'muted' },
-      'Select photos that ARE duplicates but were not grouped, then "Mark selected as one cluster". When a page is checked, "Mark page reviewed" (unlabelled = unique). Caption = predicted group id.',
+      'Select photos (the "select" button) that ARE duplicate shots but were not grouped, then "Mark selected as one cluster". When a page is checked, "Mark page reviewed" (unlabelled = unique). Click a photo for the full-size preview. Caption = predicted group id.',
     ),
     h(
       'div',
       { class: 'thumbs' },
-      ...idxs.map((i) => {
+      ...idxs.map((i, k) => {
         const id = items[i]?.id ?? '';
         const grouped = (comp[i] ?? i) !== i || comp.some((r, j) => j !== i && r === comp[i]);
         return thumb(i, items, {
           selected: ui.selected.has(id),
           caption: `${grouped ? `g${String(comp[i])}` : ''}${state.labels.reviewed[id] ? ' ✓' : ''}`,
-          onclick: () => {
-            if (ui.selected.has(id)) ui.selected.delete(id);
-            else ui.selected.add(id);
-            rerender();
-          },
+          onopen: open(k),
+          after: h(
+            'button',
+            {
+              onclick: () => {
+                toggle(id);
+                rerender();
+              },
+            },
+            ui.selected.has(id) ? 'unselect' : 'select',
+          ),
         });
       }),
     ),
@@ -441,12 +534,20 @@ export function renderDups(root: HTMLElement, rerender: () => void): void {
     root.replaceChildren(h('p', {}, 'Analyse a folder first (tab 1).'));
     return;
   }
-  if (ui.model === '') ui.model = modelKeys()[0] ?? 'none';
+  if (ui.model === '' || (ui.model !== 'none' && !state.emb.has(ui.model))) {
+    ui.model = defaultModelKey();
+    pairsCache = null;
+  }
   const { items, pairs } = dupItems();
   const comp = components(items.length, pairs, ui.setting);
   const groups = groupsOf(comp);
   const s = scoreDups(items, comp, dupTruth(state.labels));
   root.replaceChildren(
+    h(
+      'p',
+      { class: 'instruction' },
+      'Duplicate = the SAME SHOT taken again (burst, or a re-shot seconds later with almost the same framing). Photos of the same place or scene with a different framing are NOT duplicates — use "Should split" / "Wrong" (prd 3.4).',
+    ),
     controls(rerender),
     h(
       'p',
@@ -490,6 +591,56 @@ export function renderDups(root: HTMLElement, rerender: () => void): void {
           `Show more (${String(groups.length - ui.shownGroups)} left)`,
         )
       : '',
+    labelledClusters(items, rerender),
     browse(items, comp, rerender),
+  );
+}
+
+/** Existing labelled clusters (largest first), with the same Correct / Should split / Wrong controls. */
+function labelledClusters(items: DupItem[], rerender: () => void): HTMLElement {
+  const index = new Map(items.map((it, i) => [it.id, i]));
+  const byCluster = new Map<string, number[]>();
+  for (const [id, c] of Object.entries(state.labels.cluster)) {
+    const i = index.get(id);
+    if (i === undefined) continue;
+    const list = byCluster.get(c);
+    if (list) list.push(i);
+    else byCluster.set(c, [i]);
+  }
+  const clusters = [...byCluster.values()]
+    .filter((g) => g.length > 1)
+    .map((g) => g.sort((a, b) => a - b))
+    .sort((a, b) => b.length - a.length);
+  const shown = clusters.slice(0, ui.shownClusters);
+  return h(
+    'details',
+    {
+      open: ui.clustersOpen,
+      ontoggle: (e: Event) => {
+        const open = (e.target as HTMLDetailsElement).open;
+        if (open !== ui.clustersOpen) {
+          ui.clustersOpen = open;
+          rerender();
+        }
+      },
+    },
+    h(
+      'summary',
+      {},
+      `Your labelled clusters: ${String(clusters.length)} (largest first) — split scene clusters into same-shot groups here`,
+    ),
+    ...(ui.clustersOpen ? shown.map((g) => groupStrip(g, items, rerender)) : []),
+    ui.clustersOpen && clusters.length > shown.length
+      ? h(
+          'button',
+          {
+            onclick: () => {
+              ui.shownClusters += 20;
+              rerender();
+            },
+          },
+          `Show more (${String(clusters.length - shown.length)} left)`,
+        )
+      : '',
   );
 }

@@ -3,7 +3,8 @@
  * Chromium on synthetic images, and writes results/bench-<timestamp>.json (git-ignored) + a summary.
  *
  *   npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml bench -- --n 40 --eps wasm,webgpu --threads 1,4 \
- *     --variants quantized,fp16 [--verify-variants quantized,fp16] [--headed]
+ *     --variants quantized,fp16 [--verify-variants quantized,fp16] [--verify-eps wasm,webgpu]
+ *     [--channel chromium|chrome|msedge] [--headed]
  *
  * Runs as TypeScript via Node's type stripping (Node ≥ 22.18). Uses the `@playwright/test` devDependency;
  * needs `npx -y pnpm@10.34.9 exec playwright install chromium` once.
@@ -30,6 +31,9 @@ const { values } = parseArgs({
     faces: { type: 'string', default: '1' },
     verify: { type: 'string', default: '1' },
     'verify-variants': { type: 'string', default: 'quantized,fp16' },
+    'verify-eps': { type: 'string', default: 'wasm' },
+    gol: { type: 'string', default: 'all' },
+    channel: { type: 'string', default: 'chromium' },
     headed: { type: 'boolean', default: false },
   },
 });
@@ -74,6 +78,7 @@ type FaceRow = {
 type VerifyRow = {
   model: string;
   variant: string;
+  ep?: string;
   image: string;
   direct: number;
   viaTier1: number;
@@ -112,12 +117,12 @@ function summarize(b: Bench): string {
     );
   lines.push(
     '',
-    '| verify | variant | image | cos direct | cos via tier-1 (256 long) | cos via short-224 | python zs | browser zs |',
-    '|---|---|---|---|---|---|---|---|',
+    '| verify | variant | EP | image | cos direct | cos via tier-1 (256 long) | cos via short-224 | python zs | browser zs |',
+    '|---|---|---|---|---|---|---|---|---|',
   );
   for (const r of b.verify)
     lines.push(
-      `| ${r.model} | ${r.variant} | ${r.image} | ${r.direct.toFixed(4)} | ${r.viaTier1.toFixed(4)} | ${r.viaShort224.toFixed(4)} | ${r.pythonZs} | ${r.oursZs} |`,
+      `| ${r.model} | ${r.variant} | ${r.ep ?? 'wasm'} | ${r.image} | ${r.direct.toFixed(4)} | ${r.viaTier1.toFixed(4)} | ${r.viaShort224.toFixed(4)} | ${r.pythonZs} | ${r.oursZs} |`,
     );
   return lines.join('\n');
 }
@@ -142,6 +147,7 @@ async function main(): Promise<void> {
     await waitForServer(`http://127.0.0.1:${String(PORT)}/`, 60_000);
     const browser = await chromium.launch({
       headless: !values.headed,
+      ...(values.channel === 'chromium' ? {} : { channel: values.channel }),
       args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan'],
     });
     try {
@@ -158,6 +164,8 @@ async function main(): Promise<void> {
         faces: values.faces,
         verify: values.verify,
         verifyVariants: values['verify-variants'],
+        verifyEps: values['verify-eps'],
+        gol: values.gol,
       });
       if (values.models) q.set('models', values.models);
       await page.goto(`http://127.0.0.1:${String(PORT)}/?${q.toString()}`);

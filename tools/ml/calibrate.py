@@ -141,6 +141,9 @@ class Data:
     truth: list[str]  # true cluster key per item (singleton key if unlabelled)
     reviewed: list[bool]
     labelled_cluster: list[str | None]
+    # model key -> {"ep": ..., "requestedEps": ..., "blockedWebGpu": ...}; absent in exports before ANALYSIS_VERSION 3
+    emb_runs: dict[str, dict]
+    analysis_version: int
 
 
 def load(path: str) -> Data:
@@ -160,7 +163,8 @@ def load(path: str) -> Data:
     ]
     labelled = [clusters.get(h) for h in ids]
     truth = [c if c is not None else f"self:{i}" for i, c in enumerate(labelled)]
-    return Data(d["models"], items, ids, pairs, truth, [h in reviewed_set for h in ids], labelled)
+    return Data(d["models"], items, ids, pairs, truth, [h in reviewed_set for h in ids], labelled,
+                d.get("embRuns", {}), int(d.get("analysisVersion", 0)))
 
 
 def is_pos(data: Data, p: Pair) -> bool:
@@ -399,9 +403,12 @@ def model_health(data: Data, out: list[str]) -> dict[str, bool]:
     out.append(f"*Burst cos* = median cosine over physical bursts (pairs ≤ {BURST_DT_SEC:.0f} s apart with dHash ≤ {BURST_HAM}, "
                f"i.e. the same framing); it must be ≥ {MIN_BURST_COS}. Degenerate if burst cos < {MIN_BURST_COS}, "
                f"or pair-cos spread < {MIN_COS_SPREAD}, or zero-shot top-label std < {MIN_ZS_STD}.\n")
-    out.append("| Signal | Pair value quantiles min/5/25/50/75/95/max (all candidate pairs) | Spread p95−p5 | "
+    if not data.emb_runs:
+        out.append("**This export does not record the embedding execution provider** (spike ANALYSIS_VERSION < 3). "
+                   "ORT Web's WebGPU EP gives wrong embeddings (int8 degenerate, fp16 drift); re-run Analyze with the current spike (WASM).\n")
+    out.append("| Signal | EP | Pair value quantiles min/5/25/50/75/95/max (all candidate pairs) | Spread p95−p5 | "
                "Burst cos (n) | Zero-shot top-label std | Distinct zero-shot vectors | AUC vs labels | Verdict |")
-    out.append("|---|---|---|---|---|---|---|---|")
+    out.append("|---|---|---|---|---|---|---|---|---|")
     bursts = [p for p in data.pairs if p.dt <= BURST_DT_SEC and p.ham <= BURST_HAM]
     healthy: dict[str, bool] = {}
     pos = [p for p in data.pairs if is_pos(data, p) and data.reviewed[p.a] and data.reviewed[p.b]]
@@ -421,15 +428,21 @@ def model_health(data: Data, out: list[str]) -> dict[str, bool]:
         bc = [p.cos[m] for p in bursts if m in p.cos]
         bmed = statistics.median(bc) if bc else None
         ok = spread >= MIN_COS_SPREAD and zstd >= MIN_ZS_STD and (bmed is None or bmed >= MIN_BURST_COS)
+        run = data.emb_runs.get(m, {})
+        ep = run.get("ep", "unknown")
+        # ORT Web 1.31.1 WebGPU EP numerics are wrong: int8 degenerate, fp16 drifts (docs/spikes/ml.md "Root cause").
+        if ep == "webgpu":
+            ok = False
         healthy[m] = ok
-        verdict = "ok" if ok else "**DEGENERATE — embeddings unusable**"
-        out.append(f"| cos `{m}` | {' / '.join(fmt(v, 4) for v in q)} | {fmt(spread, 4)} | {fmt(bmed, 3)} ({len(bc)}) | {fmt(zstd, 4)} | "
+        verdict = "ok" if ok else ("**WebGPU EP: not trusted (see docs/spikes/ml.md)**" if ep == "webgpu" and spread >= MIN_COS_SPREAD
+                                   else "**DEGENERATE — embeddings unusable**")
+        out.append(f"| cos `{m}` | {ep}{' (int8: WebGPU blocked)' if run.get('blockedWebGpu') else ''} | {' / '.join(fmt(v, 4) for v in q)} | {fmt(spread, 4)} | {fmt(bmed, 3)} ({len(bc)}) | {fmt(zstd, 4)} | "
                    f"{len(distinct)} of {len(tops)} | {fmt(a)} | {verdict} |")
     ha = auc([-p.ham for p in pos], [-p.ham for p in neg])
-    out.append(f"| dHash Hamming | {' / '.join(str(int(v)) for v in quantiles([p.ham for p in data.pairs]))} | — | — | — | — | "
+    out.append(f"| dHash Hamming | — | {' / '.join(str(int(v)) for v in quantiles([p.ham for p in data.pairs]))} | — | — | — | — | "
                f"{fmt(ha)} | computed without ML (see §2 for a burst sanity check) |")
     ta = auc([-p.dt for p in pos], [-p.dt for p in neg])
-    out.append(f"| time gap (smaller = more similar) | {' / '.join(f'{v:.0f}' for v in quantiles([p.dt for p in data.pairs]))} s "
+    out.append(f"| time gap (smaller = more similar) | — | {' / '.join(f'{v:.0f}' for v in quantiles([p.dt for p in data.pairs]))} s "
                f"| — | — | — | — | {fmt(ta)} | baseline |")
     out.append("")
     aes = [v for it in data.items for v in it.get("aesthetic", {}).values()]

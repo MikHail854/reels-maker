@@ -21,7 +21,7 @@ Requirements: `.claude/tasks/prd.md`. MVP-2 (reels) draft: `prd-reels-draft.md`.
 | `mediabunny` | MPL-2.0 | Video metadata (creation time, location, rotation, codec), demux for the poster frame | 3.1.5, 3.2.3 |
 | WebCodecs `VideoDecoder` | platform | Video poster frame | 3.2.3 |
 | `libheif-js` (wasm, lazy) | LGPL-3.0 | HEIC decode where the browser cannot | 3.2.4 |
-| `onnxruntime-web` | MIT | Image embedding model + aesthetic head (WebGPU → WASM) | 3.2.1, 3.3, 3.5 |
+| `onnxruntime-web` | MIT | Image embedding model + aesthetic head (**WASM only**: WebGPU EP gives wrong embeddings in 1.31.1, see §3) | 3.2.1, 3.3, 3.5 |
 | Embedding model (CLIP-class, chosen in T3) | to be verified in T3 (OpenAI CLIP: MIT; SigLIP: Apache-2.0; MobileCLIP: check) | duplicates, zero-shot junk, aesthetics | 3.3–3.5 |
 | LAION aesthetic predictor head | MIT | aesthetic score | 3.5 |
 | `@mediapipe/tasks-vision` (Face Landmarker) | Apache-2.0 | faces, smile, eyes | 3.2.2, 3.5, 3.8 |
@@ -63,11 +63,12 @@ Details and raw numbers: `docs/spikes/images.md`, `docs/spikes/ml.md`; result fi
 | Peak memory (prd §5: ≤ 1.5 GB) | **Over budget: 2.0–2.6 GB**, caused by full-size libheif decodes in 4 workers (wasm heap never shrinks) during tier 2 and export. Mitigation: libheif in ≤ 2 workers, recycle the libheif worker after N decodes, use the WebCodecs path for export too; re-measure in T21 | T2 real run | T8, T15, T21 |
 | Export speed (≤ 60 s for 10×10) | 23–33 s with HEIC via libheif | T2 real run | T15 |
 | OS sidecar files | Skip `._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini` at picking (prd 3.1.2) | real set | T5 |
+| Embedding backend | **WASM only** (4 threads). ORT Web 1.31.1 WebGPU EP: int8 output wrong on every GPU (cos to reference 0.23–0.49), fp16 drifts (0.73–0.97). Re-test `spikes/ml/scripts/bench.ts --verify-eps webgpu` on every ORT upgrade. Speed WASM: int8 48 ms, fp16 122 ms per photo. Ship an embedding validity self-check (degenerate → degraded mode, prd 3.13). Cache key includes model, variant, EP | T3 fix run | T13 |
 | Embedding model | **Pending labelling.** Preliminary: OpenAI CLIP ViT-B/32, one precision variant on all backends (int8 vs fp16 decided by calibration); MobileCLIP rejected (licence). Product owner to confirm the CLIP "deployed use" caveat | T3 | T13 |
 | Duplicate/junk thresholds (3.3, 3.4) | **Pending labelling** on the real set | T3 | T16, T17 |
 | Tier-1 size (prd 3.2.1 "≤ 256 px") | **Pending:** compare "short side 224" in calibration | T3 | T8, T13 |
 | Face Landmarker vs Face Detector | Similar speed (≈10 ms/img at 512 px); Landmarker gives smile/eyes → **Landmarker** (re-check cost on real faces in calibration) | T3 | T14 |
-| Not measured yet | Safari, Firefox, Android/iOS, WebGPU on a real GPU | — | T21 |
+| Not measured yet | Safari, Firefox, Android/iOS | — | T21 |
 
 ## 4. New components
 

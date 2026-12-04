@@ -2,7 +2,7 @@
 import { ANALYSIS_VERSION, DUP_WINDOWS_SEC } from './config';
 import { asyncHandler, h, setStatus } from './dom';
 import { candidatePairs } from './dups';
-import { downloadJson, exportId, resetLabels } from './labels';
+import { downloadJson, exportId, resetDupLabels, resetJunkLabels, resetLabels } from './labels';
 import { aestheticScore, cosine, zeroShot } from './scoring';
 import { modelKeys, state } from './state';
 import { benchEnv } from './tabSpeed';
@@ -97,6 +97,21 @@ export async function buildExport(): Promise<Record<string, unknown>> {
       otherFilesSkipped: state.skippedOther,
     },
     models: keys,
+    // EP that produced each model's vectors (+ requested order, int8-on-WebGPU block) and the
+    // validity self-check; tools/ml/calibrate.py reads both (optional, ANALYSIS_VERSION ≥ 3).
+    embRuns: Object.fromEntries(
+      [...state.embRuns.entries()].map(([k, r]) => [
+        k,
+        {
+          ep: r.ep,
+          requestedEps: r.requestedEps,
+          blockedWebGpu: r.blockedWebGpu,
+          threads: r.threads,
+          cached: r.cached,
+        },
+      ]),
+    ),
+    validity: Object.fromEntries(state.validity),
     items,
     dupPairs: pairs,
     dupLabels: {
@@ -155,6 +170,42 @@ export function renderExport(root: HTMLElement, rerender: () => void): void {
           },
         },
         'Reset labels',
+      ),
+      ' ',
+      h(
+        'button',
+        {
+          onclick: () => {
+            const n = Object.keys(state.labels.reviewed).length;
+            if (
+              confirm(
+                `Delete ALL duplicate labels (${String(n)} reviewed photos and their clusters)? Junk labels are kept.`,
+              )
+            ) {
+              resetDupLabels(state.labels);
+              rerender();
+            }
+          },
+        },
+        'Reset duplicate labels only',
+      ),
+      ' ',
+      h(
+        'button',
+        {
+          onclick: () => {
+            const n = Object.keys(state.labels.junk).length;
+            if (
+              confirm(
+                `Delete ALL junk labels (${String(n)} photos, incl. random-sample flags)? Duplicate labels are kept.`,
+              )
+            ) {
+              resetJunkLabels(state.labels);
+              rerender();
+            }
+          },
+        },
+        'Reset junk labels only',
       ),
     ),
     h(
