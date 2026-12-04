@@ -28,3 +28,7 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# Phase 0 spikes: downloaded models and raw measurement dumps (may contain user data)
+spikes/ml/public/models/
+spikes/**/results/

@@ -8,3 +8,10 @@ pnpm-lock.yaml
 .claude
 docs
 *.md
+
+# Python venvs and offline tool caches
+tools/**/.venv/
+tools/**/out/
+# Generated ML data (prompt embeddings, heads)
+spikes/ml/public/prompts/
+spikes/ml/public/heads/

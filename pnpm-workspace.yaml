@@ -6,24 +6,32 @@ packages:
 # Single source of tool versions; packages reference them as `catalog:`.
 catalog:
   '@eslint/js': ^10.0.1
+  '@mediapipe/tasks-vision': ^1.3.0
   '@playwright/test': ^1.65.2
   '@tailwindcss/vite': ^4.3.5
   '@types/node': ^24.19.4
   '@types/react': ^19.3.3
   '@types/react-dom': ^19.3.0
   '@vitejs/plugin-react': ^6.3.1
-  eslint: ^10.16.0
+  client-zip: ^2.6.0
+  comlink: ^4.4.2
   eslint-plugin-import-x: ^4.19.0
   eslint-plugin-react-hooks: ^7.1.1
   eslint-plugin-react-refresh: ^0.5.8
+  eslint: ^10.16.0
+  exifr: ^7.1.3
   globals: ^17.15.0
+  idb: ^8.0.4
+  libheif-js: ^1.23.5
+  mediabunny: ^1.66.5
+  onnxruntime-web: ^1.31.1
   prettier: ^3.10.2
-  react: ^19.3.1
   react-dom: ^19.3.1
+  react: ^19.3.1
   tailwindcss: ^4.3.5
   turbo: ^2.11.13
-  typescript: ~6.0.3
   typescript-eslint: ^8.74.0
+  typescript: ~6.0.3
   vite: ^8.4.1
   vitest: ^5.1.2
   zod: ^4.6.7
