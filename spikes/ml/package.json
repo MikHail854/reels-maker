@@ -1,0 +1,28 @@
+{
+  "name": "@trip-pack/spike-ml",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Phase 0 spike (T3): embeddings, zero-shot, aesthetics, faces, duplicate calibration. Throwaway.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json",
+    "bench": "node scripts/bench.ts"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "catalog:",
+    "comlink": "catalog:",
+    "exifr": "catalog:",
+    "onnxruntime-web": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

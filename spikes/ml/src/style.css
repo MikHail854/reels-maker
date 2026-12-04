@@ -1,0 +1,112 @@
+:root {
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  color-scheme: light dark;
+}
+body {
+  margin: 0;
+  padding: 12px;
+}
+nav button {
+  margin-right: 4px;
+  padding: 6px 10px;
+}
+nav button[aria-current='page'] {
+  font-weight: bold;
+  outline: 2px solid #4a8;
+}
+#status {
+  margin: 8px 0;
+  padding: 6px;
+  background: #8882;
+  min-height: 1.4em;
+  white-space: pre-wrap;
+}
+fieldset {
+  margin: 8px 0;
+}
+label {
+  margin-right: 12px;
+  white-space: nowrap;
+}
+table {
+  border-collapse: collapse;
+  margin: 8px 0;
+}
+th,
+td {
+  border: 1px solid #8886;
+  padding: 2px 6px;
+  text-align: right;
+}
+td:first-child,
+th:first-child {
+  text-align: left;
+}
+.grid td {
+  cursor: pointer;
+  font-size: 12px;
+}
+.grid td.current {
+  outline: 2px solid #e80;
+}
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: flex-start;
+  padding: 6px;
+  border: 1px solid #8884;
+  margin: 6px 0;
+}
+.strip.done {
+  border-color: #4a8;
+}
+.thumb {
+  position: relative;
+  display: inline-block;
+  font-size: 11px;
+  text-align: center;
+}
+.thumb img {
+  display: block;
+  height: 96px;
+  width: auto;
+  max-width: 160px;
+  object-fit: cover;
+  border: 3px solid transparent;
+}
+.thumb.selected img {
+  border-color: #e80;
+}
+.thumb .letter {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  background: #000a;
+  color: #fff;
+  padding: 0 4px;
+  font-weight: bold;
+}
+.thumb .lbl {
+  display: block;
+}
+.thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.muted {
+  opacity: 0.7;
+}
+.ok {
+  color: #2a7;
+}
+.bad {
+  color: #d33;
+}
+pre {
+  white-space: pre-wrap;
+  font-size: 12px;
+}

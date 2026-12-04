@@ -1,0 +1,49 @@
+{
+  "$comment": "Zero-shot label prompt set for junk detection (prd 3.3). 'travel' is the catch-all 'keep' label and is intentionally broad. Edit here, then re-run tools/ml/build_prompts.py.",
+  "version": 1,
+  "labels": {
+    "travel": [
+      "a travel photo",
+      "a photo of a landscape",
+      "a photo of a city street",
+      "a photo of people on vacation",
+      "a selfie",
+      "a group photo of friends",
+      "a photo of food on a plate",
+      "a photo of a building",
+      "a photo of the beach",
+      "a photo of mountains",
+      "a photo of an animal",
+      "a photo of a museum interior",
+      "a photo of a hotel room",
+      "a photo taken at night in a city"
+    ],
+    "screenshot": [
+      "a screenshot of a phone screen",
+      "a screenshot of a smartphone app",
+      "a screenshot of a website",
+      "a screenshot of a chat conversation",
+      "a screenshot of a map app",
+      "a screen capture with user interface buttons and text"
+    ],
+    "document": [
+      "a photo of a document",
+      "a photo of a receipt",
+      "a photo of a ticket",
+      "a photo of a boarding pass",
+      "a photo of a passport",
+      "a photo of a printed page with text",
+      "a photo of a presentation slide",
+      "a photo of a whiteboard"
+    ],
+    "accidental": [
+      "an accidental photo of the floor",
+      "a photo taken by mistake inside a pocket",
+      "a photo of a finger covering the camera lens",
+      "an almost completely black photo",
+      "a completely blurry photo of nothing",
+      "an accidental photo of the ceiling",
+      "a photo of the ground taken by mistake"
+    ]
+  }
+}

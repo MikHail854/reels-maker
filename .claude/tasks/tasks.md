@@ -238,8 +238,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | # | Task | Phase | Wave | Status | Progress |
 |---|------|-------|------|--------|----------|
 | 1 | Monorepo scaffold | 0 | 1 | DONE | 100% |
-| 2 | Spike: images and I/O | 0 | 2 | IN_PROGRESS | 50% |
-| 3 | Spike: ML quality and speed | 0 | 2 | IN_PROGRESS | 50% |
+| 2 | Spike: images and I/O | 0 | 2 | IN_PROGRESS | 70% |
+| 3 | Spike: ML quality and speed | 0 | 2 | IN_PROGRESS | 70% |
 | 4 | core: types, TripPlan, errors, RNG | MVP-1 | 2 | DONE | 100% |
 | 5 | Ingest: picking, metadata, exact dups | MVP-1 | 3 | TODO | 0% |
 | 6 | Offline reverse geocoding | MVP-1 | 3 | TODO | 0% |

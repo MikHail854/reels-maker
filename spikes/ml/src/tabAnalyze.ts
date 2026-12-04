@@ -1,0 +1,278 @@
+/** Tab 1: pick the trip folder, compute features + embeddings (cached), show the run summary. */
+import { DEFAULT_SPIKE_ITEMS, MAX_FILES, poolSize } from './config';
+import { cache } from './db';
+import { asyncHandler, checked, h, inputValue, ms, setStatus, table } from './dom';
+import type { Ep } from './embed.worker';
+import { rejectedModels } from './manifest';
+import { analyzeFeatures, embedItems, filterPhotos, type PickedFile } from './pipeline';
+import { revokeThumbs, state } from './state';
+import type { Tier1Mode } from './types';
+
+let picked: PickedFile[] = [];
+let controller: AbortController | null = null;
+
+export function parseEps(v: string): Ep[] {
+  if (v === 'wasm') return ['wasm'];
+  if (v === 'webgpu') return ['webgpu'];
+  return ['webgpu', 'wasm']; // prd 3.13: WebGPU EP, then WASM
+}
+
+function onPick(ev: Event): void {
+  const input = ev.target;
+  if (!(input instanceof HTMLInputElement) || !input.files) return;
+  const limit = Math.min(MAX_FILES, Number(inputValue('limit')) || DEFAULT_SPIKE_ITEMS);
+  picked = filterPhotos(input.files, limit);
+  setStatus(
+    `${String(picked.length)} photos selected (${String(state.skippedOther)} other files ignored, limit ${String(limit)}).`,
+  );
+}
+
+async function run(rerender: () => void): Promise<void> {
+  if (picked.length === 0) {
+    setStatus('Pick a folder first.');
+    return;
+  }
+  controller = new AbortController();
+  const signal = controller.signal;
+  state.warnings = [];
+  state.emb.clear();
+  state.embRuns.clear();
+  state.runId++;
+  revokeThumbs();
+  void cache.persist();
+  const progress = (phase: string, done: number, total: number): void =>
+    setStatus(`${phase}: ${String(done)} / ${String(total)}`);
+  const t0 = performance.now();
+  try {
+    await analyzeFeatures(
+      picked,
+      { tier1Mode: inputValue('tier1') as Tier1Mode, faces: checked('faces') },
+      signal,
+      progress,
+    );
+    const tA = performance.now();
+    for (const m of state.models) {
+      for (const variant of Object.keys(m.vision)) {
+        if (!checked(`use-${m.id}-${variant}`)) continue;
+        const opts = {
+          eps: parseEps(inputValue('ep')),
+          threads: Number(inputValue('threads')) || poolSize(),
+          batch: Number(inputValue('batch')) || 1,
+        };
+        await embedItems(m, variant, opts, signal, progress);
+      }
+    }
+    setStatus(
+      `Done: features ${ms((tA - t0) / 1000)} s, total ${ms((performance.now() - t0) / 1000)} s.`,
+    );
+  } catch (e) {
+    setStatus(
+      e instanceof DOMException && e.name === 'AbortError' ? 'E_CANCELLED' : `Error: ${String(e)}`,
+    );
+  } finally {
+    controller = null;
+    rerender();
+  }
+}
+
+function summary(): HTMLElement {
+  const it = state.items;
+  if (it.length === 0) return h('p', { class: 'muted' }, 'No analysed items yet.');
+  const avg = (f: (x: (typeof it)[number]) => number): string =>
+    ms(it.reduce((s, x) => s + f(x), 0) / it.length);
+  const thumbs = it.filter((x) => x.tier1Source === 'exif-thumb').length;
+  const exifTime = it.filter((x) => x.timeSource === 'exif').length;
+  const runs = [...state.embRuns.entries()].map(([k, r]) => {
+    const mean = r.inferMs.reduce((a, b) => a + b, 0) / Math.max(1, r.inferMs.length);
+    const pre = r.preprocessMs.reduce((a, b) => a + b, 0) / Math.max(1, r.preprocessMs.length);
+    return [k, r.ep, ms(r.loadMs), r.inferMs.length, ms(pre), ms(mean), r.cached];
+  });
+  return h(
+    'div',
+    {},
+    h(
+      'p',
+      {},
+      `Items: ${String(it.length)} · decode failures (E_DECODE_FAILED): ${String(state.errors.length)} · tier-1 from EXIF thumbnail: ${String(thumbs)} · EXIF time: ${String(exifTime)}`,
+    ),
+    h(
+      'p',
+      {},
+      `Mean ms/item (cached items included): meta ${avg((x) => x.timings.metaMs)} · decode+tier-2 ${avg((x) => x.timings.tier2Ms)} · faces ${avg((x) => x.timings.facesMs)} · tier-1 ${avg((x) => x.timings.tier1Ms)}`,
+    ),
+    table(
+      [
+        'model:variant',
+        'EP',
+        'load ms',
+        'embedded now',
+        'preprocess ms',
+        'infer ms/img',
+        'from cache',
+      ],
+      runs,
+    ),
+    state.warnings.length ? h('pre', { class: 'bad' }, state.warnings.join('\n')) : null,
+    state.errors.length
+      ? h(
+          'pre',
+          { class: 'muted' },
+          state.errors
+            .slice(0, 10)
+            .map((e) => `${e.code} .${e.ext}: ${e.detail}`)
+            .join('\n'),
+        )
+      : null,
+  );
+}
+
+export function renderAnalyze(root: HTMLElement, rerender: () => void): void {
+  const env = `crossOriginIsolated=${String(self.crossOriginIsolated)} · WebGPU=${String('gpu' in navigator)} · hardwareConcurrency=${String(navigator.hardwareConcurrency)} · pool=${String(poolSize())}`;
+  const modelRows = state.models.map((m) => [
+    m.id,
+    m.licenseSpdx,
+    m.licenseVerdict,
+    String(m.embeddingDim),
+    h(
+      'span',
+      {},
+      ...Object.entries(m.vision).map(([variant, f]) =>
+        h(
+          'label',
+          {},
+          h('input', {
+            type: 'checkbox',
+            id: `use-${m.id}-${variant}`,
+            checked: variant === 'quantized' && m.available[variant] === true,
+            disabled: !m.available[variant],
+          }),
+          ` ${variant} (${(f.sizeBytes / 1e6).toFixed(0)} MB${m.available[variant] ? '' : ', missing'})`,
+        ),
+      ),
+    ),
+    state.prompts.has(m.id) ? 'yes' : 'no',
+    m.aestheticHead ?? '—',
+  ]);
+  root.replaceChildren(
+    h('p', { class: 'muted' }, env),
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Embedding models (public/models via tools/ml/download_models.py)'),
+      table(
+        ['model', 'license', 'verdict', 'dim', 'vision variants', 'prompts', 'aesthetic head'],
+        modelRows,
+      ),
+      h(
+        'p',
+        { class: 'muted' },
+        `Rejected: ${rejectedModels()
+          .map((r) => `${r.title} (${r.verdict})`)
+          .join('; ')}`,
+      ),
+    ),
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Input — files stay on this device'),
+      h(
+        'label',
+        {},
+        'Folder ',
+        h('input', { type: 'file', webkitdirectory: true, multiple: true, onchange: onPick }),
+      ),
+      h(
+        'label',
+        {},
+        'or files ',
+        h('input', { type: 'file', multiple: true, accept: 'image/*', onchange: onPick }),
+      ),
+      h(
+        'label',
+        {},
+        'limit ',
+        h('input', {
+          id: 'limit',
+          type: 'number',
+          value: DEFAULT_SPIKE_ITEMS,
+          min: 10,
+          max: MAX_FILES,
+          style: 'width:6em',
+        }),
+      ),
+    ),
+    h(
+      'fieldset',
+      {},
+      h('legend', {}, 'Options'),
+      h(
+        'label',
+        {},
+        'tier-1 ',
+        h(
+          'select',
+          { id: 'tier1' },
+          h('option', { value: 'thumb-first' }, 'EXIF thumb if ≥160 px (prd)'),
+          h('option', { value: 'decode' }, 'always decode (256 long side)'),
+          h('option', { value: 'short224' }, 'experiment: short side 224'),
+        ),
+      ),
+      h(
+        'label',
+        {},
+        h('input', { type: 'checkbox', id: 'faces', checked: true }),
+        ' FaceDetector (blurry-rule face guard)',
+      ),
+      h(
+        'label',
+        {},
+        'EP ',
+        h(
+          'select',
+          { id: 'ep' },
+          h('option', { value: 'auto' }, 'WebGPU → WASM'),
+          h('option', { value: 'wasm' }, 'WASM'),
+          h('option', { value: 'webgpu' }, 'WebGPU'),
+        ),
+      ),
+      h(
+        'label',
+        {},
+        'WASM threads ',
+        h('input', {
+          id: 'threads',
+          type: 'number',
+          value: poolSize(),
+          min: 1,
+          max: 16,
+          style: 'width:4em',
+        }),
+      ),
+      h(
+        'label',
+        {},
+        'batch ',
+        h('input', { id: 'batch', type: 'number', value: 1, min: 1, max: 32, style: 'width:4em' }),
+      ),
+    ),
+    h(
+      'p',
+      {},
+      h('button', { onclick: asyncHandler(() => run(rerender)) }, 'Analyze'),
+      ' ',
+      h('button', { onclick: () => controller?.abort() }, 'Cancel'),
+      ' ',
+      h(
+        'button',
+        {
+          onclick: asyncHandler(async () => {
+            await cache.clear();
+            setStatus('Cache cleared.');
+          }),
+        },
+        'Clear IndexedDB cache',
+      ),
+    ),
+    summary(),
+  );
+}
