@@ -85,7 +85,20 @@ After a wave is done and the user has not opted out: one commit per task (Conven
 6. Print progress after each step: wave start, implementation results, review verdicts.
 
 ## report-data.js entry
+`report.html` is the product owner's view: **plain Russian, no jargon**. Keep it current on every transition
+(same moment as `tasks.md`), not only the statuses.
 ```js
-{ id: N, name: "…", status: "todo"|"in_progress"|"in_review"|"done"|"blocked", progress: 0|50|90|100, notes: "…", updatedAt: "YYYY-MM-DDTHH:mm:ss" }
+{ id: N, name: "<technical EN name>", title: "<понятное название по-русски>",
+  what: "<что это даёт пользователю, 1 фраза по-русски>",
+  now: "<текущее состояние по-русски, только пока не done>",   // optional
+  waitingForUser: true,                                         // optional: shows «Ждёт вас»
+  status: "todo"|"in_progress"|"in_review"|"done"|"blocked", progress: 0|50|70|90|100,
+  notes: "<technical EN: wave, review iterations>", updatedAt: "YYYY-MM-DDTHH:mm:ss" }
 // feature.status: any task in_progress/in_review → "in_progress"; all done → "done"
 ```
+Top-level blocks (Russian, rewrite whenever they go stale):
+- `now` — `{ stage, summary, appStatus }`: which stage we are in, what is ready, whether the app can be opened yet.
+- `userActions` — what the user must do or decide next, as concrete steps (commands, paths, time estimate). Empty array if nothing.
+- `tryNow` — what can be opened on localhost right now: `{ title, command, url, note }`.
+- `feature.stages` — `{ title, taskIds, note?, gate?, milestone? }`; new tasks must be added to a stage.
+- `glossary` — add a term when a new concept appears in the texts above.

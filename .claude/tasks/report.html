@@ -1,369 +1,272 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Development Progress Report</title>
-    <script src="report-data.js"></script>
-    <style>
-        :root {
-            --bg: #0d1117;
-            --surface: #161b22;
-            --border: #30363d;
-            --text: #e6edf3;
-            --text-muted: #8b949e;
-            --accent: #58a6ff;
-            --green: #3fb950;
-            --yellow: #d29922;
-            --red: #f85149;
-            --orange: #db6d28;
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trip Pack — ход разработки</title>
+<script src="report-data.js"></script>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --surface2: #1c2330; --border: #30363d;
+    --text: #e6edf3; --muted: #8b949e; --accent: #58a6ff;
+    --green: #3fb950; --yellow: #d29922; --red: #f85149; --violet: #bc8cff;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+         background: var(--bg); color: var(--text); padding: 24px 16px; line-height: 1.55; }
+  .container { max-width: 980px; margin: 0 auto; }
+  h1 { font-size: 28px; font-weight: 650; }
+  .tagline { color: var(--muted); font-size: 14px; margin: 4px 0 24px; }
+  h2 { font-size: 19px; font-weight: 600; margin: 32px 0 12px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; }
+  .muted { color: var(--muted); }
+  code, .cmd { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
 
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+  /* Now */
+  .now { display: flex; gap: 22px; align-items: center; }
+  .ring { position: relative; width: 96px; height: 96px; flex-shrink: 0; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .track { fill: none; stroke: var(--border); stroke-width: 8; }
+  .ring .fill { fill: none; stroke: var(--green); stroke-width: 8; stroke-linecap: round; }
+  .ring .pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 21px; font-weight: 700; }
+  .now-stage { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .now-title { font-size: 18px; font-weight: 600; margin: 2px 0 6px; }
+  .now p { font-size: 14px; margin-top: 6px; }
+  .app-status { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--surface2);
+                border-left: 3px solid var(--yellow); font-size: 13.5px; }
+  .counts { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 5px; }
 
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            padding: 24px;
-            line-height: 1.5;
-        }
+  /* Actions */
+  .actions { border-color: rgba(188,140,255,.5); }
+  .actions ol { padding-left: 22px; }
+  .actions li { margin-bottom: 14px; }
+  .actions li:last-child { margin-bottom: 0; }
+  .actions .a-title { font-weight: 600; font-size: 15px; }
+  .actions ul { padding-left: 18px; margin-top: 4px; font-size: 13.5px; color: #c9d1d9; }
+  .actions ul li { margin-bottom: 3px; }
 
-        .container { max-width: 1020px; margin: 0 auto; }
+  /* Try now */
+  .try { display: grid; gap: 10px; }
+  .try-item { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; align-items: center; }
+  .try-title { font-weight: 600; font-size: 14.5px; }
+  .try-note { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
+  .cmdline { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; background: var(--bg);
+             border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; overflow-x: auto; }
+  .cmdline .cmd { flex: 1; white-space: nowrap; }
+  button.copy { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+                padding: 3px 10px; font-size: 12px; cursor: pointer; }
+  button.copy:hover, button.copy:focus-visible { border-color: var(--accent); outline: none; }
+  .url { color: var(--accent); font-size: 13px; text-decoration: none; white-space: nowrap; }
 
-        h1 { font-size: 28px; font-weight: 600; margin-bottom: 4px; }
+  /* Stages */
+  .stage { margin-bottom: 18px; }
+  .stage-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .stage-num { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .stage-title { font-size: 16px; font-weight: 600; }
+  .stage-note { font-size: 12.5px; color: var(--muted); width: 100%; }
+  .tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 10px; }
+  .tag-gate { background: rgba(188,140,255,.15); color: var(--violet); }
+  .tag-milestone { background: rgba(88,166,255,.15); color: var(--accent); }
+  .tag-current { background: rgba(210,153,34,.18); color: var(--yellow); }
+  .tasks { display: grid; gap: 6px; }
+  .task { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 12px 16px;
+          display: grid; grid-template-columns: 30px 1fr 96px 108px; gap: 12px; align-items: center; }
+  .task.waiting { border-color: rgba(188,140,255,.55); }
+  .t-id { font-size: 12.5px; color: var(--muted); font-weight: 600; text-align: center; }
+  .t-title { font-size: 14.5px; font-weight: 600; }
+  .t-what { font-size: 12.8px; color: #c9d1d9; margin-top: 1px; }
+  .t-now { font-size: 12.5px; color: var(--yellow); margin-top: 3px; }
+  details.dev { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+  details.dev summary { cursor: pointer; }
+  .bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .bar > div { height: 100%; border-radius: 3px; }
+  .badge { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 12px; text-align: center; white-space: nowrap; }
+  .b-todo { background: rgba(139,148,158,.15); color: var(--muted); }
+  .b-in_progress { background: rgba(210,153,34,.15); color: var(--yellow); }
+  .b-in_review { background: rgba(88,166,255,.15); color: var(--accent); }
+  .b-done { background: rgba(63,185,80,.15); color: var(--green); }
+  .b-blocked { background: rgba(248,81,73,.15); color: var(--red); }
+  .b-waiting { background: rgba(188,140,255,.15); color: var(--violet); }
 
-        .global-subtitle {
-            color: var(--text-muted);
-            font-size: 14px;
-            margin-bottom: 32px;
-        }
+  /* Glossary */
+  dl.gloss { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; font-size: 13.5px; }
+  dl.gloss dt { font-weight: 600; }
+  .footer { text-align: center; color: var(--muted); font-size: 12px; margin-top: 36px; }
 
-        .global-summary {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 20px 24px;
-            margin-bottom: 36px;
-            display: flex;
-            align-items: center;
-            gap: 24px;
-        }
-
-        .global-circle {
-            position: relative;
-            width: 90px;
-            height: 90px;
-            flex-shrink: 0;
-        }
-
-        .global-circle svg { transform: rotate(-90deg); }
-
-        .global-circle .track {
-            fill: none;
-            stroke: var(--border);
-            stroke-width: 8;
-        }
-
-        .global-circle .fill {
-            fill: none;
-            stroke: var(--green);
-            stroke-width: 8;
-            stroke-linecap: round;
-            stroke-dasharray: 251.2;
-            stroke-dashoffset: 251.2;
-            transition: stroke-dashoffset 0.6s ease;
-        }
-
-        .global-circle .pct {
-            position: absolute;
-            top: 50%; left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 20px;
-            font-weight: 700;
-        }
-
-        .global-stats {
-            display: flex;
-            gap: 20px;
-            font-size: 13px;
-            color: var(--text-muted);
-            flex-wrap: wrap;
-        }
-
-        .global-stats span { display: flex; align-items: center; gap: 5px; }
-        .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-        .dot-done { background: var(--green); }
-        .dot-progress { background: var(--yellow); }
-        .dot-todo { background: var(--text-muted); }
-
-        .feature {
-            margin-bottom: 40px;
-        }
-
-        .feature-header {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 12px;
-            padding: 20px 24px;
-            margin-bottom: 12px;
-            display: flex;
-            align-items: center;
-            gap: 20px;
-        }
-
-        .feature-circle {
-            position: relative;
-            width: 72px;
-            height: 72px;
-            flex-shrink: 0;
-        }
-
-        .feature-circle svg { transform: rotate(-90deg); }
-
-        .feature-circle .track {
-            fill: none;
-            stroke: var(--border);
-            stroke-width: 7;
-        }
-
-        .feature-circle .fill {
-            fill: none;
-            stroke: var(--green);
-            stroke-width: 7;
-            stroke-linecap: round;
-            stroke-dasharray: 201;
-            stroke-dashoffset: 201;
-            transition: stroke-dashoffset 0.6s ease;
-        }
-
-        .feature-circle .pct {
-            position: absolute;
-            top: 50%; left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 16px;
-            font-weight: 700;
-        }
-
-        .feature-info h2 { font-size: 18px; margin-bottom: 2px; }
-
-        .feature-meta {
-            font-size: 13px;
-            color: var(--text-muted);
-            display: flex;
-            gap: 16px;
-            flex-wrap: wrap;
-        }
-
-        .feature-meta a {
-            color: var(--accent);
-            text-decoration: none;
-        }
-
-        .feature-stats {
-            display: flex;
-            gap: 16px;
-            font-size: 12px;
-            color: var(--text-muted);
-            margin-top: 6px;
-        }
-
-        .feature-stats span { display: flex; align-items: center; gap: 4px; }
-
-        .tasks { display: flex; flex-direction: column; gap: 8px; }
-
-        .task {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 14px 18px;
-            display: grid;
-            grid-template-columns: 36px 1fr 100px 110px;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .task-id {
-            font-size: 13px;
-            font-weight: 600;
-            color: var(--text-muted);
-            text-align: center;
-        }
-
-        .task-name { font-size: 14px; font-weight: 500; }
-        .task-desc { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
-
-        .task-bar {
-            width: 100%;
-            height: 6px;
-            background: var(--border);
-            border-radius: 3px;
-            overflow: hidden;
-        }
-
-        .task-bar-fill {
-            height: 100%;
-            border-radius: 3px;
-            transition: width 0.4s ease;
-        }
-
-        .badge {
-            font-size: 11px;
-            font-weight: 600;
-            padding: 3px 10px;
-            border-radius: 12px;
-            text-align: center;
-            white-space: nowrap;
-        }
-
-        .badge-todo { background: rgba(139,148,158,0.15); color: var(--text-muted); }
-        .badge-in_progress { background: rgba(210,153,34,0.15); color: var(--yellow); }
-        .badge-in_review { background: rgba(88,166,255,0.15); color: var(--accent); }
-        .badge-done { background: rgba(63,185,80,0.15); color: var(--green); }
-        .badge-blocked { background: rgba(248,81,73,0.15); color: var(--red); }
-
-        .timestamp {
-            text-align: center;
-            color: var(--text-muted);
-            font-size: 12px;
-            margin-top: 32px;
-        }
-
-        .no-data {
-            text-align: center;
-            color: var(--text-muted);
-            padding: 60px 20px;
-            font-size: 16px;
-        }
-    </style>
+  @media (max-width: 640px) {
+    .now { flex-direction: column; align-items: flex-start; }
+    .task { grid-template-columns: 26px 1fr; }
+    .task .bar, .task .badge-cell { grid-column: 2; }
+    dl.gloss { grid-template-columns: 1fr; }
+  }
+</style>
 </head>
 <body>
-<div class="container" id="app">
-    <div class="no-data">Loading report data...</div>
-</div>
-
+<div class="container" id="app"><p class="muted">Загрузка данных…</p></div>
 <script>
-(function() {
-    const app = document.getElementById('app');
-    const data = window.REPORT_DATA;
+(function () {
+  'use strict';
+  var app = document.getElementById('app');
+  var data = window.REPORT_DATA;
+  if (!data || !data.features || !data.features.length) {
+    app.textContent = 'Нет данных в report-data.js';
+    return;
+  }
 
-    if (!data || !data.features || data.features.length === 0) {
-        app.innerHTML = '<div class="no-data">No features found in report-data.js</div>';
-        return;
-    }
-
-    const CIRCUMFERENCE_BIG = 251.2;
-    const CIRCUMFERENCE_MED = 201.0;
-
-    function statusLabel(s) {
-        const map = { todo: 'TODO', in_progress: 'IN PROGRESS', in_review: 'IN REVIEW', done: 'DONE', blocked: 'BLOCKED' };
-        return map[s] || s.toUpperCase();
-    }
-
-    function barColor(status) {
-        const map = { todo: 'var(--text-muted)', in_progress: 'var(--yellow)', in_review: 'var(--accent)', done: 'var(--green)', blocked: 'var(--red)' };
-        return map[status] || 'var(--text-muted)';
-    }
-
-    function calcFeatureProgress(feature) {
-        const tasks = feature.tasks || [];
-        if (tasks.length === 0) return { pct: 0, done: 0, inProgress: 0, todo: 0, total: 0 };
-        let done = 0, inProgress = 0, todo = 0, totalProgress = 0;
-        tasks.forEach(t => {
-            if (t.status === 'done') done++;
-            else if (t.status === 'in_progress' || t.status === 'in_review') inProgress++;
-            else todo++;
-            totalProgress += (t.progress || 0);
-        });
-        return { pct: Math.round(totalProgress / tasks.length), done, inProgress, todo, total: tasks.length };
-    }
-
-    let html = '';
-
-    let globalDone = 0, globalInProgress = 0, globalTodo = 0, globalTotal = 0, globalProgressSum = 0;
-    const featureStats = data.features.map(f => {
-        const s = calcFeatureProgress(f);
-        globalDone += s.done;
-        globalInProgress += s.inProgress;
-        globalTodo += s.todo;
-        globalTotal += s.total;
-        globalProgressSum += s.pct * (f.tasks || []).length;
-        return s;
+  // Tiny DOM helper: el('div', {class: 'x'}, [children or text])
+  function el(tag, attrs, children) {
+    var n = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      if (k === 'class') n.className = attrs[k]; else if (k === 'style') n.style.cssText = attrs[k]; else n.setAttribute(k, attrs[k]);
     });
-    const globalPct = globalTotal > 0 ? Math.round(globalProgressSum / globalTotal) : 0;
-
-    html += '<h1>Development Progress Report</h1>';
-    html += '<div class="global-subtitle">Features: ' + data.features.length + ' &middot; Last updated: ' + (data.lastUpdated || '—') + '</div>';
-
-    const gOffset = CIRCUMFERENCE_BIG - (CIRCUMFERENCE_BIG * globalPct / 100);
-    html += '<div class="global-summary">';
-    html += '  <div class="global-circle">';
-    html += '    <svg width="90" height="90" viewBox="0 0 100 100">';
-    html += '      <circle class="track" cx="50" cy="50" r="40"/>';
-    html += '      <circle class="fill" cx="50" cy="50" r="40" style="stroke-dashoffset:' + gOffset + '"/>';
-    html += '    </svg>';
-    html += '    <span class="pct">' + globalPct + '%</span>';
-    html += '  </div>';
-    html += '  <div>';
-    html += '    <div style="font-size:16px;font-weight:600;margin-bottom:6px">All Features</div>';
-    html += '    <div class="global-stats">';
-    html += '      <span><span class="dot dot-done"></span> Done: ' + globalDone + ' / ' + globalTotal + '</span>';
-    html += '      <span><span class="dot dot-progress"></span> In Progress: ' + globalInProgress + '</span>';
-    html += '      <span><span class="dot dot-todo"></span> TODO: ' + globalTodo + '</span>';
-    html += '    </div>';
-    html += '  </div>';
-    html += '</div>';
-
-    data.features.forEach(function(feature, fi) {
-        const s = featureStats[fi];
-        const fOffset = CIRCUMFERENCE_MED - (CIRCUMFERENCE_MED * s.pct / 100);
-
-        html += '<div class="feature">';
-        html += '<div class="feature-header">';
-        html += '  <div class="feature-circle">';
-        html += '    <svg width="72" height="72" viewBox="0 0 80 80">';
-        html += '      <circle class="track" cx="40" cy="40" r="32"/>';
-        html += '      <circle class="fill" cx="40" cy="40" r="32" style="stroke-dashoffset:' + fOffset + '"/>';
-        html += '    </svg>';
-        html += '    <span class="pct">' + s.pct + '%</span>';
-        html += '  </div>';
-        html += '  <div class="feature-info">';
-        html += '    <h2>' + (feature.id ? feature.id + ' — ' : '') + (feature.title || '') + '</h2>';
-        html += '    <div class="feature-meta">';
-        if (feature.branch) html += '<span>Branch: <code>' + feature.branch + '</code></span>';
-        if (feature.wiki) html += '<a href="' + feature.wiki + '" target="_blank">Wiki</a>';
-        if (feature.startDate) html += '<span>Started: ' + feature.startDate + '</span>';
-        if (feature.endDate) html += '<span>Ended: ' + feature.endDate + '</span>';
-        html += '    </div>';
-        html += '    <div class="feature-stats">';
-        html += '      <span><span class="dot dot-done"></span> Done: ' + s.done + ' / ' + s.total + '</span>';
-        html += '      <span><span class="dot dot-progress"></span> In Progress: ' + s.inProgress + '</span>';
-        html += '      <span><span class="dot dot-todo"></span> TODO: ' + s.todo + '</span>';
-        html += '    </div>';
-        html += '  </div>';
-        html += '</div>';
-
-        html += '<div class="tasks">';
-        (feature.tasks || []).forEach(function(task) {
-            const progress = task.progress || 0;
-            const color = barColor(task.status);
-            html += '<div class="task">';
-            html += '  <div class="task-id">#' + task.id + '</div>';
-            html += '  <div>';
-            html += '    <div class="task-name">' + task.name + '</div>';
-            if (task.description) html += '<div class="task-desc">' + task.description + '</div>';
-            if (task.notes) html += '<div class="task-desc">' + task.notes + '</div>';
-            html += '  </div>';
-            html += '  <div class="task-bar"><div class="task-bar-fill" style="width:' + progress + '%;background:' + color + '"></div></div>';
-            html += '  <div><span class="badge badge-' + task.status + '">' + statusLabel(task.status) + '</span></div>';
-            html += '</div>';
-        });
-        html += '</div>';
-        html += '</div>';
+    (Array.isArray(children) ? children : children == null ? [] : [children]).forEach(function (c) {
+      if (c == null) return;
+      n.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
     });
+    return n;
+  }
 
-    html += '<div class="timestamp">Generated by Claude Code &middot; Data source: report-data.js</div>';
-    app.innerHTML = html;
+  var STATUS = {
+    todo: ['Не начато', 'var(--muted)'],
+    in_progress: ['В работе', 'var(--yellow)'],
+    in_review: ['На проверке', 'var(--accent)'],
+    done: ['Готово', 'var(--green)'],
+    blocked: ['Заблокировано', 'var(--red)'],
+    waiting: ['Ждёт вас', 'var(--violet)']
+  };
+  function statusKey(t) { return t.waitingForUser && t.status !== 'done' ? 'waiting' : t.status; }
+
+  function ring(pct) {
+    var C = 2 * Math.PI * 40, ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('width', '96'); svg.setAttribute('height', '96'); svg.setAttribute('viewBox', '0 0 100 100');
+    [['track', 0], ['fill', 1]].forEach(function (p) {
+      var c = document.createElementNS(ns, 'circle');
+      c.setAttribute('class', p[0]); c.setAttribute('cx', '50'); c.setAttribute('cy', '50'); c.setAttribute('r', '40');
+      if (p[1]) { c.setAttribute('stroke-dasharray', String(C)); c.setAttribute('stroke-dashoffset', String(C - C * pct / 100)); }
+      svg.appendChild(c);
+    });
+    return el('div', { class: 'ring', role: 'img', 'aria-label': 'Готово ' + pct + '%' }, [svg, el('span', { class: 'pct' }, pct + '%')]);
+  }
+
+  function copyButton(text) {
+    var b = el('button', { class: 'copy', type: 'button' }, 'Копировать');
+    b.addEventListener('click', function () {
+      (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(function () {
+        b.textContent = 'Скопировано'; setTimeout(function () { b.textContent = 'Копировать'; }, 1500);
+      }, function () { b.textContent = 'Не удалось'; });
+    });
+    return b;
+  }
+
+  var feature = data.features[0];
+  var tasks = feature.tasks || [];
+  var byId = {}; tasks.forEach(function (t) { byId[t.id] = t; });
+  var pct = tasks.length ? Math.round(tasks.reduce(function (s, t) { return s + (t.progress || 0); }, 0) / tasks.length) : 0;
+  var cnt = { done: 0, active: 0, waiting: 0, todo: 0 };
+  tasks.forEach(function (t) {
+    var k = statusKey(t);
+    if (k === 'done') cnt.done++; else if (k === 'waiting') cnt.waiting++; else if (k === 'todo') cnt.todo++; else cnt.active++;
+  });
+
+  // Header
+  app.textContent = '';
+  app.appendChild(el('h1', null, (data.project || 'Проект') + ' — ход разработки'));
+  if (data.tagline) app.appendChild(el('div', { class: 'tagline' }, data.tagline));
+
+  // Where we are now
+  var now = data.now || {};
+  app.appendChild(el('h2', null, 'Где мы сейчас'));
+  app.appendChild(el('div', { class: 'card now' }, [
+    ring(pct),
+    el('div', null, [
+      el('div', { class: 'now-stage' }, feature.titleRu || feature.title),
+      el('div', { class: 'now-title' }, 'Этап: ' + (now.stage || '—')),
+      now.summary ? el('p', null, now.summary) : null,
+      now.appStatus ? el('div', { class: 'app-status' }, now.appStatus) : null,
+      el('div', { class: 'counts' }, [
+        el('span', null, [el('span', { class: 'dot', style: 'background:var(--green)' }), 'Готово: ' + cnt.done + ' из ' + tasks.length]),
+        el('span', null, [el('span', { class: 'dot', style: 'background:var(--yellow)' }), 'В работе: ' + cnt.active]),
+        el('span', null, [el('span', { class: 'dot', style: 'background:var(--violet)' }), 'Ждут вас: ' + cnt.waiting]),
+        el('span', null, [el('span', { class: 'dot', style: 'background:var(--muted)' }), 'Не начато: ' + cnt.todo])
+      ])
+    ])
+  ]));
+
+  // What we need from you
+  if (data.userActions && data.userActions.length) {
+    app.appendChild(el('h2', null, 'Что нужно от вас'));
+    app.appendChild(el('div', { class: 'card actions' }, el('ol', null, data.userActions.map(function (a) {
+      return el('li', null, [
+        el('div', { class: 'a-title' }, a.title),
+        a.details && a.details.length ? el('ul', null, a.details.map(function (d) { return el('li', null, d); })) : null
+      ]);
+    }))));
+  }
+
+  // What can be opened now
+  if (data.tryNow && data.tryNow.length) {
+    app.appendChild(el('h2', null, 'Что можно открыть уже сейчас'));
+    app.appendChild(el('div', { class: 'card try' }, data.tryNow.map(function (x) {
+      var isUrl = /^https?:\/\//.test(x.url || '');
+      return el('div', { class: 'try-item' }, [
+        el('div', { class: 'try-title' }, x.title),
+        isUrl ? el('a', { class: 'url', href: x.url, target: '_blank', rel: 'noopener' }, x.url) : el('span', { class: 'muted', style: 'font-size:13px' }, x.url || ''),
+        el('div', { class: 'cmdline' }, [el('span', { class: 'cmd' }, x.command), copyButton(x.command)]),
+        x.note ? el('div', { class: 'try-note' }, x.note) : null
+      ]);
+    })));
+  }
+
+  // Stages and tasks
+  app.appendChild(el('h2', null, 'План по этапам'));
+  var stages = feature.stages || [{ title: 'Задачи', taskIds: tasks.map(function (t) { return t.id; }) }];
+  var currentFound = false;
+  stages.forEach(function (st, i) {
+    var stTasks = st.taskIds.map(function (id) { return byId[id]; }).filter(Boolean);
+    var allDone = stTasks.every(function (t) { return t.status === 'done'; });
+    var isCurrent = !currentFound && !allDone;
+    if (isCurrent) currentFound = true;
+    app.appendChild(el('div', { class: 'stage' }, [
+      el('div', { class: 'stage-head' }, [
+        el('span', { class: 'stage-num' }, 'Этап ' + (i + 1)),
+        el('span', { class: 'stage-title' }, st.title),
+        allDone ? el('span', { class: 'tag', style: 'background:rgba(63,185,80,.15);color:var(--green)' }, 'завершён') : null,
+        isCurrent ? el('span', { class: 'tag tag-current' }, 'сейчас') : null,
+        st.gate ? el('span', { class: 'tag tag-gate' }, 'контрольная точка') : null,
+        st.milestone ? el('span', { class: 'tag tag-milestone' }, 'появится приложение') : null,
+        st.note ? el('div', { class: 'stage-note' }, st.note) : null
+      ]),
+      el('div', { class: 'tasks' }, stTasks.map(function (t) {
+        var k = statusKey(t), s = STATUS[k] || [k, 'var(--muted)'];
+        return el('div', { class: 'task' + (k === 'waiting' ? ' waiting' : '') }, [
+          el('div', { class: 't-id' }, '#' + t.id),
+          el('div', null, [
+            el('div', { class: 't-title' }, t.title || t.name),
+            t.what ? el('div', { class: 't-what' }, t.what) : null,
+            t.now && t.status !== 'done' ? el('div', { class: 't-now' }, t.now) : null,
+            el('details', { class: 'dev' }, [
+              el('summary', null, 'для разработчика'),
+              el('div', null, t.name + (t.notes ? ' · ' + t.notes : '') + (t.updatedAt ? ' · обновлено ' + t.updatedAt.replace('T', ' ') : ''))
+            ])
+          ]),
+          el('div', { class: 'bar', title: (t.progress || 0) + '%' }, el('div', { style: 'width:' + (t.progress || 0) + '%;background:' + s[1] })),
+          el('div', { class: 'badge-cell' }, el('span', { class: 'badge b-' + k }, s[0]))
+        ]);
+      }))
+    ]));
+  });
+
+  // Glossary
+  if (data.glossary && data.glossary.length) {
+    app.appendChild(el('h2', null, 'Словарик'));
+    var dl = el('dl', { class: 'card gloss' });
+    data.glossary.forEach(function (g) { dl.appendChild(el('dt', null, g.term)); dl.appendChild(el('dd', null, g.text)); });
+    app.appendChild(dl);
+  }
+
+  app.appendChild(el('div', { class: 'footer' }, 'Обновлено: ' + (data.lastUpdated || '—') + ' · данные: report-data.js · технический план: tasks.md'));
 })();
 </script>
 </body>
