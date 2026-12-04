@@ -89,6 +89,22 @@
   .b-blocked { background: rgba(248,81,73,.15); color: var(--red); }
   .b-waiting { background: rgba(188,140,255,.15); color: var(--violet); }
 
+  /* Collapsible sections */
+  .toolbar { display: flex; gap: 8px; justify-content: flex-end; margin: -12px 0 4px; }
+  details.sec { margin-top: 22px; }
+  details.sec > summary, details.stage > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline;
+    gap: 10px; flex-wrap: wrap; user-select: none; }
+  details.sec > summary::-webkit-details-marker, details.stage > summary::-webkit-details-marker { display: none; }
+  details.sec > summary::before, details.stage > summary::before { content: '▸'; color: var(--muted); font-size: 13px;
+    width: 12px; transition: transform .15s; display: inline-block; }
+  details.sec[open] > summary::before, details.stage[open] > summary::before { transform: rotate(90deg); }
+  details.sec > summary h2 { margin: 0; display: inline; }
+  details.sec > summary .hint { font-size: 12.5px; color: var(--muted); }
+  details.sec > .sec-body { margin-top: 12px; }
+  details.sec > summary:focus-visible, details.stage > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+  details.stage > summary { margin-bottom: 8px; }
+  details.stage .stage-note { padding-left: 22px; }
+
   /* Glossary */
   dl.gloss { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; font-size: 13.5px; }
   dl.gloss dt { font-weight: 600; }
@@ -160,6 +176,27 @@
     return b;
   }
 
+  // Collapsible blocks; open/closed state is remembered in localStorage.
+  var STORE = 'tripPackReport.open.';
+  var allDetails = [];
+  function remembered(key, def) {
+    try { var v = localStorage.getItem(STORE + key); return v === null ? def : v === '1'; } catch (e) { return def; }
+  }
+  function collapsible(cls, key, defOpen, summaryChildren, body) {
+    var d = el('details', { class: cls }, [el('summary', null, summaryChildren), body]);
+    d.open = remembered(key, defOpen);
+    d.addEventListener('toggle', function () { try { localStorage.setItem(STORE + key, d.open ? '1' : '0'); } catch (e) {} });
+    allDetails.push(d);
+    return d;
+  }
+  function section(key, title, hint, defOpen, body) {
+    return collapsible('sec', key, defOpen, [el('h2', null, title), hint ? el('span', { class: 'hint' }, hint) : null],
+      el('div', { class: 'sec-body' }, body));
+  }
+  function setAll(open) {
+    allDetails.forEach(function (d) { if (d.open !== open) { d.open = open; } });
+  }
+
   var feature = data.features[0];
   var tasks = feature.tasks || [];
   var byId = {}; tasks.forEach(function (t) { byId[t.id] = t; });
@@ -174,11 +211,15 @@
   app.textContent = '';
   app.appendChild(el('h1', null, (data.project || 'Проект') + ' — ход разработки'));
   if (data.tagline) app.appendChild(el('div', { class: 'tagline' }, data.tagline));
+  var bOpen = el('button', { class: 'copy', type: 'button' }, 'Развернуть всё');
+  var bClose = el('button', { class: 'copy', type: 'button' }, 'Свернуть всё');
+  bOpen.addEventListener('click', function () { setAll(true); });
+  bClose.addEventListener('click', function () { setAll(false); });
+  app.appendChild(el('div', { class: 'toolbar' }, [bOpen, bClose]));
 
   // Where we are now
   var now = data.now || {};
-  app.appendChild(el('h2', null, 'Где мы сейчас'));
-  app.appendChild(el('div', { class: 'card now' }, [
+  app.appendChild(section('now', 'Где мы сейчас', pct + '% · этап: ' + (now.stage || '—'), true, el('div', { class: 'card now' }, [
     ring(pct),
     el('div', null, [
       el('div', { class: 'now-stage' }, feature.titleRu || feature.title),
@@ -192,23 +233,21 @@
         el('span', null, [el('span', { class: 'dot', style: 'background:var(--muted)' }), 'Не начато: ' + cnt.todo])
       ])
     ])
-  ]));
+  ])));
 
   // What we need from you
   if (data.userActions && data.userActions.length) {
-    app.appendChild(el('h2', null, 'Что нужно от вас'));
-    app.appendChild(el('div', { class: 'card actions' }, el('ol', null, data.userActions.map(function (a) {
+    app.appendChild(section('actions', 'Что нужно от вас', 'шагов: ' + data.userActions.length, true, el('div', { class: 'card actions' }, el('ol', null, data.userActions.map(function (a) {
       return el('li', null, [
         el('div', { class: 'a-title' }, a.title),
         a.details && a.details.length ? el('ul', null, a.details.map(function (d) { return el('li', null, d); })) : null
       ]);
-    }))));
+    })))));
   }
 
   // What can be opened now
   if (data.tryNow && data.tryNow.length) {
-    app.appendChild(el('h2', null, 'Что можно открыть уже сейчас'));
-    app.appendChild(el('div', { class: 'card try' }, data.tryNow.map(function (x) {
+    app.appendChild(section('try', 'Что можно открыть уже сейчас', 'страниц: ' + data.tryNow.length, false, el('div', { class: 'card try' }, data.tryNow.map(function (x) {
       var isUrl = /^https?:\/\//.test(x.url || '');
       return el('div', { class: 'try-item' }, [
         el('div', { class: 'try-title' }, x.title),
@@ -216,28 +255,32 @@
         el('div', { class: 'cmdline' }, [el('span', { class: 'cmd' }, x.command), copyButton(x.command)]),
         x.note ? el('div', { class: 'try-note' }, x.note) : null
       ]);
-    })));
+    }))));
   }
 
   // Stages and tasks
-  app.appendChild(el('h2', null, 'План по этапам'));
+  var stagesBox = el('div');
   var stages = feature.stages || [{ title: 'Задачи', taskIds: tasks.map(function (t) { return t.id; }) }];
-  var currentFound = false;
+  var currentFound = false, doneStages = 0;
   stages.forEach(function (st, i) {
     var stTasks = st.taskIds.map(function (id) { return byId[id]; }).filter(Boolean);
     var allDone = stTasks.every(function (t) { return t.status === 'done'; });
     var isCurrent = !currentFound && !allDone;
     if (isCurrent) currentFound = true;
-    app.appendChild(el('div', { class: 'stage' }, [
-      el('div', { class: 'stage-head' }, [
+    if (allDone) doneStages++;
+    var doneCount = stTasks.filter(function (t) { return t.status === 'done'; }).length;
+    stagesBox.appendChild(collapsible('stage', 'stage' + (i + 1), isCurrent, [
+      el('div', { class: 'stage-head', style: 'margin-bottom:0' }, [
         el('span', { class: 'stage-num' }, 'Этап ' + (i + 1)),
         el('span', { class: 'stage-title' }, st.title),
         allDone ? el('span', { class: 'tag', style: 'background:rgba(63,185,80,.15);color:var(--green)' }, 'завершён') : null,
         isCurrent ? el('span', { class: 'tag tag-current' }, 'сейчас') : null,
         st.gate ? el('span', { class: 'tag tag-gate' }, 'контрольная точка') : null,
         st.milestone ? el('span', { class: 'tag tag-milestone' }, 'появится приложение') : null,
-        st.note ? el('div', { class: 'stage-note' }, st.note) : null
-      ]),
+        el('span', { class: 'muted', style: 'font-size:12px' }, doneCount + ' из ' + stTasks.length)
+      ])
+    ], el('div', null, [
+      st.note ? el('div', { class: 'stage-note', style: 'margin-bottom:8px' }, st.note) : null,
       el('div', { class: 'tasks' }, stTasks.map(function (t) {
         var k = statusKey(t), s = STATUS[k] || [k, 'var(--muted)'];
         return el('div', { class: 'task' + (k === 'waiting' ? ' waiting' : '') }, [
@@ -255,15 +298,15 @@
           el('div', { class: 'badge-cell' }, el('span', { class: 'badge b-' + k }, s[0]))
         ]);
       }))
-    ]));
+    ])));
   });
+  app.appendChild(section('stages', 'План по этапам', 'этапов завершено: ' + doneStages + ' из ' + stages.length, true, stagesBox));
 
   // Glossary
   if (data.glossary && data.glossary.length) {
-    app.appendChild(el('h2', null, 'Словарик'));
     var dl = el('dl', { class: 'card gloss' });
     data.glossary.forEach(function (g) { dl.appendChild(el('dt', null, g.term)); dl.appendChild(el('dd', null, g.text)); });
-    app.appendChild(dl);
+    app.appendChild(section('gloss', 'Словарик', 'терминов: ' + data.glossary.length, false, dl));
   }
 
   app.appendChild(el('div', { class: 'footer' }, 'Обновлено: ' + (data.lastUpdated || '—') + ' · данные: report-data.js · технический план: tasks.md'));
