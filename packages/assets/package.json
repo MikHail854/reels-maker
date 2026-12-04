@@ -1,0 +1,22 @@
+{
+  "name": "@trip-pack/assets",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Static data: LUTs, ML prompts and model notes, geo dataset, licenses (data only, no logic).",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.src.json && tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

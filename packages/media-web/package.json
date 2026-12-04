@@ -1,0 +1,24 @@
+{
+  "name": "@trip-pack/media-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Browser media I/O: capabilities, picking, ingest, metadata, hashing, image decode, video poster.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.src.json && tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@trip-pack/core": "workspace:*"
+  },
+  "devDependencies": {
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

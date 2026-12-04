@@ -7,13 +7,13 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 # Phase 0 — Scaffold and spikes
 
 ## Task 1: Monorepo scaffold
-**Status:** TODO
+**Status:** DONE
 **Depends on:** none
 **Files:**
 - NEW: `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `tsconfig.base.json`, `eslint.config.js`, `.prettierrc`, `.editorconfig`, `.gitignore` (incl. `fixtures/private/`)
 - NEW: `apps/web/` — Vite + React 19 + Tailwind, empty screen; dev server with COOP/COEP headers
 - NEW: `packages/{core,media-web,analysis-web,render-web,export-web,assets}/` — package.json, tsconfig, `src/index.ts`
-- NEW: `vitest.workspace.ts`, `playwright.config.ts`
+- NEW: `vitest.config.ts` (`test.projects`; Vitest 5 has no workspace file), `playwright.config.ts`
 - EDIT: `README.md` — run commands
 **Done when:** `pnpm dev/build/lint/typecheck/test` pass; `core` has no `dom` lib and an ESLint boundary rule (conventions §1).
 
@@ -235,7 +235,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 
 | # | Task | Phase | Wave | Status | Progress |
 |---|------|-------|------|--------|----------|
-| 1 | Monorepo scaffold | 0 | 1 | TODO | 0% |
+| 1 | Monorepo scaffold | 0 | 1 | DONE | 100% |
 | 2 | Spike: images and I/O | 0 | 2 | TODO | 0% |
 | 3 | Spike: ML quality and speed | 0 | 2 | TODO | 0% |
 | 4 | core: types, TripPlan, errors, RNG | MVP-1 | 2 | TODO | 0% |
@@ -257,4 +257,4 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **0%** |
+| | **TOTAL** | | | | **5%** |

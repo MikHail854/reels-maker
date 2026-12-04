@@ -1,0 +1,39 @@
+{
+  "name": "@trip-pack/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Trip Pack web app: UI and pipeline orchestration.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@trip-pack/analysis-web": "workspace:*",
+    "@trip-pack/assets": "workspace:*",
+    "@trip-pack/core": "workspace:*",
+    "@trip-pack/export-web": "workspace:*",
+    "@trip-pack/media-web": "workspace:*",
+    "@trip-pack/render-web": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zustand": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@tailwindcss/vite": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "eslint": "catalog:",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

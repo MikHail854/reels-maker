@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Node-side code: tool configs, unit tests and Playwright specs.
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "jsx": "react-jsx"
+  },
+  "include": ["vite.config.ts", "vitest.config.ts", "e2e", "src/**/*.test.ts", "src/**/*.test.tsx"]
+}

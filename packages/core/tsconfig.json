@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    // Pure TS: no DOM, no Node types (reels-conventions §1). Sources are checked in isolation by
+    // tsconfig.src.json, because test tooling (vitest → vite) pulls @types/node into this project.
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src", "test", "vitest.config.ts"]
+}

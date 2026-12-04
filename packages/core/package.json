@@ -1,0 +1,24 @@
+{
+  "name": "@trip-pack/core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pure TypeScript decision logic (no DOM, no WASM): junk rules, duplicates, chapters, carousels, TripPlan.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.src.json && tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

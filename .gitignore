@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Build / tool output
+dist/
+coverage/
+.turbo/
+*.tsbuildinfo
+playwright-report/
+test-results/
+blob-report/
+.vite/
+.vitest-attachments/
+
+# Real trip test set: private, never committed
+fixtures/private/
+
+# Env and local settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.log

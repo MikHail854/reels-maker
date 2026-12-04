@@ -4,11 +4,11 @@ window.REPORT_DATA = {
     {
       id: "TP-MVP1",
       title: "Trip Pack — Phase 0 (spikes) + MVP-1 (trip culling → carousels)",
-      status: "todo",
+      status: "in_progress",
       startDate: "2026-12-04",
       endDate: null,
       tasks: [
-        { id: 1, name: "Monorepo scaffold", status: "todo", progress: 0, notes: "Phase 0 · wave 1", updatedAt: "2026-12-04T17:00:00" },
+        { id: 1, name: "Monorepo scaffold", status: "done", progress: 100, notes: "Phase 0 · wave 1 · code review APPROVED (iter 1), test review APPROVED (iter 2)", updatedAt: "2026-12-04T20:00:00" },
         { id: 2, name: "Spike: images and I/O throughput", status: "todo", progress: 0, notes: "Phase 0 · wave 2", updatedAt: "2026-12-04T17:00:00" },
         { id: 3, name: "Spike: ML quality and speed", status: "todo", progress: 0, notes: "Phase 0 · wave 2", updatedAt: "2026-12-04T17:00:00" },
         { id: 4, name: "core: types, TripPlan, errors, RNG", status: "todo", progress: 0, notes: "MVP-1 · wave 2", updatedAt: "2026-12-04T17:00:00" },
