@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Trip Pack — T2 spike: images and I/O</title>
+    <style>
+      body {
+        font:
+          14px/1.4 system-ui,
+          sans-serif;
+        margin: 12px;
+        max-width: 1200px;
+      }
+      fieldset {
+        margin: 8px 0;
+      }
+      label {
+        margin-right: 12px;
+        display: inline-block;
+      }
+      button {
+        margin: 4px 4px 4px 0;
+        padding: 6px 10px;
+      }
+      table {
+        border-collapse: collapse;
+        margin: 8px 0;
+        font-size: 12px;
+      }
+      th,
+      td {
+        border: 1px solid #ccc;
+        padding: 2px 6px;
+        text-align: right;
+        vertical-align: top;
+      }
+      th:first-child,
+      td:first-child,
+      td.l {
+        text-align: left;
+      }
+      #log {
+        white-space: pre-wrap;
+        background: #f6f6f6;
+        max-height: 240px;
+        overflow: auto;
+        padding: 6px;
+        font: 12px monospace;
+      }
+      .warn {
+        color: #a40;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>T2 spike — images and I/O throughput</h1>
+    <p>
+      Everything runs locally; no file leaves this tab. Exported results contain aggregates only
+      (counts, timings, sizes, percentages) — no file names, coordinates or pixels.
+    </p>
+
+    <fieldset>
+      <legend>1. Input</legend>
+      <label>Folder: <input id="folder" type="file" webkitdirectory multiple /></label>
+      <label
+        >Files:
+        <input
+          id="files"
+          type="file"
+          multiple
+          accept=".jpg,.jpeg,.heic,.heif,.png,.webp,.mp4,.mov,.m4v"
+      /></label>
+      <div id="dataset"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>2. Options</legend>
+      <label
+        >Sample limit (0 = all):
+        <input id="limit" type="number" min="0" value="0" style="width: 6em"
+      /></label>
+      <label
+        >Workers: <input id="workers" type="number" min="1" max="16" style="width: 4em"
+      /></label>
+      <label
+        >Full-size decode sample per type:
+        <input id="fullLimit" type="number" min="0" value="30" style="width: 4em"
+      /></label>
+      <label
+        >Synthetic photos:
+        <input id="synthCount" type="number" min="10" value="100" style="width: 5em"
+      /></label>
+      <label
+        >Originals to copy (dir test):
+        <input id="copyLimit" type="number" min="0" value="50" style="width: 5em"
+      /></label>
+      <div id="benches"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>3. Run</legend>
+      <button id="runReal" type="button">Run on selected files</button>
+      <button id="runSynth" type="button">Run synthetic (no files needed)</button>
+      <button id="runDir" type="button">Directory write test</button>
+      <button id="dlJson" type="button" disabled>Download results JSON</button>
+      <button id="dlMd" type="button" disabled>Download results Markdown</button>
+      <span id="status"></span>
+    </fieldset>
+
+    <h2>Capabilities</h2>
+    <div id="caps">detecting…</div>
+
+    <h2>Results</h2>
+    <div id="results"></div>
+
+    <h2>Log</h2>
+    <div id="log"></div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

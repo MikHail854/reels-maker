@@ -1,0 +1,29 @@
+{
+  "name": "@trip-pack/spike-images",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Phase 0 spike (T2): image decode, metadata, export throughput. Throwaway.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json",
+    "headless": "node run-headless.ts"
+  },
+  "dependencies": {
+    "client-zip": "catalog:",
+    "comlink": "catalog:",
+    "exifr": "catalog:",
+    "libheif-js": "catalog:",
+    "mediabunny": "catalog:"
+  },
+  "devDependencies": {
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}
