@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Development Progress Report</title>
+    <script src="report-data.js"></script>
+    <style>
+        :root {
+            --bg: #0d1117;
+            --surface: #161b22;
+            --border: #30363d;
+            --text: #e6edf3;
+            --text-muted: #8b949e;
+            --accent: #58a6ff;
+            --green: #3fb950;
+            --yellow: #d29922;
+            --red: #f85149;
+            --orange: #db6d28;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 24px;
+            line-height: 1.5;
+        }
+
+        .container { max-width: 1020px; margin: 0 auto; }
+
+        h1 { font-size: 28px; font-weight: 600; margin-bottom: 4px; }
+
+        .global-subtitle {
+            color: var(--text-muted);
+            font-size: 14px;
+            margin-bottom: 32px;
+        }
+
+        .global-summary {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px 24px;
+            margin-bottom: 36px;
+            display: flex;
+            align-items: center;
+            gap: 24px;
+        }
+
+        .global-circle {
+            position: relative;
+            width: 90px;
+            height: 90px;
+            flex-shrink: 0;
+        }
+
+        .global-circle svg { transform: rotate(-90deg); }
+
+        .global-circle .track {
+            fill: none;
+            stroke: var(--border);
+            stroke-width: 8;
+        }
+
+        .global-circle .fill {
+            fill: none;
+            stroke: var(--green);
+            stroke-width: 8;
+            stroke-linecap: round;
+            stroke-dasharray: 251.2;
+            stroke-dashoffset: 251.2;
+            transition: stroke-dashoffset 0.6s ease;
+        }
+
+        .global-circle .pct {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 20px;
+            font-weight: 700;
+        }
+
+        .global-stats {
+            display: flex;
+            gap: 20px;
+            font-size: 13px;
+            color: var(--text-muted);
+            flex-wrap: wrap;
+        }
+
+        .global-stats span { display: flex; align-items: center; gap: 5px; }
+        .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .dot-done { background: var(--green); }
+        .dot-progress { background: var(--yellow); }
+        .dot-todo { background: var(--text-muted); }
+
+        .feature {
+            margin-bottom: 40px;
+        }
+
+        .feature-header {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 20px 24px;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .feature-circle {
+            position: relative;
+            width: 72px;
+            height: 72px;
+            flex-shrink: 0;
+        }
+
+        .feature-circle svg { transform: rotate(-90deg); }
+
+        .feature-circle .track {
+            fill: none;
+            stroke: var(--border);
+            stroke-width: 7;
+        }
+
+        .feature-circle .fill {
+            fill: none;
+            stroke: var(--green);
+            stroke-width: 7;
+            stroke-linecap: round;
+            stroke-dasharray: 201;
+            stroke-dashoffset: 201;
+            transition: stroke-dashoffset 0.6s ease;
+        }
+
+        .feature-circle .pct {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 16px;
+            font-weight: 700;
+        }
+
+        .feature-info h2 { font-size: 18px; margin-bottom: 2px; }
+
+        .feature-meta {
+            font-size: 13px;
+            color: var(--text-muted);
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .feature-meta a {
+            color: var(--accent);
+            text-decoration: none;
+        }
+
+        .feature-stats {
+            display: flex;
+            gap: 16px;
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 6px;
+        }
+
+        .feature-stats span { display: flex; align-items: center; gap: 4px; }
+
+        .tasks { display: flex; flex-direction: column; gap: 8px; }
+
+        .task {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 14px 18px;
+            display: grid;
+            grid-template-columns: 36px 1fr 100px 110px;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .task-id {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--text-muted);
+            text-align: center;
+        }
+
+        .task-name { font-size: 14px; font-weight: 500; }
+        .task-desc { font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+
+        .task-bar {
+            width: 100%;
+            height: 6px;
+            background: var(--border);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+
+        .task-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+            transition: width 0.4s ease;
+        }
+
+        .badge {
+            font-size: 11px;
+            font-weight: 600;
+            padding: 3px 10px;
+            border-radius: 12px;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        .badge-todo { background: rgba(139,148,158,0.15); color: var(--text-muted); }
+        .badge-in_progress { background: rgba(210,153,34,0.15); color: var(--yellow); }
+        .badge-in_review { background: rgba(88,166,255,0.15); color: var(--accent); }
+        .badge-done { background: rgba(63,185,80,0.15); color: var(--green); }
+        .badge-blocked { background: rgba(248,81,73,0.15); color: var(--red); }
+
+        .timestamp {
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 12px;
+            margin-top: 32px;
+        }
+
+        .no-data {
+            text-align: center;
+            color: var(--text-muted);
+            padding: 60px 20px;
+            font-size: 16px;
+        }
+    </style>
+</head>
+<body>
+<div class="container" id="app">
+    <div class="no-data">Loading report data...</div>
+</div>
+
+<script>
+(function() {
+    const app = document.getElementById('app');
+    const data = window.REPORT_DATA;
+
+    if (!data || !data.features || data.features.length === 0) {
+        app.innerHTML = '<div class="no-data">No features found in report-data.js</div>';
+        return;
+    }
+
+    const CIRCUMFERENCE_BIG = 251.2;
+    const CIRCUMFERENCE_MED = 201.0;
+
+    function statusLabel(s) {
+        const map = { todo: 'TODO', in_progress: 'IN PROGRESS', in_review: 'IN REVIEW', done: 'DONE', blocked: 'BLOCKED' };
+        return map[s] || s.toUpperCase();
+    }
+
+    function barColor(status) {
+        const map = { todo: 'var(--text-muted)', in_progress: 'var(--yellow)', in_review: 'var(--accent)', done: 'var(--green)', blocked: 'var(--red)' };
+        return map[status] || 'var(--text-muted)';
+    }
+
+    function calcFeatureProgress(feature) {
+        const tasks = feature.tasks || [];
+        if (tasks.length === 0) return { pct: 0, done: 0, inProgress: 0, todo: 0, total: 0 };
+        let done = 0, inProgress = 0, todo = 0, totalProgress = 0;
+        tasks.forEach(t => {
+            if (t.status === 'done') done++;
+            else if (t.status === 'in_progress' || t.status === 'in_review') inProgress++;
+            else todo++;
+            totalProgress += (t.progress || 0);
+        });
+        return { pct: Math.round(totalProgress / tasks.length), done, inProgress, todo, total: tasks.length };
+    }
+
+    let html = '';
+
+    let globalDone = 0, globalInProgress = 0, globalTodo = 0, globalTotal = 0, globalProgressSum = 0;
+    const featureStats = data.features.map(f => {
+        const s = calcFeatureProgress(f);
+        globalDone += s.done;
+        globalInProgress += s.inProgress;
+        globalTodo += s.todo;
+        globalTotal += s.total;
+        globalProgressSum += s.pct * (f.tasks || []).length;
+        return s;
+    });
+    const globalPct = globalTotal > 0 ? Math.round(globalProgressSum / globalTotal) : 0;
+
+    html += '<h1>Development Progress Report</h1>';
+    html += '<div class="global-subtitle">Features: ' + data.features.length + ' &middot; Last updated: ' + (data.lastUpdated || '—') + '</div>';
+
+    const gOffset = CIRCUMFERENCE_BIG - (CIRCUMFERENCE_BIG * globalPct / 100);
+    html += '<div class="global-summary">';
+    html += '  <div class="global-circle">';
+    html += '    <svg width="90" height="90" viewBox="0 0 100 100">';
+    html += '      <circle class="track" cx="50" cy="50" r="40"/>';
+    html += '      <circle class="fill" cx="50" cy="50" r="40" style="stroke-dashoffset:' + gOffset + '"/>';
+    html += '    </svg>';
+    html += '    <span class="pct">' + globalPct + '%</span>';
+    html += '  </div>';
+    html += '  <div>';
+    html += '    <div style="font-size:16px;font-weight:600;margin-bottom:6px">All Features</div>';
+    html += '    <div class="global-stats">';
+    html += '      <span><span class="dot dot-done"></span> Done: ' + globalDone + ' / ' + globalTotal + '</span>';
+    html += '      <span><span class="dot dot-progress"></span> In Progress: ' + globalInProgress + '</span>';
+    html += '      <span><span class="dot dot-todo"></span> TODO: ' + globalTodo + '</span>';
+    html += '    </div>';
+    html += '  </div>';
+    html += '</div>';
+
+    data.features.forEach(function(feature, fi) {
+        const s = featureStats[fi];
+        const fOffset = CIRCUMFERENCE_MED - (CIRCUMFERENCE_MED * s.pct / 100);
+
+        html += '<div class="feature">';
+        html += '<div class="feature-header">';
+        html += '  <div class="feature-circle">';
+        html += '    <svg width="72" height="72" viewBox="0 0 80 80">';
+        html += '      <circle class="track" cx="40" cy="40" r="32"/>';
+        html += '      <circle class="fill" cx="40" cy="40" r="32" style="stroke-dashoffset:' + fOffset + '"/>';
+        html += '    </svg>';
+        html += '    <span class="pct">' + s.pct + '%</span>';
+        html += '  </div>';
+        html += '  <div class="feature-info">';
+        html += '    <h2>' + (feature.id ? feature.id + ' — ' : '') + (feature.title || '') + '</h2>';
+        html += '    <div class="feature-meta">';
+        if (feature.branch) html += '<span>Branch: <code>' + feature.branch + '</code></span>';
+        if (feature.wiki) html += '<a href="' + feature.wiki + '" target="_blank">Wiki</a>';
+        if (feature.startDate) html += '<span>Started: ' + feature.startDate + '</span>';
+        if (feature.endDate) html += '<span>Ended: ' + feature.endDate + '</span>';
+        html += '    </div>';
+        html += '    <div class="feature-stats">';
+        html += '      <span><span class="dot dot-done"></span> Done: ' + s.done + ' / ' + s.total + '</span>';
+        html += '      <span><span class="dot dot-progress"></span> In Progress: ' + s.inProgress + '</span>';
+        html += '      <span><span class="dot dot-todo"></span> TODO: ' + s.todo + '</span>';
+        html += '    </div>';
+        html += '  </div>';
+        html += '</div>';
+
+        html += '<div class="tasks">';
+        (feature.tasks || []).forEach(function(task) {
+            const progress = task.progress || 0;
+            const color = barColor(task.status);
+            html += '<div class="task">';
+            html += '  <div class="task-id">#' + task.id + '</div>';
+            html += '  <div>';
+            html += '    <div class="task-name">' + task.name + '</div>';
+            if (task.description) html += '<div class="task-desc">' + task.description + '</div>';
+            if (task.notes) html += '<div class="task-desc">' + task.notes + '</div>';
+            html += '  </div>';
+            html += '  <div class="task-bar"><div class="task-bar-fill" style="width:' + progress + '%;background:' + color + '"></div></div>';
+            html += '  <div><span class="badge badge-' + task.status + '">' + statusLabel(task.status) + '</span></div>';
+            html += '</div>';
+        });
+        html += '</div>';
+        html += '</div>';
+    });
+
+    html += '<div class="timestamp">Generated by Claude Code &middot; Data source: report-data.js</div>';
+    app.innerHTML = html;
+})();
+</script>
+</body>
+</html>

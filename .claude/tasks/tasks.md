@@ -1,0 +1,260 @@
+# TASKS — Trip Pack, Phase 0 + MVP-1
+
+Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels-draft.md` · Phases: `docs/roadmap.md`
+
+---
+
+# Phase 0 — Scaffold and spikes
+
+## Task 1: Monorepo scaffold
+**Status:** TODO
+**Depends on:** none
+**Files:**
+- NEW: `package.json`, `pnpm-workspace.yaml`, `turbo.json`, `tsconfig.base.json`, `eslint.config.js`, `.prettierrc`, `.editorconfig`, `.gitignore` (incl. `fixtures/private/`)
+- NEW: `apps/web/` — Vite + React 19 + Tailwind, empty screen; dev server with COOP/COEP headers
+- NEW: `packages/{core,media-web,analysis-web,render-web,export-web,assets}/` — package.json, tsconfig, `src/index.ts`
+- NEW: `vitest.workspace.ts`, `playwright.config.ts`
+- EDIT: `README.md` — run commands
+**Done when:** `pnpm dev/build/lint/typecheck/test` pass; `core` has no `dom` lib and an ESLint boundary rule (conventions §1).
+
+## Task 2: Spike — images and I/O throughput
+**Status:** TODO
+**Depends on:** Task 1
+**Files:**
+- NEW: `spikes/images/` — page: pick a folder → measure per file type: exifr metadata time; embedded-thumbnail presence/size and extract time; `createImageBitmap` with resize (JPEG/PNG/WebP/HEIC-native); libheif-js HEIC decode; 512 px decode; JPEG encode 1080×1350 via OffscreenCanvas; ZIP streaming (client-zip) of 100 JPEGs; `showDirectoryPicker` write + copying originals as streams; video metadata (creation time, GPS, rotation via mediabunny) + poster frame via WebCodecs (H.264, HEVC)
+- NEW: `docs/spikes/images.md` — results on the real trip set (≈1000 files) × browsers (Chrome, Edge, Safari, Firefox; desktop + Android/iOS): throughput, memory peak, % files with usable thumbnails, HEIC path, directory export support, verdict
+- EDIT: `.claude/tasks/planning.md` §3 — decisions
+**Done when:** the decisions in planning §3 (thumbnails, HEIC, directory export, throughput) are recorded with numbers.
+
+## Task 3: Spike — ML quality and speed
+**Status:** TODO
+**Depends on:** Task 1
+**Files:**
+- NEW: `spikes/ml/` — page: embeddings for 1000 tier-1 images with 2–3 candidate models (ONNX Runtime Web, WebGPU + WASM); zero-shot with precomputed prompts; aesthetic head; Face Landmarker vs Face Detector speed; **duplicate calibration UI**: shows groups at various thresholds (cosine, dHash, time window) so the product owner can mark right/wrong; junk detection confusion counts
+- NEW: `tools/ml/build_prompts.py` (first version) — prompt text embeddings for each candidate model
+- NEW: `docs/spikes/ml.md` — speed, model size, license per model; precision/recall of duplicates and junk on the real set; chosen thresholds
+- EDIT: `.claude/tasks/planning.md` §3, `.claude/tasks/prd.md` §3.3–3.4 if thresholds change
+**Done when:** the model is chosen (license verified), thresholds are calibrated and recorded.
+
+## Task 4: core — domain types, TripPlan, errors, RNG
+**Status:** TODO
+**Depends on:** Task 1
+**Files:**
+- NEW: `packages/core/src/types/media.ts` — `MediaItem`, `CaptureSource` (prd 2.2)
+- NEW: `packages/core/src/types/features.ts` — `ItemFeatures`, `Faces`, `JunkLabel`, `ANALYSIS_VERSION`
+- NEW: `packages/core/src/types/plan.ts` — zod `TripPlan` (incl. `summary`), `Chapter`, `Carousel`, `Slide`, `ExcludeReason`, `PlanOverrides` (keys: chapter ids + `"summary"`) (prd 2.3) + parse helpers
+- NEW: `packages/core/src/types/request.ts` — `TripSettings` (prd 2.1 without `File`)
+- NEW: `packages/core/src/types/errors.ts` — `ErrorCode` (prd §4), `AppError`, severity
+- NEW: `packages/core/src/rng.ts` — mulberry32
+- NEW: `packages/core/test/{plan,rng}.test.ts`, `packages/core/test/factories.ts` (item/feature builders)
+**Done when:** schemas accept valid and reject invalid plans; RNG deterministic; factories ready for later tasks.
+
+---
+
+# MVP-1 — Trip culling → carousels
+
+## Task 5: Ingest — picking, limits, metadata, exact duplicates
+**Status:** TODO
+**Depends on:** Task 2, Task 4
+**Files:**
+- NEW: `packages/media-web/src/capabilities.ts` — `E_UNSUPPORTED_BROWSER` checks; feature flags (HEIC native, directory export, WebGPU)
+- NEW: `packages/media-web/src/pick.ts` — folder input, recursive drag&drop, multi-select → `File` + `relativePath`
+- NEW: `packages/media-web/src/ingest.ts` — prd 3.1.2–3.1.3, 3.1.5–3.1.8 (types, limits, metadata, `capturedAt` chain, dateRange)
+- NEW: `packages/media-web/src/partialHash.ts` + `packages/core/src/dedupe/exactDup.ts` — prd 3.1.4 (hashing in web, decision in core)
+- NEW: tests (Vitest browser mode) on `fixtures/media/` — EXIF with/without offset, GPS, HEIC, iPhone MOV, Android MP4, file without date, oversize mock, duplicate copies
+**Done when:** every 3.1 rule covered; 3000-file limit and exact duplicates verified.
+
+## Task 6: Offline reverse geocoding
+**Status:** TODO
+**Depends on:** Task 4
+**Files:**
+- NEW: `tools/geo/build_geo.py` — GeoNames cities15000 + ru alternate names → compact grid file
+- NEW: `packages/assets/geo/cities.bin` (+ `ATTRIBUTION.md`, CC-BY 4.0)
+- NEW: `packages/core/src/chapters/geo.ts` — decode the dataset from an injected `ArrayBuffer`, nearest city ≤ 50 km (prd 3.10)
+- NEW: `packages/core/test/geo.test.ts` — known coordinates (Istanbul, Tbilisi, a sea point → null, antimeridian)
+**Done when:** lookup ≤ 1 ms per point; dataset ≤ 3 MB gz; attribution recorded.
+
+## Task 7: Looks and LUTs
+**Status:** TODO
+**Depends on:** Task 4
+**Files:**
+- NEW: `tools/make-luts/make_luts.py` — `warm`, `cinematic`, `film` LUTs (33³) from grading parameters (own work, no third-party rights)
+- NEW: `packages/assets/luts/*.cube`
+- NEW: `packages/core/src/looks/looks.ts` — look → LUT id + intensity; `natural` = none (prd 3.8.7)
+- NEW: `packages/core/test/looks.test.ts`
+**Done when:** LUTs open in a .cube viewer; look presets validated.
+
+## Task 8: Image decode — tier 1 / tier 2 / HEIC / video poster
+**Status:** TODO
+**Depends on:** Task 2, Task 5
+**Files:**
+- NEW: `packages/media-web/src/imageDecode.ts` — embedded thumbnail (≥ 160 px) or downscaled decode (≤ 256 px) for tier 1; 512 px for tier 2; orientation applied once (prd 3.2.1–3.2.2, 3.2.5)
+- NEW: `packages/media-web/src/heic.ts` + `heic.worker.ts` — native if supported, else libheif-js (lazy) (prd 3.2.4)
+- NEW: `packages/media-web/src/videoPoster.ts` — WebCodecs frame at 10% (prd 3.2.3), unsupported codec → null
+- NEW: tests — orientations 1–8, HEIC both paths, broken file → `E_DECODE_FAILED`, HEVC unsupported → null poster
+**Done when:** decoded sizes/orientation correct on fixtures; no leaked bitmaps/frames (spy counts).
+
+## Task 9: Analysis cache (IndexedDB)
+**Status:** TODO
+**Depends on:** Task 4, Task 5
+**Files:**
+- NEW: `packages/analysis-web/src/cache.ts` — features by `item.id` + `analysisVersion`; plan overrides by trip key; quota → `E_STORAGE_QUOTA` (prd 3.9)
+- NEW: `packages/analysis-web/test/cache.test.ts` (fake-indexeddb in node or browser mode)
+**Done when:** round-trip of features (bigint, Float32Array) exact; version bump invalidates; quota error degrades gracefully.
+
+## Task 10: core — chapters
+**Status:** TODO
+**Depends on:** Task 4, Task 6
+**Files:**
+- NEW: `packages/core/src/chapters/segment.ts` — boundaries and merging (prd 3.6.1–3.6.3, 3.6.5)
+- NEW: `packages/core/src/chapters/naming.ts` — titles in RU, place by majority, day index (prd 3.6.4)
+- NEW: `packages/core/test/chapters.test.ts` — gaps at 3h59/4h, day change with 59/60 min gap, 29/30 km jump, merging rules, no GPS, multi-day titles, timezone offsets
+**Done when:** every 3.6 rule has boundary tests; deterministic.
+
+## Task 11: Slide renderer (WebGL2, worker)
+**Status:** TODO
+**Depends on:** Task 2, Task 4, Task 7
+**Files:**
+- NEW: `packages/render-web/src/gl/renderer.ts` — WebGL2 on OffscreenCanvas: crop, fit with blurred background, WB/exposure gains, 3D LUT, output size param
+- NEW: `packages/render-web/src/gl/shaders/{color,lut,blur,compose}.glsl`, `gl/cubeParser.ts`
+- NEW: `packages/render-web/src/renderSlide.ts`, `renderer.worker.ts` — `(slide, bitmap, look, size) → ImageBitmap | Blob(JPEG q0.90)`
+- NEW: tests — cubeParser unit; golden images (pixelmatch) for crop/fit/each look
+**Done when:** golden images match; the same function serves preview (small) and export (1080×1350).
+
+## Task 12: Analysis — classic metrics
+**Status:** TODO
+**Depends on:** Task 8
+**Files:**
+- NEW: `packages/analysis-web/src/metrics.ts` — dHash, hist64, sharpness (Laplacian variance, raw), exposure, colorfulness (prd 3.3, 3.5)
+- NEW: `packages/analysis-web/src/metrics.worker.ts`, `pool.ts` (prd 3.13)
+- NEW: `packages/analysis-web/test/metrics.test.ts` — synthetic images
+**Done when:** metric ordering/ranges correct on synthetic inputs; pool sizing per 3.13.
+
+## Task 13: Analysis — embeddings, zero-shot, aesthetics
+**Status:** TODO
+**Depends on:** Task 3, Task 8
+**Files:**
+- NEW: `packages/analysis-web/src/embed.worker.ts` — ONNX Runtime Web (WebGPU → WASM), chosen model (T3), L2-normalized embedding, aesthetic head, zero-shot softmax with `prompts.json` (prd 3.2.1, 3.3, 3.5)
+- NEW: `packages/analysis-web/src/models.ts` — lazy load + Cache API; failure → `E_MODEL_LOAD_FAILED` degraded mode (prd 3.2.6)
+- NEW: `tools/ml/build_prompts.py` (final) → `packages/assets/ml/prompts.json`; `packages/assets/ml/models.md` (sources, licenses, hashes)
+- NEW: tests — known image pairs (similar/dissimilar cosine), zero-shot on screenshot/document fixtures, degraded mode
+**Done when:** embeddings match a reference (Python) within 1e-3 cosine on 5 fixtures; degraded mode works.
+
+## Task 14: Analysis — faces
+**Status:** TODO
+**Depends on:** Task 3, Task 8
+**Files:**
+- NEW: `packages/analysis-web/src/faces.worker.ts` — chosen MediaPipe task (T3): boxes, count, smile, eyesOpen (prd 2.2, 3.5)
+- EDIT: `packages/analysis-web/src/models.ts` — face model loading, degraded mode
+- NEW: tests — fixtures with 0/1/several faces, smiling/closed eyes
+**Done when:** counts/boxes correct on fixtures; unavailable model → `faces = null`.
+
+## Task 15: Export — ZIP, directory, sorted originals
+**Status:** TODO
+**Depends on:** Task 5, Task 11
+**Files:**
+- NEW: `packages/export-web/src/naming.ts` — trip/chapter folder names (summary → `00_Итоги поездки`), sanitizing, collisions ` (2)` (prd 2.4)
+- NEW: `packages/export-web/src/zip.ts`, `directory.ts` — client-zip stream to Blob; `showDirectoryPicker` writer
+- NEW: `packages/export-web/src/exportCarousels.ts` — render via T11 at 1080×1350, JPEG q0.90, no metadata (prd 3.12.1)
+- NEW: `packages/export-web/src/exportOriginals.ts` — stream copy of originals by chapter, videos toggle (prd 3.12.2)
+- NEW: tests — ZIP structure parsed back; names/collisions; metadata absent in JPEG; cancel → `E_CANCELLED`; write error → `E_EXPORT_FAILED`;
+  safety (prd 3.12.5–3.12.6): export into the source folder creates only a new `<TripName>` subfolder, an existing one gets ` (2)`, no pre-existing file is changed (compare a before/after listing + hashes)
+**Done when:** a sample plan exports to a correct ZIP and to a directory (Chromium); progress and cancel work.
+
+## Task 16: core — quality score and junk rules
+**Status:** TODO
+**Depends on:** Task 4, Task 12, Task 13, Task 14
+**Files:**
+- NEW: `packages/core/src/quality/normalize.ts` — P95 sharpness normalization
+- NEW: `packages/core/src/quality/quality.ts` — prd 3.5 (weights over available metrics)
+- NEW: `packages/core/src/junk/junkRules.ts` — prd 3.3 (order, thresholds, tier split)
+- NEW: `packages/core/test/{quality,junk}.test.ts` — each rule at/below/above threshold; missing embeddings/faces
+**Done when:** every 3.3/3.5 rule has boundary tests.
+
+## Task 17: core — near-duplicates and bursts
+**Status:** TODO
+**Depends on:** Task 16
+**Files:**
+- NEW: `packages/core/src/dedupe/nearDup.ts` — time window, similarity, union-find, winner, alternates (prd 3.4)
+- NEW: `packages/core/test/nearDup.test.ts` — chains (A~B~C), 120 s boundary, dHash-only fallback, 3000-item performance (< 200 ms)
+**Done when:** grouping correct incl. transitive chains; performance target met.
+
+## Task 18: core — carousels (chapters + trip summary), framing, color, plan build and overrides
+**Status:** TODO
+**Depends on:** Task 7, Task 10, Task 16, Task 17
+**Files:**
+- NEW: `packages/core/src/carousel/select.ts` — prd 3.7 (cover, MMR, order, alternates)
+- NEW: `packages/core/src/carousel/summary.ts` — prd 3.7b (≥ 2 chapters, global cover, chapter coverage pass, MMR fill with per-chapter cap, title, alternates)
+- NEW: `packages/core/src/carousel/framing.ts` — prd 3.8.1–3.8.5 (crop/fit rules with faces)
+- NEW: `packages/core/src/carousel/color.ts` — prd 3.8.6
+- NEW: `packages/core/src/plan/buildPlan.ts` — features → junk → dedupe → chapters → carousels → `TripPlan` (zod-validated)
+- NEW: `packages/core/src/plan/applyOverrides.ts` — prd 2.3 overrides, survival on regeneration, restore from excluded
+- NEW: tests — selection/MMR, summary (1 chapter → null; more chapters than N − 1; per-chapter cap; coverage order; title with/without places), framing per aspect class with/without faces, overrides incl. `"summary"` (reorder, replace, remove, cover, mode, rename, exclusion from export, restore), determinism by seed, 3000-item build < 2 s
+**Done when:** full plan built from factories passes the schema; overrides behave per 2.3/3.11.
+
+## Task 19: Pipeline orchestration
+**Status:** TODO
+**Depends on:** Task 5, Task 8, Task 9, Task 10, Task 12, Task 13, Task 14, Task 16, Task 17, Task 18
+**Files:**
+- NEW: `packages/analysis-web/src/analyzeTrip.ts` — tier-1 for all → early junk → tier-2 for survivors and dup groups; cache reads/writes; progress events; AbortSignal
+- NEW: `apps/web/src/pipeline/runTrip.ts` — pick → ingest → analysis → `buildPlan` → store; progressive plan updates (every N items); resume from cache
+- NEW: `apps/web/src/pipeline/rebuild.ts` — settings changes without re-analysis (prd 3.9.4)
+- NEW: integration test (browser mode) on a fixture trip (≈ 40 files)
+**Done when:** fixture trip → valid plan; second run uses cache only; cancel releases all resources.
+
+## Task 20: UI — pick → processing → review → excluded → export
+**Status:** TODO
+**Depends on:** Task 15, Task 19
+**Files:**
+- NEW: `apps/web/src/app/{store.ts,i18n/ru.ts}` — state, all strings incl. error messages (prd §4)
+- NEW: `apps/web/src/screens/{Unsupported,Pick,Processing,Review,Excluded,Export,About}.tsx`
+- NEW: `apps/web/src/components/{ChapterCard,CarouselEditor,SlideThumb,AlternatesDrawer,LookPicker,ProgressStages,ErrorBanner}.tsx`
+- Behavior: prd 3.11 (all edits; the "Итоги поездки" card first, with the same editor), date range, look, carousel size, "Пересобрать"; export dialog (ZIP / folder / originals toggle); About with GeoNames attribution and licenses
+**Done when:** full flow works by hand in Chrome desktop and Android; layout from 360 px; keyboard-accessible.
+
+## Task 21: QA — E2E, performance, degradation
+**Status:** TODO
+**Depends on:** Task 20
+**Files:**
+- NEW: `apps/web/e2e/{happy-path,edits,errors,resume}.spec.ts` — pick fixtures → review → edit → export → parse ZIP; degraded models; quota; cancel
+- NEW: `apps/web/e2e/perf.spec.ts` + `docs/perf.md` — prd §5 on the reference set
+**Done when:** E2E green; §5 met or deviations documented with a plan.
+
+## Task 22: CI and deploy
+**Status:** TODO
+**Depends on:** Task 20
+**Files:**
+- NEW: `.github/workflows/ci.yml` — install, lint, typecheck, unit, build, Playwright (Chromium)
+- NEW: `apps/web/public/_headers` — COOP/COEP; long cache for models/luts/geo
+- NEW: `docs/deploy.md` — Cloudflare Pages setup
+**Done when:** CI on every PR; preview deploy works with cross-origin isolation.
+
+---
+
+## Summary
+
+| # | Task | Phase | Wave | Status | Progress |
+|---|------|-------|------|--------|----------|
+| 1 | Monorepo scaffold | 0 | 1 | TODO | 0% |
+| 2 | Spike: images and I/O | 0 | 2 | TODO | 0% |
+| 3 | Spike: ML quality and speed | 0 | 2 | TODO | 0% |
+| 4 | core: types, TripPlan, errors, RNG | MVP-1 | 2 | TODO | 0% |
+| 5 | Ingest: picking, metadata, exact dups | MVP-1 | 3 | TODO | 0% |
+| 6 | Offline reverse geocoding | MVP-1 | 3 | TODO | 0% |
+| 7 | Looks and LUTs | MVP-1 | 3 | TODO | 0% |
+| 8 | Image decode: tiers, HEIC, poster | MVP-1 | 4 | TODO | 0% |
+| 9 | Analysis cache (IndexedDB) | MVP-1 | 4 | TODO | 0% |
+| 10 | core: chapters | MVP-1 | 4 | TODO | 0% |
+| 11 | Slide renderer (WebGL2) | MVP-1 | 4 | TODO | 0% |
+| 12 | Analysis: classic metrics | MVP-1 | 5 | TODO | 0% |
+| 13 | Analysis: embeddings, zero-shot, aesthetics | MVP-1 | 5 | TODO | 0% |
+| 14 | Analysis: faces | MVP-1 | 5 | TODO | 0% |
+| 15 | Export: ZIP, directory, originals | MVP-1 | 5 | TODO | 0% |
+| 16 | core: quality + junk | MVP-1 | 6 | TODO | 0% |
+| 17 | core: near-duplicates | MVP-1 | 7 | TODO | 0% |
+| 18 | core: carousels + summary + plan + overrides | MVP-1 | 8 | TODO | 0% |
+| 19 | Pipeline orchestration | MVP-1 | 9 | TODO | 0% |
+| 20 | UI | MVP-1 | 10 | TODO | 0% |
+| 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
+| 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
+| | **TOTAL** | | | | **0%** |

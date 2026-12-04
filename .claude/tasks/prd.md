@@ -1,0 +1,232 @@
+# PRD — Trip Pack, Phase 0 (spikes) + MVP-1 (trip culling → carousels)
+
+- **ID:** TP-MVP1
+- **Date:** 2026-12-04
+- **Source:** product discussion 2026-12-04 (pivot from "reels from a selection" to "Trip Pack")
+- **Next:** MVP-2 = reels on top of the same analysis — draft spec `prd-reels-draft.md`. All phases: `docs/roadmap.md`.
+
+## 1. Goal
+
+After a trip people have hundreds–thousands of photos and videos and no energy to sort them. The user gives us the
+**whole trip** (a folder or a big multi-select), and we return a **ready content pack**:
+
+1. Junk and duplicates removed (bursts, near-identical shots, screenshots, documents, blurry/dark/accidental shots) — the best shot of each burst kept.
+2. The trip split into **chapters** (days / places / events) with readable names ("Стамбул, 12 мая").
+3. For each chapter a **ready carousel post**: 3–20 photos, cover first, story order, cropped to 4:5, one consistent color look.
+   Plus a **summary carousel "Итоги поездки"**: the top shots of the whole trip, covering its chapters (3.7b).
+4. Export: processed carousel JPEGs (ZIP) and, where the browser allows, **sorted best originals** into chapter folders.
+
+All processing is **in the browser**: files never leave the device, no accounts, no server.
+Videos in MVP-1 take part in chapters and in the "sorted originals" export; **reels from them come in MVP-2**.
+
+### Phase 0 goal
+Measure the risks before building: image decode throughput (JPEG/HEIC, embedded thumbnails), ML throughput and
+quality (CLIP-class embeddings for duplicates/junk/aesthetics, faces), JPEG encode, ZIP / File System Access export,
+video metadata (time/GPS) and poster frames. Record results and decisions (`docs/spikes/*.md`, `planning.md` §3).
+**Test data:** a real trip set provided by the product owner (stays local, never committed).
+
+### Out of scope for MVP-1 (→ `docs/roadmap.md`)
+Reels and any video rendering, music, captions/hashtags (LLM), stories format, accounts/cloud, mobile apps,
+saliency-based crop, editing of individual photos beyond crop mode and look.
+
+## 2. Contracts
+
+### 2.1 User input (`TripRequest`)
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `files` | `File[]` | yes | — | From folder pick / drag&drop (recursive) / multi-select. 1..3000 media files |
+| `dateRange` | `{ from: Date, to: Date }` | no | all | Keep only items captured in the range (cuts off non-trip photos) |
+| `carouselSize` | int 3..20 | yes | 10 | Target photos per carousel |
+| `look` | `"natural" \| "warm" \| "cinematic" \| "film"` | yes | `natural` | Color look for the whole trip |
+| `seed` | uint32 | no | random | Tie-breaks |
+
+### 2.2 Media item and features (`MediaItem`, `ItemFeatures`)
+| Field | Type | Description |
+|---|---|---|
+| `id` | string | `${relativePath}:${size}:${lastModified}` |
+| `kind` | `"photo" \| "video"` | |
+| `fileName`, `relativePath` | string | `relativePath` from folder pick, else file name |
+| `width`, `height` | number | After orientation/rotation |
+| `capturedAt` | number (epoch ms, UTC) | See 3.1.6 |
+| `capturedAtSource` | `"exif" \| "container" \| "fileModified"` | |
+| `tzOffsetMin` | number \| null | From EXIF `OffsetTimeOriginal` when present |
+| `gps` | `{ lat, lon } \| null` | |
+| `device` | string \| null | EXIF Make+Model / container device |
+| `durationSec` | number | Videos only |
+| `features` | `ItemFeatures` | See below |
+
+`ItemFeatures` (`analysisVersion: number` — bump invalidates cache):
+`dHash: bigint (64)`, `hist: Float32Array(64)`, `embedding: Float32Array(D) | null` (L2-normalized),
+`aesthetic: 0..1 | null`, `zeroShot: Record<JunkLabel | "travel", 0..1> | null`,
+`sharpness: raw number`, `exposure: 0..1`, `colorfulness: 0..1`,
+`faces: { count, boxes: Rect[], smile: 0..1, eyesOpen: 0..1 } | null` (null = not analyzed / model unavailable).
+
+### 2.3 Trip plan (`TripPlan`) — central contract (core → UI → export; later → reels, mobile, backend)
+| Field | Type | Description |
+|---|---|---|
+| `version` | `1` | Schema version |
+| `seed`, `look`, `carouselSize` | | Echo of the request |
+| `chapters` | `Chapter[]` | Chronological |
+| `summary` | `{ title: string, carousel: Carousel } \| null` | "Итоги поездки" — the best of the whole trip (3.7b); `null` when the trip has < 2 chapters with carousels |
+| `excluded` | `{ itemId, reason: ExcludeReason, duplicateOf?: itemId }[]` | Everything not used, with a reason (restorable) |
+| `undated` | `itemId[]` | Items with `capturedAtSource = "fileModified"` (shown with a warning) |
+
+`Chapter`: `{ id, title, place: { name, country } | null, dateFrom, dateTo, itemIds: string[] (kept, chronological), videoIds: string[], carousel: Carousel | null, alternates: string[] }`.
+`Carousel`: `{ coverId, slides: Slide[] }` (slides[0] is the cover).
+`Slide`: `{ itemId, mode: "crop" | "fit", crop: Rect (normalized source coords; for "fit" — full frame), color: { wbGain: [r,g,b], exposureGain } }`.
+`ExcludeReason`: `"exact_duplicate" | "near_duplicate" | "screenshot" | "document" | "blurry" | "dark" | "accidental" | "out_of_range" | "unsupported" | "decode_failed"`.
+
+User edits are applied as **overrides** on top of the generated plan: `{ chapterId | "summary" → { slides order, replaced/removed items, cover, mode per slide, title, excludedFromExport } }`, `{ restored itemIds }`. Regeneration keeps overrides when their items still exist.
+
+### 2.4 Output
+- Carousels: JPEG 1080×1350 (4:5), sRGB, quality 0.90, **all metadata stripped** (no GPS).
+  Path: `<TripName>/carousels/NN_<chapter-title>/NN.jpg` (01 = cover); the summary carousel goes to `<TripName>/carousels/00_Итоги поездки/`. Delivered as one ZIP (stored, no compression) or written to a user-picked directory.
+- Sorted originals (only where `showDirectoryPicker` exists): unchanged original files of kept items (+ videos, toggle, default on)
+  into `<TripName>/originals/NN_<chapter-title>/<fileName>`; name collisions get the suffix ` (2)`.
+- `<TripName>` default: `Trip_<dateFrom>_<dateTo>` (YYYY-MM-DD); editable.
+
+## 3. Business logic
+
+### 3.1 Ingest
+1. Sources: folder pick (`<input webkitdirectory>`), drag&drop of files/folders (recursive via `webkitGetAsEntry`), multi-select.
+2. Accepted: photo `jpg, jpeg, heic, heif, png, webp`; video `mp4, mov, m4v`. Others are ignored silently (counted in the summary: "пропущено N файлов другого типа").
+3. Limits: ≤ 3000 media files (extra → `E_TOO_MANY_FILES`, the first 3000 by capture order are kept, user is told); photo ≤ 50 MB, video ≤ 8 GB (larger → `E_FILE_TOO_LARGE`, excluded `unsupported`). No total limit (files are never loaded whole).
+4. Exact duplicates are detected before analysis: same `size` and same SHA-256 of the first and last 64 KB → keep the one with the earliest `capturedAt` (tie: shortest path); others → `exact_duplicate`.
+5. Metadata — photos via exifr (`DateTimeOriginal`, `OffsetTimeOriginal`, GPS, `Make`/`Model`, `Orientation`); videos via mediabunny (creation time, location atom if present, rotation, duration, codec).
+6. `capturedAt`: EXIF `DateTimeOriginal` (+ `OffsetTimeOriginal` if present, else interpreted as local wall time) → container creation time → `File.lastModified` (marked `undated`).
+7. `dateRange` given → items outside it → `out_of_range` (by local wall time of capture).
+8. No items left → `E_NO_VALID_MEDIA`.
+
+### 3.2 Analysis — two tiers (workers; results cached, 3.9)
+1. **Tier 1 (all photos + one poster frame per video):** a small image (≤ 256 px long side) — the embedded EXIF/HEIC thumbnail if it is ≥ 160 px, else a downscaled decode. Compute `dHash`, `hist`, `embedding`, `zeroShot`, `aesthetic`.
+2. **Tier 2 (photos that survive 3.3 and 3.4, plus all near-duplicate group members):** decode at 512 px long side; compute `sharpness`, `exposure`, `colorfulness`, `faces`.
+3. Video poster: frame at 10% of duration via WebCodecs; codec unsupported → no poster, video still takes part in chapters by time/GPS (`embedding = null`).
+4. HEIC: native decode where `createImageBitmap` supports it, else libheif wasm in a worker. Decode failure → `decode_failed`, item excluded, run continues.
+5. Photo HDR gain maps (iPhone HEIC / Ultra HDR JPEG) are ignored: the SDR base image is used.
+6. Model failures: embedding model → `E_MODEL_LOAD_FAILED` warning, continue with `embedding/zeroShot/aesthetic = null` (dup detection by dHash only, no zero-shot junk, aesthetic weight 0). Face model → `faces = null`, face weight 0.
+
+### 3.3 Junk detection (excluded with reason; restorable)
+Evaluated in this order; first match wins:
+1. `screenshot`: PNG without camera `Make`, **or** `zeroShot.screenshot ≥ 0.60`.
+2. `document`: `zeroShot.document ≥ 0.60` (documents, receipts, tickets, slides, whiteboards).
+3. `accidental`: `zeroShot.accidental ≥ 0.60` **or** (`exposure < 0.10` and `colorfulness < 0.05`).
+4. `dark`: `exposure < 0.15`.
+5. `blurry`: `sharpnessNorm < 0.12` and no face with box area ≥ 5% of the frame.
+`zeroShot` = softmax over the label prompt set (`packages/assets/ml/prompts.json`; labels: `travel`, `screenshot`, `document`, `accidental`) with logit scale 100. Text embeddings are precomputed offline and shipped as JSON.
+`sharpnessNorm = min(1, sharpness / P95(sharpness over all photos of the trip))`.
+Tier-1-only rules (1–2, the zero-shot part of 3) run before tier 2; rules 3–5 after tier 2.
+
+### 3.4 Near-duplicates and bursts
+1. Candidates: photos sorted by `capturedAt`; pairs within 120 s of each other.
+2. Pair is similar if `cosine(embedding) ≥ 0.93` **or** `hamming(dHash) ≤ 8` (if embeddings missing: dHash only).
+3. Groups = connected components (union-find) of similar pairs.
+4. Group winner = max `quality` (3.5); others → `near_duplicate` with `duplicateOf = winner`; they become the chapter's `alternates`.
+All thresholds are constants with PRD references; Phase 0 (T3) calibrates them on the real trip set and may update this section.
+
+### 3.5 Quality score (photos, 0..1)
+`quality = Σ w·m / Σ w` over available metrics:
+| Metric m | w | Notes |
+|---|---|---|
+| `sharpnessNorm` | 0.25 | |
+| `exposure` | 0.15 | `(1 − |meanLuma − 0.45| / 0.55) × (1 − clippedFraction)` |
+| `colorfulness` | 0.10 | Hasler–Süsstrunk, `min(1, M/100)` |
+| `aesthetic` | 0.30 | LAION-style head on the embedding, score s∈[1,10] → `clamp((s − 3) / 4, 0, 1)`; skipped if null |
+| `faceTerm` | 0.20 | only if `faces.count > 0`: `(0.5 + 0.5·smile) × eyesOpen`; skipped otherwise |
+
+### 3.6 Chapters
+1. Input: kept photos + videos (not excluded), sorted by `capturedAt` (local wall time for day boundaries).
+2. Boundary between consecutive items a→b if any: gap ≥ 4 h; local calendar day changes and gap ≥ 1 h; both geotagged and distance ≥ 30 km.
+3. Merge: a chapter with < 6 kept photos merges into the time-closer neighbor **on the same local day**; if none, it stays.
+4. Place: reverse geocoding (offline, 3.10) of every geotagged item → most frequent city in the chapter (tie: earliest). Title: `"{city}, {d MMMM}"`; multi-day chapter: `"{city}, {d}–{d MMMM}"`; no GPS: `"День {n} · {d MMMM}"` where n = trip day index starting at 1.
+5. Chapters with < 3 kept photos get `carousel = null` (their items are still exported as originals and shown in the UI).
+
+### 3.7 Carousel per chapter
+1. `N = min(carouselSize, keptPhotos)`.
+2. Cover = `argmax(0.6·aesthetic + 0.4·quality)` (without aesthetic: `quality`); tie → earliest.
+3. Rest: greedy MMR with λ = 0.6: `argmax(λ·quality − (1 − λ)·maxSim(c, selected))`, `sim = cosine(embedding)` (fallback `1 − hamming/64`), until N.
+4. Order: cover first, then the rest chronologically.
+5. Chapter `alternates` = all kept photos not in the carousel + its near-duplicates, sorted by quality desc.
+
+### 3.7b Trip summary carousel ("Итоги поездки")
+1. Built only if the trip has ≥ 2 chapters with a carousel; otherwise `summary = null`.
+2. `N = carouselSize` (same setting as chapters; capped by the number of kept photos).
+3. Candidates: all kept photos of the trip (the same photo may also appear in a chapter carousel — the summary is a "best of").
+4. Cover = global `argmax(0.6·aesthetic + 0.4·quality)` (tie → earliest).
+5. Coverage pass: sort chapters by their best candidate's cover score desc; take each chapter's best candidate (by the cover score) while
+   slides < N and the chapter is not yet represented. With more chapters than N − 1, the weakest chapters are skipped.
+6. Fill pass: greedy MMR (λ = 0.6, `sim` as in 3.7.3) over the remaining candidates until N, with a per-chapter cap `ceil(N / chapterCount) + 1`.
+7. Order: cover first, then chronological (the trip as a story). Framing and color per 3.8, the same look.
+8. Title: `"Итоги поездки · {place1}, {place2}…"` — the up to 3 most frequent places over the trip, in chronological order of first appearance.
+   No places: `"Итоги поездки · {dateFrom}–{dateTo}"`.
+9. Alternates of the summary = the top 30 kept photos of the trip by cover score that are not in it.
+
+### 3.8 Framing and color (per slide)
+1. Target 4:5. Source aspect `a = w/h` (after orientation).
+2. `a ≤ 0.8` (taller than 4:5): `crop` — full width, height cut, window centered on the faces' union center (or 0.4·h from top if no faces), clamped.
+3. `0.8 < a < 1.5`: `crop` — full height, width cut, centered on the faces' union center (or image center), clamped. If the faces' union box (+10% margin) does not fit the window → `fit`.
+4. `a ≥ 1.5` (wide/panorama): `fit` unless the faces' union box (+10% margin) fits into a centered crop window → then `crop` centered on faces.
+5. `fit` = the whole image scaled to the output width, centered; background = the same image scaled to cover, Gaussian-blurred (σ = 40 px at 1080 width) and darkened by 30%.
+6. Color normalization: gray-world WB gains clamped to [0.92, 1.08]; exposure gain toward mean luma 0.45 clamped to [0.8, 1.25]; computed from tier-2 data.
+7. Look: `natural` — normalization only; `warm`, `cinematic`, `film` — 3D LUT (33³) at the preset intensity, applied after normalization. Same look for the whole trip.
+
+### 3.9 Cache and resume
+1. Features are stored in IndexedDB keyed by `item.id` + `analysisVersion`. Re-picking the same folder reuses them (only new/changed files are analyzed).
+2. The current plan overrides (2.3) are stored per trip key (= hash of sorted item ids) and restored when the same set is picked again.
+3. Quota exceeded → `E_STORAGE_QUOTA` warning, continue without caching.
+4. Settings changes (`carouselSize`, `look`, `dateRange`, `seed`) rebuild the plan from cached features without re-analysis.
+
+### 3.10 Offline reverse geocoding
+Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the app's "About") with Russian alternate names when available; shipped as a compact grid-indexed file. Lookup: nearest city within 50 km; else country only (if the dataset has it) else `null`. No network requests with coordinates.
+
+### 3.11 Review UI behavior
+1. The "Итоги поездки" card comes first (when present), then the chapters list with title, dates, counts (kept photos / videos / excluded), carousel preview (swipeable, rendered with the export path at preview size).
+   The summary supports the same edits as a chapter carousel (2 below); it can be excluded from export.
+2. Per carousel: reorder (drag), remove a slide, replace a slide from alternates, set cover, toggle `crop`/`fit`, rename the chapter, exclude the chapter from export.
+3. "Excluded" bin grouped by reason; restore an item → it becomes a regular kept photo of its chapter (not auto-added to the carousel).
+4. Global: look, carousel size, date range, "Пересобрать" (new seed, overrides kept).
+
+### 3.12 Export
+1. Carousels: render each slide at 1080×1350 with the same renderer as preview (3.8), encode JPEG q 0.90, strip metadata; pack into a ZIP (store) streamed into a Blob, or write into a directory if the user chose "в папку" (`showDirectoryPicker`).
+2. Sorted originals: only with `showDirectoryPicker`; copy the original `File` streams (no re-encode) — kept photos + videos (toggle) by chapter; excluded items are not copied.
+3. Progress (items done / total), cancel → `E_CANCELLED` (partially written files stay, the user is told).
+4. Errors: write/permission failure → `E_EXPORT_FAILED` with the reason.
+5. **Source files are never modified, moved or deleted.** Input files are read-only (`File` objects from the picker).
+   "Excluded" only marks an item in the plan; it does not touch the file.
+6. Directory export writes **only inside a new `<TripName>` subfolder** of the chosen directory. If a folder with that name already exists,
+   a suffix ` (2)`, ` (3)`… is added. Existing files are never overwritten, and nothing outside the subfolder is written or removed.
+   This holds even when the user picks the trip's own source folder.
+
+### 3.13 Resources
+Worker pool = `min(4, hardwareConcurrency − 1)` (≥ 1; iOS: 1). Every `ImageBitmap`/`VideoFrame` closed after use. Never read whole videos; read photos one at a time per worker. On reset/cancel: terminate workers, revoke object URLs.
+
+## 4. Error table
+
+| Code | When | Severity | Message (RU UI) |
+|---|---|---|---|
+| `E_UNSUPPORTED_BROWSER` | No Workers / OffscreenCanvas / WebGL2 / IndexedDB | blocking | «Браузер не поддерживается. Используйте актуальный Chrome или Edge» |
+| `E_TOO_MANY_FILES` | > 3000 media files | warning, extras dropped | «Взяли первые 3000 файлов из N» |
+| `E_FILE_TOO_LARGE` | 3.1.3 | item excluded | «Файл слишком большой» |
+| `E_DECODE_FAILED` | Photo/poster decode failed | item excluded | «Не удалось прочитать файл» |
+| `E_NO_VALID_MEDIA` | Nothing left after ingest | blocking | «Нет подходящих фото и видео» |
+| `E_MODEL_LOAD_FAILED` | Embedding or face model failed | warning, degraded | «ИИ-модель недоступна — отбор будет проще» |
+| `E_STORAGE_QUOTA` | IndexedDB quota exceeded | warning | «Не хватает места для кэша — повторный анализ будет дольше» |
+| `E_OUT_OF_MEMORY` | Allocation/decoder failure due to memory | blocking | «Не хватило памяти. Выберите меньше файлов или закройте вкладки» |
+| `E_EXPORT_FAILED` | Write/encode/permission failure | blocking for export | «Не удалось сохранить: …» |
+| `E_CANCELLED` | User cancel | info | — |
+| `E_INTERNAL` | Invalid plan / unexpected | blocking | «Что-то пошло не так» + error id in the console |
+
+## 5. Non-functional requirements
+
+| Parameter | Target (mid-range laptop, Chrome desktop) — validated/adjusted in Phase 0 |
+|---|---|
+| Full analysis, 1000 photos (JPEG/HEIC mix) | ≤ 5 min, with live progress and partial results |
+| Re-open the same trip (cache) | ≤ 20 s to the review screen |
+| Plan rebuild after a settings change | ≤ 2 s |
+| Export of 10 carousels × 10 slides | ≤ 60 s |
+| Peak memory | ≤ 1.5 GB desktop; mobile web supported up to 500 files |
+| Browsers | Chrome/Edge desktop: full. Safari/Firefox desktop: no "sorted originals" (no directory API) — decided in T2. Mobile Chrome/Safari: up to 500 files |
+| Privacy | No file bytes, thumbnails, coordinates or metadata are sent anywhere; exported JPEGs have no metadata |
+| Safety of user files | Originals are read-only for the app: never modified, moved, deleted or overwritten (3.12.5–3.12.6) |
+| Licenses | MIT/Apache/BSD/ISC/MPL/LGPL-wasm only; models and datasets with licenses recorded (GeoNames CC-BY attribution shown) |
+| Determinism | Same inputs + seed + overrides → identical plan |
+| UI language | Russian (dictionary, i18n-ready) |

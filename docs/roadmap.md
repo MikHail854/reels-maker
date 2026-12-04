@@ -1,0 +1,97 @@
+# Trip Pack (repo: reels-maker) — Roadmap
+
+**Product:** the user gives us the whole trip (hundreds to thousands of photos and videos). We cull junk and duplicates,
+split the trip into chapters (days/places/events) and return a ready content pack: carousel posts and reels with one
+consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on 2026-12-04.
+
+| Phase | Name | Status | Details |
+|---|---|---|---|
+| 0 | Spikes: image I/O throughput, ML quality/speed | planned | `.claude/tasks/prd.md`, `tasks.md` (T1–T3) |
+| MVP-1 | Trip culling → chapters → carousels per chapter + "Итоги поездки" (web) | planned | `.claude/tasks/prd.md`, `tasks.md` (T4–T22) |
+| MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
+| 3 | Official track recommendation + AI extras | backlog | below |
+| 4 | Editor and formats | backlog | below |
+| 5 | Mobile apps | backlog | below (may move before 6 — see note) |
+| 6 | Java backend | backlog | below |
+
+## Product decisions (fixed)
+
+- Core value: **sorting through a whole trip** (culling, duplicates, chapters) + ready posts. Reels build on the same analysis.
+- MVP: all processing **in the browser**. No accounts, no server, files never leave the device. Exported JPEGs carry no metadata.
+- **User files are read-only on every platform:** we never modify, move or delete them. Culling only marks items in our plan.
+  Any deletion feature is opt-in only (see Phase 5) and needs a separate product decision.
+- After the MVP, a **Java backend (Spring Boot)** — almost certainly.
+- Frontend: React + TypeScript + Vite monorepo. `packages/core` is pure TS: reused in React Native, by the reels engine, and as the reference for the backend.
+- Music (MVP-2): a built-in royalty-free library + the user's own track. **Copyrighted music is never baked into exports.**
+- Monetization idea: free tier (1–2 carousels + 1 reel per trip) → paid full pack.
+
+## Differentiation (competitor analysis of 2026-12-04)
+
+- CapCut AutoCut (not available on web), Instagram Edits "First Draft" + beat markers (2026), InShot (AI Cut, subtitles):
+  they edit **what the user already picked**.
+- Apple/Google Photos group trips into "memories", but do not produce ready social posts.
+- InSound / vidIQ: music matching only.
+- Ours: **whole trip in → ready pack out** (culling + chapters + carousels + reels), privacy (local processing, no upload
+  of tens of GB), and later the official-track recommendation with timing. Risk: big players add features quickly,
+  so the culling/chaptering quality and the end-to-end pack are the moat.
+
+---
+
+## MVP-2 — Reels
+
+- Reels engine per `prd-reels-draft.md` (revise first): video analysis (2 fps metrics, faces, scene cuts), candidate shots,
+  selection, order (hook, energy arc), music library + own track, beat-synced EDL, WebGL compositor, WebCodecs MP4 export, preview.
+- Inputs come from the MVP-1 plan: **one reel per chapter** (its kept photos + videos) and a **summary reel "Итоги поездки"**:
+  the top moments of the whole trip, the same idea as the summary carousel (prd 3.7b). Every chapter is represented by its strongest moments
+  (coverage first, then the best remaining with a per-chapter cap), the order is chronological, and there is a hook shot first.
+  Default length is 30–60 s, longer than the chapter reels (15–30 s).
+- Reuse: MVP-1 features (embeddings, faces, quality), IndexedDB cache, looks (the same LUTs for video), chapters.
+- New risks (from the original analysis): HEVC/HDR decode, AAC encoding support, memory on long videos. Run the video render spike at the start of MVP-2.
+- Video in carousels (Instagram allows video slides): consider here.
+
+## Phase 3 — Official track recommendation + AI extras
+
+### 3.1 Recommendation of an official track with timing (key feature)
+- Catalog of real tracks with metadata: start with a **curated list of ~200 tracks** (manual annotation: BPM, mood,
+  energy, `hookStartSec`); automate later via APIs.
+- Sources: Deezer API (BPM, 30 s previews), Last.fm (tags), GetSongBPM. Spotify `audio-features` is closed for new apps
+  (since 2024-11). **Check each source's terms before starting.**
+- Matching: mood/energy of the reel (embeddings + zero-shot tags) ↔ track attributes. No LLM-invented songs.
+- The reel is cut **to the beat grid of the recommended track** starting at `hookStartSec`; preview plays the video with the 30 s preview.
+- Export: **MP4 without that track** + an instruction card: "Track X — artist Y, start at 0:47", copy button.
+- Limitation: the user picks the fragment manually on the platform; we show the exact timing and a short guide per platform.
+
+### 3.2 AI extras
+- Captions and hashtags per carousel/reel (small LLM; on-device if feasible, otherwise backend).
+- Stories format (9:16) from chapters; map/route slide for the trip.
+- Saliency-based crop when there are no faces.
+- Keep the original audio of clips with speech (VAD), ducking music under speech; auto subtitles (Whisper tiny/base).
+
+## Phase 4 — Editor and formats
+
+- Reel timeline editing: reorder/replace/delete shots, trim, swap track/style/duration, lock shots + regenerate.
+- Per-photo adjustments (exposure/crop) beyond the automatic ones; text overlays and titles.
+- Saved projects (drafts) in IndexedDB/OPFS, including persisted file handles where supported.
+- UI localization (EN and others).
+
+## Phase 5 — Mobile apps (Android/iOS)
+
+- **This product fits mobile best:** "pick a trip by date range" straight from the gallery, no file transfer at all.
+  Consider doing this phase **before** the backend.
+- React Native / Expo; `packages/core` used directly.
+- Native modules for decoding/rendering (AVFoundation / Media3 Transformer), ML via ONNX Runtime Mobile / MediaPipe native.
+  Hermes has no WebAssembly, so browser ML will not carry over.
+- Background processing of large libraries, share to Instagram/TikTok.
+- Default: **the app never touches the user's files**, on mobile too. It only reads.
+- Parked idea, low priority, needs a separate decision: "delete duplicates from the device". Only behind a checkbox that is **off by default**
+  plus an explicit question «Хотите удалить с устройства найденные дубли?» with the list and count shown. Only items marked as duplicates qualify,
+  and they go to the system "Recently Deleted" (restorable ~30 days). Never automatic, never junk/other categories without a separate choice.
+  The web version never deletes anything.
+
+## Phase 6 — Java backend (Spring Boot)
+
+- Accounts, cloud projects, sharing, payments.
+- Server-side rendering (FFmpeg + the same EDL/TripPlan) as a fallback for weak devices and unsupported codecs.
+- Server-side ML for heavier models (ONNX Runtime Java); the track catalog for Phase 3.1; licensing administration.
+- Job queue, S3-compatible storage with short retention (privacy).
+- `packages/core` logic: a Node service next to it, or a port of the key algorithms verified on the same fixtures.
