@@ -118,6 +118,7 @@ Evaluated in this order; first match wins:
 Tier-1-only rules (1–2, the zero-shot part of 3) run before tier 2; rules 3–5 after tier 2.
 
 ### 3.4 Near-duplicates and bursts
+Definition (owner decision 2026-12-04): a duplicate is a **repeat of the same shot** — bursts and re-shots with almost the same framing. Different shots of the same place/scene are NOT duplicates: they stay kept, and carousel selection (3.7) handles variety within a scene.
 1. Candidates: photos sorted by `capturedAt`; pairs within 120 s of each other.
 2. Pair is similar if `cosine(embedding) ≥ 0.93` **or** `hamming(dHash) ≤ 8` (if embeddings missing: dHash only).
 3. Groups = connected components (union-find) of similar pairs.
