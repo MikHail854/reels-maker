@@ -18,10 +18,10 @@ window.REPORT_DATA = {
       details: [
         "Модели уже скачаны, ничего устанавливать не нужно.",
         "В терминале из папки проекта: npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml dev — откройте в Chrome адрес из консоли.",
-        "Вкладка «1 · Analyze»: выберите папку fixtures\private\trip, отметьте только clip-b32-openai (quantized и fp16), нажмите Analyze. Займёт ≈4–5 минут.",
+        "Вкладка «1 · Analyze»: выберите папку fixtures\\private\\trip, отметьте только clip-b32-openai (quantized и fp16), нажмите Analyze. Займёт ≈4–5 минут.",
         "Вкладка «3 · Duplicates»: поставьте 300 s, cosine 0.85, dHash 14. Для каждой группы: Correct — это дубли; Wrong — не дубли; Should split — смешаны разные сцены (кликайте фото, чтобы разложить по буквам A/B/C). Затем «Find missed duplicates» — отметьте пропущенные дубли.",
         "Вкладка «4 · Junk»: у помеченных фото ✓ (правда брак) или ✗ (нормальное фото). Потом 2–3 раза «Another sample» и отметьте брак среди непомеченных.",
-        "Вкладка «5 · Export»: скачайте оба JSON в D:\VibeProjects\reels-maker\fixtures\private\results\ и напишите мне «готово»."
+        "Вкладка «5 · Export»: скачайте оба JSON в D:\\VibeProjects\\reels-maker\\fixtures\\private\\results\\ и напишите мне «готово»."
       ]
     },
     {
