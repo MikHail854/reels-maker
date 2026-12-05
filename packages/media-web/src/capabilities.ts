@@ -4,6 +4,8 @@
  */
 import { AppError } from '@trip-pack/core';
 
+import { heicSampleBlob } from './heicSample';
+
 /** Essential APIs: missing any of them blocks the app (prd §4). */
 export const ESSENTIAL_FEATURES = [
   'workers',
@@ -131,15 +133,22 @@ export async function probeHeicNative(
 /** Options of {@link detectCapabilities}. */
 export type DetectOptions = {
   readonly env?: CapabilityEnv;
-  /** Tiny HEIC sample for the native-decode probe (see {@link probeHeicNative}). */
-  readonly heicSample?: Blob;
+  /**
+   * Tiny HEIC sample for the native-decode probe (see {@link probeHeicNative}); default: the
+   * embedded own-work sample (`heicSample.ts`). `null` = probe with `ImageDecoder` only, which
+   * gives false negatives on Safari (T5 review).
+   */
+  readonly heicSample?: Blob | null;
 };
 
 /** Probes essentials and feature flags. Never throws; pair with {@link assertSupportedBrowser}. */
 export async function detectCapabilities(options: DetectOptions = {}): Promise<Capabilities> {
   const env = options.env ?? globalThis;
   const [heicNative, hevcWebCodecs, hevcMain10WebCodecs] = await Promise.all([
-    probeHeicNative(env, options.heicSample),
+    probeHeicNative(
+      env,
+      options.heicSample === undefined ? heicSampleBlob() : (options.heicSample ?? undefined),
+    ),
     decoderSupports(env, HEVC_MAIN),
     decoderSupports(env, HEVC_MAIN10),
   ]);

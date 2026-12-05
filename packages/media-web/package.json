@@ -16,6 +16,7 @@
   "dependencies": {
     "@trip-pack/core": "workspace:*",
     "exifr": "catalog:",
+    "libheif-js": "catalog:",
     "mediabunny": "catalog:"
   },
   "devDependencies": {

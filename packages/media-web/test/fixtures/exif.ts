@@ -48,7 +48,13 @@ function ifdSize(entries: ReadonlyArray<Entry>): number {
   return 2 + entries.length * 12 + 4 + extra;
 }
 
-function writeIfd(dv: DataView, bytes: Uint8Array, offset: number, entries: Entry[]): void {
+function writeIfd(
+  dv: DataView,
+  bytes: Uint8Array,
+  offset: number,
+  entries: Entry[],
+  next = 0,
+): void {
   const sorted = [...entries].sort((a, b) => a.tag - b.tag);
   dv.setUint16(offset, sorted.length, true);
   let dataOff = offset + 2 + sorted.length * 12 + 4;
@@ -64,7 +70,7 @@ function writeIfd(dv: DataView, bytes: Uint8Array, offset: number, entries: Entr
       dataOff += e.data.length + (e.data.length % 2);
     }
   });
-  dv.setUint32(offset + 2 + sorted.length * 12, 0, true);
+  dv.setUint32(offset + 2 + sorted.length * 12, next, true);
 }
 
 /** EXIF fields of a synthetic file; omitted fields are not written. */
@@ -78,6 +84,8 @@ export type ExifSpec = {
   /** `"+02:00"` */
   offsetTimeOriginal?: string;
   gps?: { lat: number; lon: number };
+  /** JPEG bytes stored as the IFD1 thumbnail (JPEGInterchangeFormat). */
+  thumbnail?: Uint8Array;
 };
 
 /** TIFF structure (starts with `II*\0`) holding the given tags. */
@@ -98,14 +106,22 @@ export function buildTiff(spec: ExifSpec): Uint8Array<ArrayBuffer> {
   const pointers = [long(0x8769, 0), ...(gps.length > 0 ? [long(0x8825, 0)] : [])];
   const exifOff = 8 + ifdSize([...ifd0, ...pointers]);
   const gpsOff = exifOff + ifdSize(exif);
-  const total = gpsOff + (gps.length > 0 ? ifdSize(gps) : 0);
+  const ifd1Off = gpsOff + (gps.length > 0 ? ifdSize(gps) : 0);
+  const thumb = spec.thumbnail;
+  const ifd1 = thumb ? [long(0x0201, 0), long(0x0202, thumb.length)] : [];
+  const thumbOff = ifd1Off + (thumb ? ifdSize(ifd1) : 0);
+  const total = thumbOff + (thumb?.length ?? 0);
   const tiff = new Uint8Array(total);
   const dv = new DataView(tiff.buffer);
   tiff.set([0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00]);
   const ptrs = [long(0x8769, exifOff), ...(gps.length > 0 ? [long(0x8825, gpsOff)] : [])];
-  writeIfd(dv, tiff, 8, [...ifd0, ...ptrs]);
+  writeIfd(dv, tiff, 8, [...ifd0, ...ptrs], thumb ? ifd1Off : 0);
   writeIfd(dv, tiff, exifOff, exif);
   if (gps.length > 0) writeIfd(dv, tiff, gpsOff, gps);
+  if (thumb) {
+    writeIfd(dv, tiff, ifd1Off, [long(0x0201, thumbOff), long(0x0202, thumb.length)]);
+    tiff.set(thumb, thumbOff);
+  }
   return tiff;
 }
 

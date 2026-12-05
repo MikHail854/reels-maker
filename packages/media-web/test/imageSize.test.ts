@@ -2,7 +2,7 @@ import { AppError } from '@trip-pack/core';
 import { describe, expect, it } from 'vitest';
 
 import { readHeifSize } from '../src/heifSize';
-import { orientedSize, readPhotoSize, sniffPhotoFormat } from '../src/imageSize';
+import { orientedSize, readPhotoSize, sniffPhoto, sniffPhotoFormat } from '../src/imageSize';
 import { box, concat, fullBox, str, u32 } from './fixtures/isobmff';
 import { makeHeic, makeJpeg, makePng, makeWebp } from './fixtures/media';
 
@@ -42,6 +42,13 @@ describe('sniffPhotoFormat', () => {
     const ftyp = box('ftyp', str('avif'), u32(0), str('avif'), str('mif1'), str('miaf'));
 
     expect(await sniffPhotoFormat(new Blob([ftyp]))).toBeNull();
+  });
+
+  it('reports an AVIF ftyp as notHeif when sniffing the container', async () => {
+    // T5 re-review: an AVIF named .heic must not pass as HEIC
+    const ftyp = box('ftyp', str('avif'), u32(0), str('avif'), str('mif1'), str('miaf'));
+
+    expect(await sniffPhoto(new Blob([ftyp]))).toBe('notHeif');
   });
 
   it('returns null for an MP4 ftyp', async () => {

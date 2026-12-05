@@ -7,7 +7,12 @@ import { defineProject } from 'vitest/config';
  */
 export default defineProject({
   // Pre-bundle up front so Vite does not reload the page mid-run.
-  optimizeDeps: { include: ['@trip-pack/core > zod', 'exifr', 'mediabunny'] },
+  // libheif's wasm bundle is large and self-contained: loaded as-is (lazy chunk), never pre-bundled.
+  optimizeDeps: {
+    include: ['@trip-pack/core > zod', 'exifr', 'mediabunny'],
+    exclude: ['libheif-js'],
+  },
+  worker: { format: 'es' },
   test: {
     name: 'media-web',
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],

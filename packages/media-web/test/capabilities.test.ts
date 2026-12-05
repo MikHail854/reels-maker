@@ -107,6 +107,29 @@ describe('detectCapabilities', () => {
     );
   });
 
+  it('probes native HEIC with the embedded sample when no sample is given', async () => {
+    // T5 review: ImageDecoder.isTypeSupported alone gives false negatives on Safari
+    const seen: unknown[] = [];
+    const env: CapabilityEnv = {
+      ...envWithout(),
+      createImageBitmap: async (image: unknown) => {
+        seen.push(image);
+        return createImageBitmap(new ImageData(2, 2));
+      },
+    };
+
+    const caps = await detectCapabilities({ env });
+
+    expect(caps.flags.heicNative).toBe(true);
+    expect(seen[0]).toBeInstanceOf(Blob);
+    expect(seen[0] instanceof Blob && seen[0].type).toBe('image/heic');
+  });
+
+  it('reports no native HEIC in headless Chromium when probing the embedded sample', async () => {
+    // T2: Chromium cannot decode HEIC with createImageBitmap
+    expect((await detectCapabilities()).flags.heicNative).toBe(false);
+  });
+
   it('reports HEVC and directory export as absent when the APIs are missing', async () => {
     const caps = await detectCapabilities({
       env: envWithout('VideoDecoder', 'showDirectoryPicker'),

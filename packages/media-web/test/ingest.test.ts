@@ -229,6 +229,22 @@ describe('ingest — capturedAt sources', () => {
     });
   });
 
+  it('excludes an AVIF named .heic as decode_failed with "Not a HEIF image"', async () => {
+    // prd 3.1.2: AVIF is not an accepted format (T5 re-review)
+    const avif = makeHeic({ width: 8, height: 8, compatibleBrands: ['avif', 'mif1', 'miaf'] });
+
+    const result = await ingest([
+      picked(fileOf(avif, 'IMG_7.HEIC')),
+      picked(fileOf(fx.exifWithOffset, 'IMG_8.JPG')),
+    ]);
+    const avifItem = result.items.find((i) => i.fileName === 'IMG_7.HEIC');
+
+    expect(result.excluded).toContainEqual({ itemId: avifItem?.id, reason: 'decode_failed' });
+    const error = result.itemErrors.find((e) => e.itemId === avifItem?.id)?.error;
+    expect(error?.code).toBe('E_DECODE_FAILED');
+    expect(error?.message).toBe('Not a HEIF image');
+  });
+
   it('uses the sniffed container when the extension lies', async () => {
     // prd 3.1.5
     const result = await ingest([picked(fileOf(fx.heic, 'IMG_6.JPG'))]);

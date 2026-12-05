@@ -14,7 +14,7 @@
  * (mixing the full build with `exifr/dist/lite.esm.mjs` would leave the patch a silent no-op).
  * The `avif` parser keeps exifr's 50-byte limit: AVIF is not an accepted format (prd 3.1.2).
  */
-import { fileParsers, parse } from 'exifr';
+import { fileParsers, parse, thumbnail } from 'exifr';
 
 /** Subset of exifr's internal BufferView used by `canHandle`. */
 type ExifrView = {
@@ -66,4 +66,4 @@ export function isExifrPatched(): boolean {
   return (fileParsers.get('heic') as HeifParserClass | undefined)?.patchedFtyp === true;
 }
 
-export { parse as exifrParse };
+export { parse as exifrParse, thumbnail as exifrThumbnail };

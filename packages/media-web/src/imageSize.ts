@@ -3,7 +3,7 @@
  * decoding: JPEG `SOFn`, PNG `IHDR`, WebP `VP8 `/`VP8L`/`VP8X`, HEIF `ispe`+`irot`.
  * Reads small `Blob.slice` ranges (prd 3.13).
  */
-import type { PhotoFormat } from '@trip-pack/core';
+import { AppError, type PhotoFormat } from '@trip-pack/core';
 
 import { BoundedCursor, malformed, readBytes } from './bytes';
 import { readHeifSize } from './heifSize';
@@ -36,8 +36,20 @@ async function nextMarker(file: Blob, offset: number): Promise<number> {
   return malformed('jpeg marker');
 }
 
+/** Result of {@link sniffPhoto}: an accepted format, an ISO BMFF file that is not HEIF, or unknown. */
+export type PhotoSniff = PhotoFormat | 'notHeif' | null;
+
 /** Container detected from the first bytes; null when not an accepted photo container. */
 export async function sniffPhotoFormat(file: Blob): Promise<PhotoFormat | null> {
+  const sniff = await sniffPhoto(file);
+  return sniff === 'notHeif' ? null : sniff;
+}
+
+/**
+ * Like {@link sniffPhotoFormat}, but reports an ISO BMFF `ftyp` that is not a HEIF still image
+ * (AVIF, MP4, …) as `'notHeif'`, so a `.heic` name cannot smuggle such a file in (prd 3.1.2).
+ */
+export async function sniffPhoto(file: Blob): Promise<PhotoSniff> {
   const v = await readBytes(file, 0, SNIFF_BYTES);
   const at = (i: number): number => (i < v.byteLength ? v.getUint8(i) : -1);
   const ascii = (from: number, n: number): string => {
@@ -48,7 +60,7 @@ export async function sniffPhotoFormat(file: Blob): Promise<PhotoFormat | null> 
   if (at(0) === 0xff && at(1) === 0xd8) return 'jpeg';
   if (at(0) === 0x89 && ascii(1, 3) === 'PNG') return 'png';
   if (ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') return 'webp';
-  if (ascii(4, 4) === 'ftyp') return isHeifFtyp(v) ? 'heic' : null;
+  if (ascii(4, 4) === 'ftyp') return isHeifFtyp(v) ? 'heic' : 'notHeif';
   return null;
 }
 
@@ -172,4 +184,18 @@ export function orientedSize(size: PixelSize, orientation: number): PixelSize {
   return orientation >= 5 && orientation <= 8
     ? { widthPx: size.heightPx, heightPx: size.widthPx }
     : size;
+}
+
+/**
+ * Rejects a file named/typed as HEIC whose `ftyp` is ISO BMFF but not HEIF (e.g. AVIF).
+ *
+ * @throws AppError `E_DECODE_FAILED` ('Not a HEIF image')
+ */
+export async function assertNotForeignIsoBmff(file: Blob): Promise<void> {
+  if ((await sniffPhoto(file)) === 'notHeif') throw notHeifError();
+}
+
+/** `E_DECODE_FAILED` for an ISO BMFF file that is not a HEIF still image. */
+export function notHeifError(): AppError {
+  return new AppError('E_DECODE_FAILED', 'Not a HEIF image', { details: { reason: 'not HEIF' } });
 }

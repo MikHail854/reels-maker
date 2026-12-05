@@ -134,6 +134,8 @@ export type VideoSpec = {
   metadata?: MetadataTags;
   /** How tags are written: Apple `mdta` keys (iPhone) or QuickTime `udta` boxes (Android ©xyz). */
   metadataFormat?: 'mdta' | 'udta';
+  /** `quad`: every frame is red/green/blue/white quadrants (orientation checks). */
+  pattern?: 'solid' | 'quad';
 };
 
 /** H.264 clip muxed by mediabunny (WebCodecs encode in Chromium). */
@@ -158,8 +160,22 @@ export async function makeVideo(spec: VideoSpec): Promise<Blob> {
   await output.start();
   const frames = spec.frames ?? 5;
   for (let i = 0; i < frames; i++) {
-    ctx.fillStyle = `rgb(${String(i * 40)}, 80, 120)`;
-    ctx.fillRect(0, 0, spec.width, spec.height);
+    if (spec.pattern === 'quad') {
+      const w = spec.width / 2;
+      const h = spec.height / 2;
+      for (const [x, y, c] of [
+        [0, 0, '#f00'],
+        [w, 0, '#0f0'],
+        [0, h, '#00f'],
+        [w, h, '#fff'],
+      ] as const) {
+        ctx.fillStyle = c;
+        ctx.fillRect(x, y, w, h);
+      }
+    } else {
+      ctx.fillStyle = `rgb(${String(i * 40)}, 80, 120)`;
+      ctx.fillRect(0, 0, spec.width, spec.height);
+    }
     await source.add(i / 10, 1 / 10);
   }
   await output.finalize();

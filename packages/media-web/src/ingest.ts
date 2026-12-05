@@ -28,7 +28,7 @@ import {
 
 import { ensureExifrPatched } from './exifr';
 import { classifyFile } from './fileKind';
-import { orientedSize, readPhotoSize, sniffPhotoFormat } from './imageSize';
+import { notHeifError, orientedSize, readPhotoSize, sniffPhoto } from './imageSize';
 import { headTailHash } from './partialHash';
 import { type PhotoMeta, readPhotoMeta } from './photoMeta';
 import type { PickedFile } from './pick';
@@ -230,8 +230,11 @@ async function buildPhoto(
   const capture = photoCapture(p, meta, offsetResolver);
   let error: AppError | null = null;
   let size = { widthPx: 0, heightPx: 0 };
-  const format = (await sniffPhotoFormat(p.file).catch(() => null)) ?? extFormat;
+  const sniff = await sniffPhoto(p.file).catch(() => null);
+  const format = sniff === 'notHeif' || sniff === null ? extFormat : sniff;
   try {
+    // An ISO BMFF file that is not HEIF (AVIF named .heic) is not an accepted photo (prd 3.1.2).
+    if (sniff === 'notHeif') throw notHeifError();
     const stored = await readPhotoSize(p.file, format);
     // HEIF size already includes irot; EXIF Orientation is never applied on top (prd 2.2).
     size = format === 'heic' ? stored : orientedSize(stored, meta.orientation);
