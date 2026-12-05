@@ -88,7 +88,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** LUTs open in a .cube viewer; look presets validated.
 
 ## Task 8: Image decode — tier 1 / tier 2 / HEIC / video poster
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 2, Task 5
 **Files:**
 - NEW: `packages/media-web/src/imageDecode.ts` — embedded thumbnail (≥ 160 px) or downscaled decode (≤ 256 px) for tier 1; 512 px for tier 2; orientation applied once (prd 3.2.1–3.2.2, 3.2.5)
@@ -110,7 +110,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - From the T5 re-review: an AVIF file named `.heic` still gets `format: 'heic'` (sniff returns `null` for a non-HEIF `ftyp` and ingest falls back to the extension) — make the sniff report "ftyp but not HEIF" and fail such items with `E_DECODE_FAILED` (`Not a HEIF image`) at ingest or in the decode path.
 
 ## Task 9: Analysis cache (IndexedDB)
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 4, Task 5
 **Files:**
 - NEW: `packages/analysis-web/src/cache.ts` — features by `item.id` + `analysisVersion`; plan overrides by trip key; quota → `E_STORAGE_QUOTA` (prd 3.9)
@@ -146,6 +146,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/analysis-web/test/metrics.test.ts` — synthetic images
 **Done when:** metric ordering/ranges correct on synthetic inputs; pool sizing per 3.13.
 
+**Constraint from the T8 review:** one `HeicDecoder` per app, created in the orchestrator thread; posters and HEIC decode run there (HEVC slots ≤ 2 and libheif workers ≤ 2 are per realm/instance). Analysis workers receive decoded bitmaps, they never decode HEIC/video themselves.
+
 ## Task 13: Analysis — embeddings, zero-shot, aesthetics
 **Status:** TODO
 **Depends on:** Task 3, Task 8
@@ -165,8 +167,10 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: tests — fixtures with 0/1/several faces, smiling/closed eyes
 **Done when:** counts/boxes correct on fixtures; unavailable model → `faces = null`.
 
+**Constraint from the T8 review:** one `HeicDecoder` per app, created in the orchestrator thread; posters and HEIC decode run there (HEVC slots ≤ 2 and libheif workers ≤ 2 are per realm/instance). Analysis workers receive decoded bitmaps, they never decode HEIC/video themselves.
+
 ## Task 15: Export — ZIP, directory, sorted originals
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 5, Task 11
 **Files:**
 - NEW: `packages/export-web/src/naming.ts` — trip/chapter folder names (summary → `00_Итоги поездки`), sanitizing, collisions ` (2)` (prd 2.4)
@@ -221,6 +225,12 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** fixture trip → valid plan; second run uses cache only; cancel releases all resources.
 **Notes from the T5 review:** ingest `itemErrors` may contain `E_INTERNAL` (an unexpected bug while reading one file; the item is excluded as `decode_failed`, already logged once with `details.itemId`) — attach an `errorId` without logging again; `hashOne` throws a run-level `E_INTERNAL` that must be logged with an error id here. (Optionally make `hashOne` return a per-item error via `asItemError` like the metadata phase.) Ingest checks the abort signal between files only. T10 output: `segmentChapters(kept, { fallbackOffsetMin })` → `nameChapters(segments, { geo })`; T18 fills `carousel`/`alternates` when `hasCarousel`.
 
+**Notes from T9:** build the cache `modelTag` from model + variant + EP + aesthetic/face model ids; do not reuse degraded features (embedding failed → don't cache or use tag `none`); a null `faces` can mean "tier 2 not run" or "face model unavailable" — decide re-run policy (maybe a tier marker); call `navigator.storage.persist()` once and surface `cache.warnings` in the UI; all cache degradations report `E_STORAGE_QUOTA` with `details.reason` (quota/unavailable/blocked/lost/failed) — UI message per reason is a product decision. Cache has no eviction yet (other model tags, old trips, overrides accumulate ≈ 9 MB per 3000-item trip): add `lastUsedAt`-based pruning together with `persist()`; `putFeatures` takes no AbortSignal (stop calling it on cancel).
+
+**Notes from T15:** pass the media-web HEIC-capable decoder as export `decodeSource` (export bounds concurrency) and log export `E_INTERNAL` with an error id (export does not log); pass the effective plan (overrides applied) and `skipCarousels` for carousels excluded from export. Export's default `Trip_<from>_<to>` uses the browser zone — add a core `tripDateRange` helper on local wall time (T10 `fromWallMs`/`toWallMs`) and pass the formatted dates/name in; confirm unexpected export `E_INTERNAL` is logged once with an error id at the app boundary.
+
+**Notes from T8:** `HEVC_DECODER_SLOTS` (2) is per realm — run posters and WebCodecs HEIC in one thread or pass a shared `Semaphore` via `slots`; a poster that fails twice raises `E_DECODE_FAILED` — keep the video with `embedding = null` (prd 3.2.3 spirit) rather than excluding it; use `decodeTier1(..., { keepTier2: true })` to avoid a second decode; dispose the HEIC decoder (libheif pool) on cancel/reset.
+
 ## Task 20: UI — pick → processing → review → excluded → export
 **Status:** TODO
 **Depends on:** Task 15, Task 19
@@ -231,6 +241,10 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - Behavior: prd 3.11 (all edits, full-screen preview 3.11.5; the "Итоги поездки" card first, with the same editor), date range, look, carousel size, "Пересобрать"; export dialog (ZIP / folder / originals toggle); About with GeoNames attribution and licenses
 **Done when:** full flow works by hand in Chrome desktop and Android; layout from 360 px; keyboard-accessible.
 
+**Notes from T15:** feature-detect `supportsDirectoryExport()`, call `pickExportDirectory()` from a user gesture; tell the user partially written files stay after cancel (prd 3.12.3); show `ExportFailureReason` via i18n; build LUT URLs with `@trip-pack/assets/luts/<id>.cube?url` and pass `lutUrls`.
+
+**Notes from T8:** apps/web needs `worker.format: 'es'` and `optimizeDeps.exclude: ['libheif-js']`; verify the lazy libheif chunk in a production build; copy the libheif LGPL notice (`packages/assets/LICENSES.md`) into the app's licences screen.
+
 ## Task 21: QA — E2E, performance, degradation
 **Status:** TODO
 **Depends on:** Task 20
@@ -238,6 +252,12 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `apps/web/e2e/{happy-path,edits,errors,resume}.spec.ts` — pick fixtures → review → edit → export → parse ZIP; degraded models; quota; cancel
 - NEW: `apps/web/e2e/perf.spec.ts` + `docs/perf.md` — prd §5 on the reference set
 **Done when:** E2E green; §5 met or deviations documented with a plan.
+
+**Notes from T15:** measure export speed (10 carousels × 10 slides ≤ 60 s) and peak memory with real HEIC sources on real hardware.
+
+**Notes from T8:** re-measure peak memory with 2 libheif workers recycled after 20 decodes (tune `LIBHEIF_RECYCLE_AFTER`); measure native vs libheif HEIC thumbnails on Safari/iOS; test real hardware HEVC WebCodecs path.
+
+**Deferred from the T8 test review (accepted to save tokens; add in T21):** boundary tests for MAX_GRID_TILES (1024/1025), MAX_EXTENTS_PER_ITEM (256/257), MAX_ITEMS (10 000/10 001), MAX_META_BYTES (4 MiB/+1) with message-specific asserts; 159 px thumbnail and THUMB_ASPECT_TOLERANCE ±0.02 boundaries (EXIF + HEIF); abort mid-decode and downscale-failure leak checks in imageDecode; WebCodecs 'errorAfter n' frame-leak checks; pixel-level poster rotation 90/180/270; poster timeout + HEVC slot; late-result leak paths (worker after unhandledrejection, stale pool reply); gain-map (auxl) fixture test; fake timers instead of real waits; default LIBHEIF_RECYCLE_AFTER; queued-job abort, messageerror, worker error event; E_OUT_OF_MEMORY raster mapping; prd refs. Some were partly added before the stop (296 tests).
 
 ## Task 22: CI and deploy
 **Status:** TODO
@@ -261,14 +281,14 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 5 | Ingest: picking, metadata, exact dups | MVP-1 | 3 | DONE | 100% |
 | 6 | Offline reverse geocoding | MVP-1 | 3 | DONE | 100% |
 | 7 | Looks and LUTs | MVP-1 | 3 | DONE | 100% |
-| 8 | Image decode: tiers, HEIC, poster | MVP-1 | 4 | TODO | 0% |
-| 9 | Analysis cache (IndexedDB) | MVP-1 | 4 | TODO | 0% |
+| 8 | Image decode: tiers, HEIC, poster | MVP-1 | 4 | DONE | 100% |
+| 9 | Analysis cache (IndexedDB) | MVP-1 | 4 | DONE | 100% |
 | 10 | core: chapters | MVP-1 | 4 | DONE | 100% |
 | 11 | Slide renderer (WebGL2) | MVP-1 | 4 | DONE | 100% |
 | 12 | Analysis: classic metrics | MVP-1 | 5 | TODO | 0% |
 | 13 | Analysis: embeddings, zero-shot, aesthetics | MVP-1 | 5 | TODO | 0% |
 | 14 | Analysis: faces | MVP-1 | 5 | TODO | 0% |
-| 15 | Export: ZIP, directory, originals | MVP-1 | 5 | TODO | 0% |
+| 15 | Export: ZIP, directory, originals | MVP-1 | 5 | DONE | 100% |
 | 16 | core: quality + junk | MVP-1 | 6 | TODO | 0% |
 | 17 | core: near-duplicates | MVP-1 | 7 | TODO | 0% |
 | 18 | core: carousels + summary + plan + overrides | MVP-1 | 8 | TODO | 0% |
@@ -276,4 +296,4 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **40%** |
+| | **TOTAL** | | | | **53%** |

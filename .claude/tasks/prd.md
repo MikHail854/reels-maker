@@ -101,7 +101,7 @@ User edits are applied as **overrides** on top of the generated plan: `{ chapter
 ### 3.2 Analysis — two tiers (workers; results cached, 3.9)
 1. **Tier 1 (all photos + one poster frame per video):** a small image (≤ 256 px long side) — the embedded EXIF/HEIC thumbnail if it is ≥ 160 px, else a downscaled decode. Compute `dHash`, `hist`, `embedding`, `zeroShot`, `aesthetic`.
 2. **Tier 2 (photos that survive 3.3 and 3.4, plus all near-duplicate group members):** decode at 512 px long side; compute `sharpness`, `exposure`, `colorfulness`, `faces`.
-3. Video poster: frame at 10% of duration via WebCodecs; codec unsupported → no poster, video still takes part in chapters by time/GPS (`embedding = null`).
+3. Video poster: frame at 10% of duration via WebCodecs; codec unsupported → no poster, video still takes part in chapters by time/GPS (`embedding = null`). A poster that fails to decode after one retry is treated the same way (no poster, video kept, not excluded).
 4. HEIC: native decode where `createImageBitmap` supports it, else libheif wasm in a worker. Decode failure → `decode_failed`, item excluded, run continues.
 5. Photo HDR gain maps (iPhone HEIC / Ultra HDR JPEG) are ignored: the SDR base image is used.
 6. Model failures: embedding model → `E_MODEL_LOAD_FAILED` warning, continue with `embedding/zeroShot/aesthetic = null` (dup detection by dHash only, no zero-shot junk, aesthetic weight 0). Face model → `faces = null`, face weight 0.
@@ -211,7 +211,7 @@ Worker pool = `min(4, hardwareConcurrency − 1)` (≥ 1; iOS: 1). Every `ImageB
 | `E_UNSUPPORTED_BROWSER` | No Workers / OffscreenCanvas / WebGL2 / IndexedDB / WebCrypto (`crypto.subtle`, 3.1.4) | blocking | «Браузер не поддерживается. Используйте актуальный Chrome или Edge» |
 | `E_TOO_MANY_FILES` | > 3000 analysable media files (3.1.3; N = analysable items) | warning, extras dropped | «Взяли первые 3000 файлов из N» |
 | `E_FILE_TOO_LARGE` | 3.1.3 | item excluded | «Файл слишком большой» |
-| `E_DECODE_FAILED` | Photo/poster decode failed | item excluded | «Не удалось прочитать файл» |
+| `E_DECODE_FAILED` | Photo/poster decode failed (incl. a per-photo out-of-memory inside the isolated HEIC decoder worker) | item excluded | «Не удалось прочитать файл» |
 | `E_NO_VALID_MEDIA` | Nothing left after ingest | blocking | «Нет подходящих фото и видео» |
 | `E_MODEL_LOAD_FAILED` | Embedding or face model failed | warning, degraded | «ИИ-модель недоступна — отбор будет проще» |
 | `E_STORAGE_QUOTA` | IndexedDB quota exceeded | warning | «Не хватает места для кэша — повторный анализ будет дольше» |
