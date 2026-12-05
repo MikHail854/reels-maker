@@ -15,10 +15,12 @@
   },
   "dependencies": {
     "@trip-pack/core": "workspace:*",
-    "@trip-pack/media-web": "workspace:*"
+    "@trip-pack/media-web": "workspace:*",
+    "idb": "catalog:"
   },
   "devDependencies": {
     "eslint": "catalog:",
+    "fake-indexeddb": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

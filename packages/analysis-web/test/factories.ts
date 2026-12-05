@@ -1,0 +1,42 @@
+/**
+ * Deterministic builders of synthetic analysis data for analysis-web tests (reels-conventions §7).
+ * Every builder returns `itemFeaturesSchema`-valid data; pass overrides for the fields a test
+ * cares about.
+ */
+import { ANALYSIS_VERSION, HIST_BINS, type ItemFeatures } from '@trip-pack/core';
+
+/** Largest unsigned 64-bit dHash. */
+export const DHASH_MAX = (1n << 64n) - 1n;
+
+/** Normalized-looking histogram with {@link HIST_BINS} bins; `seed` varies the values. */
+export function hist(seed = 1): Float32Array {
+  return Float32Array.from({ length: HIST_BINS }, (_, i) => ((i * seed) % 7) / 97 + 1e-7 * i);
+}
+
+/** Tier-1-only features (tier-2 fields null). */
+export function tier1(overrides: Partial<ItemFeatures> = {}): ItemFeatures {
+  return {
+    analysisVersion: ANALYSIS_VERSION,
+    dHash: 0x0123_4567_89ab_cdefn,
+    hist: hist(),
+    embedding: Float32Array.from([0.6, 0.8, 0, -0.1234567]),
+    aesthetic: 0.4321,
+    zeroShot: { travel: 0.7, screenshot: 0.1, document: 0.1, accidental: 0.1 },
+    sharpness: null,
+    exposure: null,
+    colorfulness: null,
+    faces: null,
+    ...overrides,
+  };
+}
+
+/** Tier-1 + tier-2 features. */
+export function tier2(overrides: Partial<ItemFeatures> = {}): ItemFeatures {
+  return tier1({
+    sharpness: 1234.5,
+    exposure: 0.83,
+    colorfulness: 0.27,
+    faces: { count: 1, boxes: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }], smile: 0.9, eyesOpen: 1 },
+    ...overrides,
+  });
+}

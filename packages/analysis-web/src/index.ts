@@ -1,2 +1,4 @@
-/** Package identifier; real exports are added by later tasks. */
+/** Package identifier. */
 export const PACKAGE_NAME = '@trip-pack/analysis-web';
+
+export * from './cache';
