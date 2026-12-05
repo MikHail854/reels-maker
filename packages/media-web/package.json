@@ -14,10 +14,14 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@trip-pack/core": "workspace:*"
+    "@trip-pack/core": "workspace:*",
+    "exifr": "catalog:",
+    "mediabunny": "catalog:"
   },
   "devDependencies": {
+    "@vitest/browser-playwright": "catalog:",
     "eslint": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

@@ -13,6 +13,11 @@ export const CAROUSEL_SIZE_DEFAULT = 10; // prd 2.1
 /** Maximum media files per trip; extras are dropped with `E_TOO_MANY_FILES`. */
 export const MAX_MEDIA_FILES = 3000; // prd 2.1, prd 3.1.3
 
+/** Largest accepted photo; bigger files are excluded `unsupported` with `E_FILE_TOO_LARGE`. */
+export const MAX_PHOTO_BYTES = 50 * 1024 * 1024; // prd 3.1.3 (50 MiB, binary units)
+/** Largest accepted video; bigger files are excluded `unsupported` with `E_FILE_TOO_LARGE`. */
+export const MAX_VIDEO_BYTES = 8 * 1024 * 1024 * 1024; // prd 3.1.3 (8 GiB, binary units)
+
 /** Largest valid seed (`seed` is a uint32). */
 export const SEED_MAX = 0xffff_ffff; // prd 2.1
 
@@ -24,6 +29,28 @@ export const WB_GAIN_MAX = 1.08; // prd 3.8.6
 export const EXPOSURE_GAIN_MIN = 0.8; // prd 3.8.6
 /** Exposure gain clamp (toward mean luma 0.45). */
 export const EXPOSURE_GAIN_MAX = 1.25; // prd 3.8.6
+
+/** A gap of at least this much between consecutive items always starts a new chapter. */
+export const CHAPTER_MAX_GAP_MS = 4 * 3_600_000; // prd 3.6.2
+/** Across a local day change, a gap of at least this much starts a new chapter. */
+export const CHAPTER_DAY_CHANGE_GAP_MS = 3_600_000; // prd 3.6.2
+/** Two geotagged consecutive items at least this far apart start a new chapter. */
+export const CHAPTER_MAX_JUMP_KM = 30; // prd 3.6.2
+/** Chapters with fewer kept photos merge into a same-day neighbour. */
+export const CHAPTER_MERGE_MIN_PHOTOS = 6; // prd 3.6.3
+/** Chapters with fewer kept photos get no carousel (`carousel = null`). */
+export const CHAPTER_CAROUSEL_MIN_PHOTOS = 3; // prd 3.6.5
+
+/** A city farther than this from the point is not used as the place name. */
+export const GEO_MAX_CITY_DISTANCE_KM = 50; // prd 3.10
+/**
+ * Country-only fallback radius (prd 3.10 "else country only"): GeoNames has no country polygons,
+ * so the country of the nearest city within this radius stands in for the country of the point
+ * (countryside, small islands, a few km offshore). Farther than that — open sea, ice caps,
+ * deserts without towns — the place is `null`. Near borders the guess can name a neighbouring
+ * country; acceptable for a chapter-title hint.
+ */
+export const GEO_COUNTRY_FALLBACK_KM = 300; // prd 3.10
 
 /** Maximum alternates of the trip summary carousel. */
 export const SUMMARY_ALTERNATES_MAX = 30; // prd 3.7b.9
