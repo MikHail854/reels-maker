@@ -11,13 +11,19 @@
   "scripts": {
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -p tsconfig.src.json && tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:update-golden": "vitest run --mode update-golden"
   },
   "dependencies": {
-    "@trip-pack/core": "workspace:*"
+    "@trip-pack/core": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@trip-pack/assets": "workspace:*",
+    "@vitest/browser-playwright": "catalog:",
     "eslint": "catalog:",
+    "pixelmatch": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
