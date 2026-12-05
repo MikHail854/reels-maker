@@ -6,7 +6,9 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./luts/*.cube": "./luts/*.cube",
+    "./geo/cities.bin": "./geo/cities.bin"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",
