@@ -90,12 +90,12 @@ User edits are applied as **overrides** on top of the generated plan: `{ chapter
 
 ### 3.1 Ingest
 1. Sources: folder pick (`<input webkitdirectory>`), drag&drop of files/folders (recursive via `webkitGetAsEntry`), multi-select.
-2. Accepted: photo `jpg, jpeg, heic, heif, png, webp`; video `mp4, mov, m4v`. Others are ignored silently (counted in the summary: "пропущено N файлов другого типа"). OS sidecar files (macOS AppleDouble `._*`, `.DS_Store`, `Thumbs.db`) are skipped even when their extension matches and are not counted.
-3. Limits: ≤ 3000 media files (extra → `E_TOO_MANY_FILES`, the first 3000 by capture order are kept, user is told); photo ≤ 50 MB, video ≤ 8 GB (larger → `E_FILE_TOO_LARGE`, excluded `unsupported`). No total limit (files are never loaded whole).
+2. Accepted: photo `jpg, jpeg, heic, heif, png, webp`; video `mp4, mov, m4v`. Others are ignored silently (counted in the summary: "пропущено N файлов другого типа"). OS sidecar and hidden files (macOS AppleDouble `._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini`, any dot-prefixed file name, and anything under a dot-prefixed folder such as Android `DCIM/.thumbnails/`, `.trashed-*`, `.pending-*`) are skipped even when their extension matches and are not counted.
+3. Limits: ≤ 3000 media files (extra → `E_TOO_MANY_FILES`, the first 3000 by capture order are kept, user is told). The limit applies **last**, to the analysable items left after size, decode and `dateRange` exclusions and exact duplicates (so a whole-phone pick with a date range keeps the trip); dropped files and their exact copies are not shown. Photo ≤ 50 MiB, video ≤ 8 GiB (binary units) (larger → `E_FILE_TOO_LARGE`, excluded `unsupported`). No total limit (files are never loaded whole).
 4. Exact duplicates are detected before analysis: same `size` and same SHA-256 of the first and last 64 KB → keep the one with the earliest `capturedAt` (tie: shortest path); others → `exact_duplicate`.
-5. Metadata — photos via exifr (`DateTimeOriginal`, `OffsetTimeOriginal`, GPS, `Make`/`Model`, `Orientation`); videos via mediabunny (creation time, location atom if present, rotation, duration, codec).
+5. Metadata — photos via exifr (`DateTimeOriginal`, `OffsetTimeOriginal`, GPS, `Make`/`Model`, `Orientation`); videos via mediabunny (creation time — Apple `com.apple.quicktime.creationdate` preferred when plausible, it also gives `tzOffsetMin`; else `mvhd` — location atom if present, rotation, duration, codec).
 6. `capturedAt`: EXIF `DateTimeOriginal` (+ `OffsetTimeOriginal` if present, else interpreted as local wall time) → container creation time → `File.lastModified` (marked `undated`).
-7. `dateRange` given → items outside it → `out_of_range` (by local wall time of capture).
+7. `dateRange` given → items outside it → `out_of_range` (by local wall time of capture). `out_of_range` takes precedence over per-item errors (`E_FILE_TOO_LARGE`, `E_DECODE_FAILED`) when the capture date is known (EXIF/container, not `File.lastModified`).
 8. No items left → `E_NO_VALID_MEDIA`.
 
 ### 3.2 Analysis — two tiers (workers; results cached, 3.9)
@@ -139,7 +139,9 @@ All thresholds are constants with PRD references; Phase 0 (T3) calibrates them o
 1. Input: kept photos + videos (not excluded), sorted by `capturedAt` (local wall time for day boundaries).
 2. Boundary between consecutive items a→b if any: gap ≥ 4 h; local calendar day changes and gap ≥ 1 h; both geotagged and distance ≥ 30 km.
 3. Merge: a chapter with < 6 kept photos merges into the time-closer neighbor **on the same local day**; if none, it stays.
+   A neighbor is "on the same local day" when the last item of the earlier and the first item of the later chapter share a local calendar day; closeness = the gap between those two items; tie → the previous neighbor. Merging repeats (the chronologically first small chapter with an eligible neighbor first) until no small chapter can merge.
 4. Place: reverse geocoding (offline, 3.10) of every geotagged item → most frequent city in the chapter (tie: earliest). Title: `"{city}, {d MMMM}"`; multi-day chapter: `"{city}, {d}–{d MMMM}"`; no GPS: `"День {n} · {d MMMM}"` where n = trip day index starting at 1.
+   Clarifications: a city (name + country) beats country-only lookups; country-only lookups count only when no item of the chapter resolved to a city, and then the country name stands in for `{city}` (`"Турция, 12 мая"`). Multi-day over a month change: `"{city}, 30 апреля – 2 мая"` (spaced en dash; the year is never shown). Days come from local wall time (3.6.1); n = calendar days since the trip's first local day + 1 (empty days count), a multi-day chapter uses the n of its first day (`"День 2 · 2–3 мая"`). Month names are genitive from a fixed table (no `Intl`). Chapter id = `chapter:<id of its first item>`.
 5. Chapters with < 3 kept photos get `carousel = null` (their items are still exported as originals and shown in the UI).
 
 ### 3.7 Carousel per chapter
@@ -167,7 +169,7 @@ All thresholds are constants with PRD references; Phase 0 (T3) calibrates them o
 2. `a ≤ 0.8` (taller than 4:5): `crop` — full width, height cut, window centered on the faces' union center (or 0.4·h from top if no faces), clamped.
 3. `0.8 < a < 1.5`: `crop` — full height, width cut, centered on the faces' union center (or image center), clamped. If the faces' union box (+10% margin) does not fit the window → `fit`.
 4. `a ≥ 1.5` (wide/panorama): `fit` unless the faces' union box (+10% margin) fits into a centered crop window → then `crop` centered on faces.
-5. `fit` = the whole image scaled to the output width, centered; background = the same image scaled to cover, Gaussian-blurred (σ = 40 px at 1080 width) and darkened by 30%.
+5. `fit` = the whole image scaled to the output width, centered; background = the same image scaled to cover, Gaussian-blurred (σ = 40 px at 1080 width) and darkened by 30%. A source taller than the output (only via a user override to fit) is scaled to the output height instead, so fit never cuts.
 6. Color normalization: gray-world WB gains clamped to [0.92, 1.08]; exposure gain toward mean luma 0.45 clamped to [0.8, 1.25]; computed from tier-2 data.
 7. Look: `natural` — normalization only; `warm`, `cinematic`, `film` — 3D LUT (33³) at the preset intensity, applied after normalization. Same look for the whole trip.
 
@@ -178,7 +180,7 @@ All thresholds are constants with PRD references; Phase 0 (T3) calibrates them o
 4. Settings changes (`carouselSize`, `look`, `dateRange`, `seed`) rebuild the plan from cached features without re-analysis.
 
 ### 3.10 Offline reverse geocoding
-Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the app's "About") with Russian alternate names when available; shipped as a compact grid-indexed file. Lookup: nearest city within 50 km; else country only (if the dataset has it) else `null`. No network requests with coordinates.
+Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the app's "About") with Russian alternate names when available; shipped as a compact grid-indexed file. Lookup: nearest city within 50 km; else country only = the country of the nearest city within 300 km (no polygons, so near borders it may name a neighbour); farther → `null`. Suburb/district feature codes (PPLX, PPLH, PPLQ, PPLW) are excluded so titles name the city. Names: Russian when available, else the GeoNames name. No network requests with coordinates.
 
 ### 3.11 Review UI behavior
 1. The "Итоги поездки" card comes first (when present), then the chapters list with title, dates, counts (kept photos / videos / excluded), carousel preview (swipeable, rendered with the export path at preview size).
@@ -206,8 +208,8 @@ Worker pool = `min(4, hardwareConcurrency − 1)` (≥ 1; iOS: 1). Every `ImageB
 
 | Code | When | Severity | Message (RU UI) |
 |---|---|---|---|
-| `E_UNSUPPORTED_BROWSER` | No Workers / OffscreenCanvas / WebGL2 / IndexedDB | blocking | «Браузер не поддерживается. Используйте актуальный Chrome или Edge» |
-| `E_TOO_MANY_FILES` | > 3000 media files | warning, extras dropped | «Взяли первые 3000 файлов из N» |
+| `E_UNSUPPORTED_BROWSER` | No Workers / OffscreenCanvas / WebGL2 / IndexedDB / WebCrypto (`crypto.subtle`, 3.1.4) | blocking | «Браузер не поддерживается. Используйте актуальный Chrome или Edge» |
+| `E_TOO_MANY_FILES` | > 3000 analysable media files (3.1.3; N = analysable items) | warning, extras dropped | «Взяли первые 3000 файлов из N» |
 | `E_FILE_TOO_LARGE` | 3.1.3 | item excluded | «Файл слишком большой» |
 | `E_DECODE_FAILED` | Photo/poster decode failed | item excluded | «Не удалось прочитать файл» |
 | `E_NO_VALID_MEDIA` | Nothing left after ingest | blocking | «Нет подходящих фото и видео» |

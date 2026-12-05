@@ -18,7 +18,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** `pnpm dev/build/lint/typecheck/test` pass; `core` has no `dom` lib and an ESLint boundary rule (conventions §1).
 
 ## Task 2: Spike — images and I/O throughput
-**Status:** IN_PROGRESS
+**Status:** DONE
 **Depends on:** Task 1
 **Files:**
 - NEW: `spikes/images/` — page: pick a folder → measure per file type: exifr metadata time; embedded-thumbnail presence/size and extract time; `createImageBitmap` with resize (JPEG/PNG/WebP/HEIC-native); libheif-js HEIC decode; 512 px decode; JPEG encode 1080×1350 via OffscreenCanvas; ZIP streaming (client-zip) of 100 JPEGs; `showDirectoryPicker` write + copying originals as streams; video metadata (creation time, GPS, rotation via mediabunny) + poster frame via WebCodecs (H.264, HEVC)
@@ -49,13 +49,14 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/core/test/{plan,rng}.test.ts`, `packages/core/test/factories.ts` (item/feature builders)
 - NEW: `@vitest/coverage-v8` + core coverage config (conventions §7, ≥ 90% lines)
 **Done when:** schemas accept valid and reject invalid plans; RNG deterministic; factories ready for later tasks.
+**Follow-up (found in wave 3):** `@vitest/coverage-v8` and the core coverage gate (≥ 90% lines) are missing from the repo; add them after wave 3 (touches root/core configs shared with T5/T6).
 
 ---
 
 # MVP-1 — Trip culling → carousels
 
 ## Task 5: Ingest — picking, limits, metadata, exact duplicates
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 2, Task 4
 **Files:**
 - NEW: `packages/media-web/src/capabilities.ts` — `E_UNSUPPORTED_BROWSER` checks; feature flags (HEIC native, HEVC WebCodecs, directory export)
@@ -67,7 +68,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** every 3.1 rule covered; 3000-file limit and exact duplicates verified.
 
 ## Task 6: Offline reverse geocoding
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 4
 **Files:**
 - NEW: `tools/geo/build_geo.py` — GeoNames cities15000 + ru alternate names → compact grid file
@@ -77,7 +78,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** lookup ≤ 1 ms per point; dataset ≤ 3 MB gz; attribution recorded.
 
 ## Task 7: Looks and LUTs
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 4
 **Files:**
 - NEW: `tools/make-luts/make_luts.py` — `warm`, `cinematic`, `film` LUTs (33³) from grading parameters (own work, no third-party rights)
@@ -95,6 +96,18 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/media-web/src/videoPoster.ts` — WebCodecs frame at 10% (prd 3.2.3), unsupported codec → null
 - NEW: tests — orientations 1–8, HEIC both paths, broken file → `E_DECODE_FAILED`, HEVC unsupported → null poster
 **Done when:** decoded sizes/orientation correct on fixtures; no leaked bitmaps/frames (spy counts).
+**Porting notes from the T2 code review (spike code must not be copied as-is):**
+- HEIF box parser: per-box cursor with bounds (`off + n > box.end` → `E_DECODE_FAILED`); reject `largesize < 16` or > `MAX_SAFE_INTEGER`; cap `item_count`/`entry_count`/`extent_count` by remaining bytes (zero-size iloc fields can loop billions of times); reject external `data_reference_index`; handle `extent_length == 0`; assert sliced length == extent length.
+- Walk top-level boxes with `Blob.slice` headers (`mdat` may precede `meta`), read exactly the `meta` box with a size cap; parse once per file and pass the result along.
+- Apply `clap`/`irot`/`imir` in ipma order on the WebCodecs path (one canvas transform); HEIC dims from `ispe`+`irot`+`imir`, never EXIF Orientation on top of libheif/WebCodecs output.
+- Check all grid tiles share the same `hvcC` (or reconfigure); draw tiles at integer edges (no seams).
+- WebCodecs HEIC/poster: `AbortSignal` → `decoder.close()` + `E_CANCELLED`, per-file timeout, shared semaphore ≤ 2 HEVC decoders (tiles and posters), retry once, fall back to libheif when the WebCodecs path throws.
+- EXIF thumbnail: apply the main image's Orientation (2–8) and reject on aspect mismatch.
+- `VideoDecoder.isConfigSupported(...).catch(() => ({ supported: false }))` → poster `null`.
+- libheif: avoid holding file bytes + wasm copy + RGBA + ImageData per worker (root of the 2.0–2.6 GB peak); ≤ 2 libheif workers, recycle after N decodes. Serve the libheif chunk same-origin; LGPL notice + source link in `packages/assets` LICENSES.
+- Tests: malformed-HEIF cases (truncated `meta`, zero-size iloc fields, `mdat` before `meta`, largesize < 16), `irot`+`imir` grid, EXIF thumbnail with Orientation 6.
+- From the T5 review: ship a tiny own-work HEIC sample (≈1–2 KB, licence recorded) and use it by default in `detectCapabilities` (`heicNative`); `ImageDecoder.isTypeSupported` alone gives false negatives on Safari. Reuse the bounded parser in `media-web/src/{bytes,heifSize}.ts`.
+- From the T5 re-review: an AVIF file named `.heic` still gets `format: 'heic'` (sniff returns `null` for a non-HEIF `ftyp` and ingest falls back to the extension) — make the sniff report "ftyp but not HEIF" and fail such items with `E_DECODE_FAILED` (`Not a HEIF image`) at ingest or in the decode path.
 
 ## Task 9: Analysis cache (IndexedDB)
 **Status:** TODO
@@ -105,7 +118,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** round-trip of features (bigint, Float32Array) exact; version bump invalidates; quota error degrades gracefully.
 
 ## Task 10: core — chapters
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 4, Task 6
 **Files:**
 - NEW: `packages/core/src/chapters/segment.ts` — boundaries and merging (prd 3.6.1–3.6.3, 3.6.5)
@@ -114,7 +127,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** every 3.6 rule has boundary tests; deterministic.
 
 ## Task 11: Slide renderer (WebGL2, worker)
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 2, Task 4, Task 7
 **Files:**
 - NEW: `packages/render-web/src/gl/renderer.ts` — WebGL2 on OffscreenCanvas: crop, fit with blurred background, WB/exposure gains, 3D LUT, output size param
@@ -122,6 +135,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/render-web/src/renderSlide.ts`, `renderer.worker.ts` — `(slide, bitmap, look, size) → ImageBitmap | Blob(JPEG q0.90)`
 - NEW: tests — cubeParser unit; golden images (pixelmatch) for crop/fit/each look
 **Done when:** golden images match; the same function serves preview (small) and export (1080×1350).
+**Notes from the T7 review:** LUTs (`@trip-pack/assets/luts/<id>.cube`, ≈1 MB each) are lazy-loaded — fetch only the chosen look, none for `natural`; cache the parsed texture. They are authored for gamma-encoded sRGB input: apply the prd 3.8.6 gains, then sample on gamma values at `(c·(N−1)+0.5)/N` with LINEAR filtering, `mix(normalized, lut(normalized), intensity)`. The parser checks `LUT_3D_SIZE` == core `LUT_SIZE`. Add a test asserting core `LUT_IDS` ↔ assets `LUT_FILE_NAMES` stay in sync (render-web may import both). Optional: a compact binary LUT (33³×RGBA8 ≈ 144 KB) emitted by `make_luts.py` if mobile download size matters.
 
 ## Task 12: Analysis — classic metrics
 **Status:** TODO
@@ -162,6 +176,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: tests — ZIP structure parsed back; names/collisions; metadata absent in JPEG; cancel → `E_CANCELLED`; write error → `E_EXPORT_FAILED`;
   safety (prd 3.12.5–3.12.6): export into the source folder creates only a new `<TripName>` subfolder, an existing one gets ` (2)`, no pre-existing file is changed (compare a before/after listing + hashes)
 **Done when:** a sample plan exports to a correct ZIP and to a directory (Chromium); progress and cancel work.
+**Notes from T11:** decode each source with `requiredSourceSizePx(slide, size)` from `@trip-pack/render-web` (scale `min(1, min(w/srcW, h/srcH))`) and bound in-flight renders (the worker client has no backpressure); build `LutUrls` with `@trip-pack/assets/luts/<id>.cube?url` (same-origin) for `createRendererWorkerClient`; map renderer `E_INTERNAL` with `reason: 'webgl_context_lost'` to `E_EXPORT_FAILED`.
 
 ## Task 16: core — quality score and junk rules
 **Status:** TODO
@@ -193,6 +208,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/core/src/plan/applyOverrides.ts` — prd 2.3 overrides, survival on regeneration, restore from excluded
 - NEW: tests — selection/MMR, summary (1 chapter → null; more chapters than N − 1; per-chapter cap; coverage order; title with/without places), framing per aspect class with/without faces, overrides incl. `"summary"` (reorder, replace, remove, cover, mode, rename, exclusion from export, restore), determinism by seed, 3000-item build < 2 s
 **Done when:** full plan built from factories passes the schema; overrides behave per 2.3/3.11.
+**Notes from T10:** `nameChapters` returns `ChapterDraft` with `fromWallMs`/`toWallMs` (min/max local wall time) and `itemPlaces` (per geotagged item, capture order, incl. country-only `{ name: null, country }`) — use them for the prd 3.7b.8 summary title; decide (and record in prd 3.7b.8) whether country-only places count, following `chapterPlace` (city beats country-only).
 
 ## Task 19: Pipeline orchestration
 **Status:** TODO
@@ -203,6 +219,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `apps/web/src/pipeline/rebuild.ts` — settings changes without re-analysis (prd 3.9.4)
 - NEW: integration test (browser mode) on a fixture trip (≈ 40 files)
 **Done when:** fixture trip → valid plan; second run uses cache only; cancel releases all resources.
+**Notes from the T5 review:** ingest `itemErrors` may contain `E_INTERNAL` (an unexpected bug while reading one file; the item is excluded as `decode_failed`, already logged once with `details.itemId`) — attach an `errorId` without logging again; `hashOne` throws a run-level `E_INTERNAL` that must be logged with an error id here. (Optionally make `hashOne` return a per-item error via `asItemError` like the metadata phase.) Ingest checks the abort signal between files only. T10 output: `segmentChapters(kept, { fallbackOffsetMin })` → `nameChapters(segments, { geo })`; T18 fills `carousel`/`alternates` when `hasCarousel`.
 
 ## Task 20: UI — pick → processing → review → excluded → export
 **Status:** TODO
@@ -238,16 +255,16 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | # | Task | Phase | Wave | Status | Progress |
 |---|------|-------|------|--------|----------|
 | 1 | Monorepo scaffold | 0 | 1 | DONE | 100% |
-| 2 | Spike: images and I/O | 0 | 2 | IN_PROGRESS | 90% |
+| 2 | Spike: images and I/O | 0 | 2 | DONE | 100% |
 | 3 | Spike: ML quality and speed | 0 | 2 | IN_PROGRESS | 80% |
 | 4 | core: types, TripPlan, errors, RNG | MVP-1 | 2 | DONE | 100% |
-| 5 | Ingest: picking, metadata, exact dups | MVP-1 | 3 | TODO | 0% |
-| 6 | Offline reverse geocoding | MVP-1 | 3 | TODO | 0% |
-| 7 | Looks and LUTs | MVP-1 | 3 | TODO | 0% |
+| 5 | Ingest: picking, metadata, exact dups | MVP-1 | 3 | DONE | 100% |
+| 6 | Offline reverse geocoding | MVP-1 | 3 | DONE | 100% |
+| 7 | Looks and LUTs | MVP-1 | 3 | DONE | 100% |
 | 8 | Image decode: tiers, HEIC, poster | MVP-1 | 4 | TODO | 0% |
 | 9 | Analysis cache (IndexedDB) | MVP-1 | 4 | TODO | 0% |
-| 10 | core: chapters | MVP-1 | 4 | TODO | 0% |
-| 11 | Slide renderer (WebGL2) | MVP-1 | 4 | TODO | 0% |
+| 10 | core: chapters | MVP-1 | 4 | DONE | 100% |
+| 11 | Slide renderer (WebGL2) | MVP-1 | 4 | DONE | 100% |
 | 12 | Analysis: classic metrics | MVP-1 | 5 | TODO | 0% |
 | 13 | Analysis: embeddings, zero-shot, aesthetics | MVP-1 | 5 | TODO | 0% |
 | 14 | Analysis: faces | MVP-1 | 5 | TODO | 0% |
@@ -259,4 +276,4 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **9%** |
+| | **TOTAL** | | | | **40%** |
