@@ -15,10 +15,13 @@
   },
   "dependencies": {
     "@trip-pack/core": "workspace:*",
-    "@trip-pack/render-web": "workspace:*"
+    "@trip-pack/render-web": "workspace:*",
+    "client-zip": "catalog:"
   },
   "devDependencies": {
+    "@vitest/browser-playwright": "catalog:",
     "eslint": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
