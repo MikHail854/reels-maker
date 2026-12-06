@@ -11,16 +11,22 @@
   "scripts": {
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -p tsconfig.src.json && tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run && vitest run -c vitest.browser.config.ts"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "catalog:",
     "@trip-pack/core": "workspace:*",
     "@trip-pack/media-web": "workspace:*",
-    "idb": "catalog:"
+    "comlink": "catalog:",
+    "idb": "catalog:",
+    "onnxruntime-web": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
+    "@vitest/browser-playwright": "catalog:",
     "eslint": "catalog:",
     "fake-indexeddb": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

@@ -1,16 +1,25 @@
-"""Precompute zero-shot prompt text embeddings per candidate model (prd 3.3, planning.md §2 item 3).
+"""Build the shipped ML assets of the embedding model (prd 3.3, 3.5; task T13).
 
-Reads tools/ml/prompts_src.json and the downloaded ONNX text encoders + tokenizers
-(tools/ml/download_models.py), writes spikes/ml/public/prompts/<model>.json (small, committable).
+Writes into packages/assets/ml/ (small, committed):
+  prompts.json         zero-shot label text embeddings (prd 3.3): one L2-normalized centroid per label
+                       (mean of the L2-normalized prompt vectors, re-normalized = CLIP prompt ensembling,
+                       the "centroid" mode the T3 calibration used), logit scale 100.
+  aesthetic-head.json  LAION aesthetic predictor V1 linear head for this embedding space (prd 3.5), copied
+                       from the head JSON that download_models.py extracted from the pinned .pth.
+  selfcheck.json       known-answer probe embeddings for the load-time self-check of the shipped vision
+                       graph (analysis-web `validity.ts`): synthetic probe images defined by integer
+                       formulas (identical in `packages/analysis-web/src/embedding/probes.ts`), embedded
+                       here with the exact HF preprocessing (PIL bicubic + center crop + mean/std).
+
+`--spike` writes the old per-model spike files (spikes/ml/public/prompts/<model>.json, incl. per-prompt
+vectors) instead, for the T3 calibration page.
 
 Why onnxruntime instead of open_clip/transformers: it avoids a ~2 GB torch install and runs exactly the
-same exported graph family the browser uses. The fp32 text encoder is used by default (most precise).
+same exported graph family the browser uses. The fp32 text encoder is used (most precise).
 
-Ensembling (documented in docs/spikes/ml.md): each prompt embedding is L2-normalized; a label's vector is
-the re-normalized mean of its prompt vectors (CLIP paper, "prompt ensembling"). Per-prompt vectors are
-also stored so the page can try the alternative "softmax over all prompts, sum per label".
-
-Usage (repo root):  tools/ml/.venv/Scripts/python -I tools/ml/build_prompts.py [--models a,b]
+Usage (repo root, after download_models.py):
+    tools/ml/.venv/Scripts/python -I tools/ml/build_prompts.py              # shipped assets
+    tools/ml/.venv/Scripts/python -I tools/ml/build_prompts.py --spike      # spike prompt files
 """
 
 from __future__ import annotations
@@ -24,19 +33,38 @@ from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
+from PIL import Image
 from tokenizers import Tokenizer
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # works with `python -I`
 
-from registry import MODELS_DIR, MODELS_JSON, PROMPTS_DIR, REPO_ROOT  # noqa: E402
+from registry import HEADS_DIR, MODELS_DIR, MODELS_JSON, PROMPTS_DIR, REPO_ROOT  # noqa: E402
 
 PROMPTS_SRC = Path(__file__).resolve().parent / "prompts_src.json"
+ASSETS_ML_DIR = REPO_ROOT / "packages" / "assets" / "ml"
 LOGIT_SCALE = 100.0  # prd 3.3
 TEXT_PREFERENCE = ("text.fp32", "text.fp16", "text.quantized")
+
+# Shipped model (T3 decision 2026-12-06): OpenAI CLIP ViT-B/32, int8 ("quantized") vision graph, WASM.
+SHIPPED_MODEL = "clip-b32-openai"
+SHIPPED_VARIANT = "quantized"
+SHIPPED_HEAD = "laion-aesthetic-v1-vit-b-32"
+
+# Probe images of the load-time self-check. Keep in sync with packages/analysis-web/src/embedding/probes.ts.
+PROBE_W, PROBE_H = 256, 192
+PROBE_NAMES = ("gradient", "checker", "stripes", "dark", "page")
+STRIPE_PALETTE = (
+    (230, 40, 40), (40, 200, 60), (40, 80, 230), (240, 220, 40),
+    (250, 250, 250), (20, 20, 20), (200, 60, 200), (40, 200, 210),
+)
 
 
 def l2(vec: np.ndarray) -> np.ndarray:
     return vec / np.linalg.norm(vec, axis=-1, keepdims=True)
+
+
+def r6(vec: np.ndarray) -> list[float]:
+    return [round(float(x), 6) for x in vec]
 
 
 class TextEncoder:
@@ -66,14 +94,11 @@ class TextEncoder:
         return l2(out.reshape(-1))
 
 
-def build(model: dict, src: dict) -> dict:
+def encode_prompts(model: dict, src: dict) -> tuple[TextEncoder, list[str], dict[str, list[np.ndarray]], dict[str, np.ndarray]]:
     encoder = TextEncoder(model)
     labels = list(src["labels"].keys())
-    prompt_vectors: dict[str, list[np.ndarray]] = {}
-    for label in labels:
-        prompt_vectors[label] = [encoder.encode(p) for p in src["labels"][label]]
+    prompt_vectors = {label: [encoder.encode(p) for p in src["labels"][label]] for label in labels}
     centroids = {label: l2(np.mean(np.stack(v), axis=0)) for label, v in prompt_vectors.items()}
-
     dim = int(next(iter(centroids.values())).shape[0])
     if dim != model["embeddingDim"]:
         raise SystemExit(f"{model['id']}: text dim {dim} != image dim {model['embeddingDim']}")
@@ -81,19 +106,20 @@ def build(model: dict, src: dict) -> dict:
     print(f"[{model['id']}] encoder={encoder.key} dim={dim} label-centroid cosine:")
     for i, label in enumerate(labels):
         print(f"   {label:>11}: " + " ".join(f"{sims[i, j]:.3f}" for j in range(len(labels))))
+    return encoder, labels, prompt_vectors, centroids
 
-    def r(vec: np.ndarray) -> list[float]:
-        return [round(float(x), 6) for x in vec]
 
+def build_spike(model: dict, src: dict) -> dict:
+    encoder, labels, prompt_vectors, centroids = encode_prompts(model, src)
     return {
         "modelId": model["id"],
-        "embeddingDim": dim,
+        "embeddingDim": model["embeddingDim"],
         "logitScale": LOGIT_SCALE,
         "ensemble": "mean-of-l2-normalized-prompts-then-l2",
         "labels": labels,
         "prompts": src["labels"],
-        "labelEmbeddings": {label: r(v) for label, v in centroids.items()},
-        "promptEmbeddings": {label: [r(v) for v in vs] for label, vs in prompt_vectors.items()},
+        "labelEmbeddings": {label: r6(v) for label, v in centroids.items()},
+        "promptEmbeddings": {label: [r6(v) for v in vs] for label, vs in prompt_vectors.items()},
         "promptsVersion": src["version"],
         "promptsSha256": hashlib.sha256(PROMPTS_SRC.read_bytes()).hexdigest(),
         "textEncoder": {"file": encoder.file["path"], "sha256": encoder.file["sha256"], "output": encoder.output},
@@ -101,20 +127,117 @@ def build(model: dict, src: dict) -> dict:
     }
 
 
+def build_prompts_asset(model: dict, src: dict) -> dict:
+    encoder, labels, _, centroids = encode_prompts(model, src)
+    # Calibration continuity: the T3 thresholds were calibrated with the spike prompt file.
+    spike = PROMPTS_DIR / f"{model['id']}.json"
+    if spike.exists():
+        old = json.loads(spike.read_text(encoding="utf-8"))["labelEmbeddings"]
+        drift = max(float(np.abs(np.array(old[l]) - centroids[l]).max()) for l in labels)
+        print(f"   max |centroid - spike centroid| = {drift:.2e}")
+    return {
+        "$comment": "Generated by tools/ml/build_prompts.py. Zero-shot label set (prd 3.3); softmax over all labels.",
+        "modelId": model["id"],
+        "embeddingDim": model["embeddingDim"],
+        "logitScale": LOGIT_SCALE,
+        "ensemble": "mean-of-l2-normalized-prompts-then-l2",
+        "labels": labels,
+        "prompts": src["labels"],
+        "labelEmbeddings": {label: r6(v) for label, v in centroids.items()},
+        "promptsVersion": src["version"],
+        "promptsSha256": hashlib.sha256(PROMPTS_SRC.read_bytes()).hexdigest(),
+        "textEncoder": {"file": encoder.file["path"].split("/", 1)[1], "sha256": encoder.file["sha256"], "output": encoder.output},
+    }
+
+
+def build_head_asset() -> dict:
+    head = json.loads((HEADS_DIR / f"{SHIPPED_HEAD}.json").read_text(encoding="utf-8"))
+    return {
+        "$comment": "Generated by tools/ml/build_prompts.py from the head extracted by download_models.py. prd 3.5.",
+        **{k: head[k] for k in ("id", "embeddingModel", "inputDim", "normalizeInput", "weights", "bias", "source", "sourceSha256", "license")},
+    }
+
+
+def probe_image(name: str) -> Image.Image:
+    """Integer-only formulas; must match probes.ts pixel for pixel."""
+    y, x = np.mgrid[0:PROBE_H, 0:PROBE_W]
+    img = np.zeros((PROBE_H, PROBE_W, 3), dtype=np.int64)
+    if name == "gradient":
+        img[..., 0] = x * 255 // (PROBE_W - 1)
+        img[..., 1] = y * 255 // (PROBE_H - 1)
+        img[..., 2] = 128
+    elif name == "checker":
+        v = np.where(((x // 16) + (y // 16)) % 2 == 0, 255, 0)
+        img[...] = v[..., None]
+    elif name == "stripes":
+        palette = np.array(STRIPE_PALETTE)
+        img[...] = palette[(x // 32) % len(STRIPE_PALETTE)]
+    elif name == "dark":
+        for c in range(3):
+            img[..., c] = (x * 7 + y * 13 + c * 5) % 24
+    elif name == "page":
+        ink = (y % 12 < 3) & (x >= 16) & (x < 240) & (((x // 8) + (y // 12)) % 5 != 0)
+        img[...] = np.where(ink, 30, 250)[..., None]
+    else:
+        raise KeyError(name)
+    return Image.fromarray(img.astype(np.uint8), "RGB")
+
+
+def preprocess(img: Image.Image, cfg: dict) -> np.ndarray:
+    """Exact HF CLIPImageProcessor preprocessing (same as reference_check.py)."""
+    size = cfg["size"]
+    w, h = img.size
+    nw, nh = (size, int(size * h / w)) if w <= h else (int(size * w / h), size)
+    img = img.resize((nw, nh), Image.BICUBIC)
+    left, top = (nw - size) // 2, (nh - size) // 2
+    img = img.crop((left, top, left + size, top + size))
+    arr = np.asarray(img, dtype=np.float32) / 255.0
+    arr = (arr - np.array(cfg["mean"], dtype=np.float32)) / np.array(cfg["std"], dtype=np.float32)
+    return arr.transpose(2, 0, 1)[None].astype(np.float32)
+
+
+def build_selfcheck_asset(model: dict) -> dict:
+    file = model["files"][f"vision.{SHIPPED_VARIANT}"]
+    session = ort.InferenceSession(str(MODELS_DIR.parent / file["path"]), providers=["CPUExecutionProvider"])
+    probes = {}
+    for name in PROBE_NAMES:
+        emb = session.run(["image_embeds"], {"pixel_values": preprocess(probe_image(name), model["preprocess"])})[0].reshape(-1)
+        probes[name] = r6(l2(emb))
+    vecs = np.stack([probes[n] for n in PROBE_NAMES])
+    print(f"   probe pair cos: {np.round((vecs @ vecs.T)[np.triu_indices(len(PROBE_NAMES), 1)], 3).tolist()}")
+    return {
+        "$comment": "Generated by tools/ml/build_prompts.py. Known-answer probes of the load-time self-check (T13).",
+        "modelId": model["id"],
+        "variant": SHIPPED_VARIANT,
+        "visionSha256": file["sha256"],
+        "probeSize": [PROBE_W, PROBE_H],
+        "probes": probes,
+    }
+
+
+def write_json(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes((json.dumps(data, ensure_ascii=False) + "\n").encode("utf-8"))  # LF: sha256 in models.md
+    print(f"   wrote {path.relative_to(REPO_ROOT)} ({path.stat().st_size / 1024:.0f} KB, sha256 {hashlib.sha256(path.read_bytes()).hexdigest()})")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--models", default="", help="comma list; default = all in models.json")
+    parser.add_argument("--spike", action="store_true", help="write spike prompt files instead of shipped assets")
+    parser.add_argument("--models", default="", help="(--spike) comma list; default = all in models.json")
     args = parser.parse_args()
     manifest = json.loads(MODELS_JSON.read_text(encoding="utf-8"))
     src = json.loads(PROMPTS_SRC.read_text(encoding="utf-8"))
-    wanted = {m for m in args.models.split(",") if m}
-    PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
-    for model in manifest["embeddingModels"]:
-        if wanted and model["id"] not in wanted:
-            continue
-        out = PROMPTS_DIR / f"{model['id']}.json"
-        out.write_text(json.dumps(build(model, src)) + "\n", encoding="utf-8")
-        print(f"   wrote {out.relative_to(REPO_ROOT)} ({out.stat().st_size / 1024:.0f} KB)")
+    if args.spike:
+        wanted = {m for m in args.models.split(",") if m}
+        for model in manifest["embeddingModels"]:
+            if not wanted or model["id"] in wanted:
+                write_json(PROMPTS_DIR / f"{model['id']}.json", build_spike(model, src))
+        return
+    model = next(m for m in manifest["embeddingModels"] if m["id"] == SHIPPED_MODEL)
+    write_json(ASSETS_ML_DIR / "prompts.json", build_prompts_asset(model, src))
+    write_json(ASSETS_ML_DIR / "aesthetic-head.json", build_head_asset())
+    write_json(ASSETS_ML_DIR / "selfcheck.json", build_selfcheck_asset(model))
 
 
 if __name__ == "__main__":

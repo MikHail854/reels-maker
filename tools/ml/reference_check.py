@@ -7,6 +7,11 @@ center crop for CLIP / squash for SigLIP, mean/std), and writes ref/<model>.json
 
 Usage (repo root):  tools/ml/.venv/Scripts/python -I tools/ml/reference_check.py [--variant quantized|fp16]
 fp16 has no int8 kernels involved, so browser-vs-Python drift on fp16 isolates resize/decode error.
+
+`--fixtures` (task T13) instead writes the committed analysis-web test fixtures: 5 synthetic tier-1-sized
+PNGs (<= 256 px long side, own work, CC0) into packages/analysis-web/test/fixtures/ml/ and reference.json with
+the OpenAI CLIP B/32 embedding (quantized and fp16 graphs), zero-shot (packages/assets/ml/prompts.json) and
+aesthetic (packages/assets/ml/aesthetic-head.json) of each PNG as read back from disk.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # works with `python -I`
 
-from registry import MODELS_DIR, MODELS_JSON, PROMPTS_DIR  # noqa: E402
+from registry import MODELS_DIR, MODELS_JSON, PROMPTS_DIR, REPO_ROOT  # noqa: E402
 
 REF_DIR = MODELS_DIR / "ref"
 
@@ -79,10 +84,71 @@ def preprocess(img: Image.Image, cfg: dict) -> np.ndarray:
     return arr.transpose(2, 0, 1)[None].astype(np.float32)
 
 
+FIXTURES_DIR = REPO_ROOT / "packages" / "analysis-web" / "test" / "fixtures" / "ml"
+ASSETS_ML_DIR = REPO_ROOT / "packages" / "assets" / "ml"
+FIXTURE_MODEL = "clip-b32-openai"
+TIER1_LONG_SIDE_PX = 256  # prd 3.2.1
+
+
+def tier1(img: Image.Image) -> Image.Image:
+    w, h = img.size
+    scale = TIER1_LONG_SIDE_PX / max(w, h)
+    return img.resize((max(1, round(w * scale)), max(1, round(h * scale))), Image.LANCZOS)
+
+
+def make_fixtures() -> dict[str, Image.Image]:
+    """Tier-1-sized fixtures: the 4 reference images + a near-duplicate of the landscape (shifted, brighter)."""
+    images = make_images()
+    big = images["landscape"]
+    shifted = big.crop((40, 20, big.width, big.height)).point(lambda v: min(255, v + 12))
+    out = {name: tier1(img) for name, img in images.items()}
+    out["landscape_similar"] = tier1(shifted)
+    return out
+
+
+def write_fixtures() -> None:
+    FIXTURES_DIR.mkdir(parents=True, exist_ok=True)
+    manifest = json.loads(MODELS_JSON.read_text(encoding="utf-8"))
+    model = next(m for m in manifest["embeddingModels"] if m["id"] == FIXTURE_MODEL)
+    prompts = json.loads((ASSETS_ML_DIR / "prompts.json").read_text(encoding="utf-8"))
+    head = json.loads((ASSETS_ML_DIR / "aesthetic-head.json").read_text(encoding="utf-8"))
+    text = np.stack([prompts["labelEmbeddings"][label] for label in prompts["labels"]])
+    loaded: dict[str, Image.Image] = {}
+    for name, img in make_fixtures().items():
+        img.save(FIXTURES_DIR / f"{name}.png", optimize=True)
+        loaded[name] = Image.open(FIXTURES_DIR / f"{name}.png").convert("RGB")
+    result: dict = {"modelId": FIXTURE_MODEL, "variants": {}}
+    for variant in ("quantized", "fp16"):
+        file = model["files"][f"vision.{variant}"]
+        session = ort.InferenceSession(str(MODELS_DIR.parent / file["path"]), providers=["CPUExecutionProvider"])
+        images: dict = {}
+        for name, img in loaded.items():
+            emb = session.run(["image_embeds"], {"pixel_values": preprocess(img, model["preprocess"])})[0].reshape(-1)
+            emb = emb / np.linalg.norm(emb)
+            logits = prompts["logitScale"] * (text @ emb)
+            probs = np.exp(logits - logits.max())
+            probs /= probs.sum()
+            score = float(np.dot(np.array(head["weights"]), emb) + head["bias"])
+            images[name] = {
+                "size": list(img.size),
+                "embedding": [round(float(x), 6) for x in emb],
+                "zeroShot": {label: round(float(p), 6) for label, p in zip(prompts["labels"], probs)},
+                "aestheticScore": round(score, 6),
+            }
+            print(f"   {variant:>9} {name:>17} {img.size}: " + "  ".join(f"{k}={v:.3f}" for k, v in images[name]["zeroShot"].items()) + f"  aes={score:.2f}")
+        result["variants"][variant] = {"visionSha256": file["sha256"], "images": images}
+    (FIXTURES_DIR / "reference.json").write_bytes((json.dumps(result) + "\n").encode("utf-8"))
+    print(f"wrote {FIXTURES_DIR}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--variant", default="quantized")
+    parser.add_argument("--fixtures", action="store_true", help="write the analysis-web test fixtures (T13)")
     args = parser.parse_args()
+    if args.fixtures:
+        write_fixtures()
+        return
     REF_DIR.mkdir(parents=True, exist_ok=True)
     images = make_images()
     for name, img in images.items():

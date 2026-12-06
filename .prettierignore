@@ -15,3 +15,6 @@ tools/**/out/
 # Generated ML data (prompt embeddings, heads)
 spikes/ml/public/prompts/
 spikes/ml/public/heads/
+# Generated ML assets and test references (sha256 recorded in packages/assets/ml/models.md)
+packages/assets/ml/*.json
+packages/analysis-web/test/fixtures/ml/*.json

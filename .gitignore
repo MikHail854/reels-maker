@@ -36,3 +36,6 @@ spikes/**/results/
 # Offline tool caches (downloaded datasets)
 tools/geo/.cache/
 tools/geo/.venv/
+
+# Shipped model weights (tools/ml/install_app_models.py), served same-origin under /models/
+apps/web/public/models/

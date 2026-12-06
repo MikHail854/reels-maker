@@ -208,6 +208,10 @@ EXPECTED_SHA256: dict[str, str] = {
         "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
     "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite":
         "b4578f35940bf5a1a655214a1cce5cab13eba73c1297cd78e1a04c2380b0152f",
+    # T14: shipped face detector (full-range); also on HF litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range
+    # @6bc74b6a14695b84caafcfb763b14ee633f02f60 with the same sha256 (checked 2026-12-06).
+    "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_full_range/float16/1/blaze_face_full_range.tflite":
+        "3698b18f063835bc609069ef052228fbe86d9c9a6dc8dcb7c7c2d69aed2b181b",
     "https://raw.githubusercontent.com/LAION-AI/aesthetic-predictor/6d122adad522ab246644d9dc1c6d7a3810ee255f/sa_0_4_vit_b_32_linear.pth":
         "c7b14cead230694acc7b9447974d3cad78003c72da032e402a303b6c2429e85f",
 }

@@ -27,6 +27,7 @@ const ALLOWED_WEB_CROSS_IMPORTS = {
 const CONFIG_FILES = [
   '**/vite.config.ts',
   '**/vitest.config.ts',
+  '**/vitest.browser.config.ts',
   'playwright.config.ts',
   'eslint.config.js',
 ];
