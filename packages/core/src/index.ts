@@ -3,6 +3,7 @@ export * from './chapters/naming';
 export * from './chapters/segment';
 export * from './constants';
 export * from './dedupe/exactDup';
+export * from './dedupe/nearDup';
 export * from './ingest/limit';
 export * from './junk/junkRules';
 export * from './looks/looks';

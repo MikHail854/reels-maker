@@ -199,13 +199,15 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Notes for T17–T19 (from T16):** API in `@trip-pack/core`: `sharpnessP95(values)` (nearest-rank, nulls ignored) + `sharpnessNorm(s, p95)` (null-safe; p95 ≤ 0 → 1); `qualityScore(features, sharpnessNorm)` (Σw·m/Σw, no metrics → 0); `tier1Junk`/`tier1Suspect` (before tier 2), `tier2Junk`, `classifyJunk → JunkVerdict`. T18 adds `TripPlan.suspects` using `SuspectReason`. T19: P95 over all trip photos with tier-2 sharpness (prd 3.3). Deferred test nits: exposure null + low colorfulness; P95 rank-boundary case.
 
 ## Task 17: core — near-duplicates and bursts
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 16
 **Files:**
 - NEW: `packages/core/src/dedupe/nearDup.ts` — time window, similarity, union-find, winner, alternates (prd 3.4)
 - NEW: `packages/core/test/nearDup.test.ts` — chains (A~B~C), 120 s boundary, dHash-only fallback, 3000-item performance (< 200 ms)
 **Done when:** grouping correct incl. transitive chains; performance target met.
 **Notes from T3:** prd 3.4 thresholds are now **60 s, cos ≥ 0.93, dHash ≤ 16** (boundary tests at 60 s and 16, not 120 s / 8).
+
+**Notes for T18–T19 (from T17):** API `findNearDuplicates(NearDupCandidate[]) → { groups, duplicates, keptIds }` (all lists chronological). Caller passes only dated, non-excluded photos with unique ids and finite `quality` (`qualityScore`). T19: re-run after tier 2, since quality changes once tier-2 metrics exist. T18: chapter alternates = `duplicates[].itemId`, sorted by quality desc from T18's own input (quality is not in the result). Embedding dimension mismatch → that pair uses dHash only.
 
 ## Task 18: core — carousels (chapters + trip summary), framing, color, plan build and overrides
 **Status:** TODO
@@ -303,11 +305,11 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 13 | Analysis: embeddings, zero-shot, aesthetics | MVP-1 | 5 | DONE | 100% |
 | 14 | Analysis: faces | MVP-1 | 5 | DONE | 100% |
 | 15 | Export: ZIP, directory, originals | MVP-1 | 5 | DONE | 100% |
-| 16 | core: quality + junk | MVP-1 | 6 | TODO | 0% |
-| 17 | core: near-duplicates | MVP-1 | 7 | TODO | 0% |
+| 16 | core: quality + junk | MVP-1 | 6 | DONE | 100% |
+| 17 | core: near-duplicates | MVP-1 | 7 | DONE | 100% |
 | 18 | core: carousels + summary + plan + overrides | MVP-1 | 8 | TODO | 0% |
 | 19 | Pipeline orchestration | MVP-1 | 9 | TODO | 0% |
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **68%** |
+| | **TOTAL** | | | | **77%** |
