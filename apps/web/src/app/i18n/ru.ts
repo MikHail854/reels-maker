@@ -1,16 +1,325 @@
-/** Russian UI dictionary: the only source of user-facing strings. */
+/**
+ * Russian UI dictionary: the only source of user-facing strings (reels-conventions §3, §5).
+ * Error messages are keyed by `ErrorCode` (prd §4); some codes have per-detail variants
+ * (`E_MODEL_LOAD_FAILED` faces vs embedding, `E_STORAGE_QUOTA` per `details.reason`,
+ * `E_EXPORT_FAILED` per `details.reason`) — {@link errorText} picks the variant.
+ *
+ * Placeholders: `{name}` is replaced by `params.name` in {@link t}.
+ */
+import type { AppError, Look } from '@trip-pack/core';
+
+import { modelKindOf } from '../errorKinds';
+
 export const ru = {
   'app.title': 'Trip Pack',
   'app.tagline':
     'Загрузи всю поездку — получи готовый контент. Всё обрабатывается в браузере, файлы никуда не уходят.',
-  'env.isolation.enabled': 'Изоляция страницы включена: многопоточная обработка доступна.',
-  'env.isolation.disabled':
-    'Изоляция страницы выключена (нет заголовков COOP/COEP): многопоточная обработка недоступна.',
+  'app.nav.back': 'Назад',
+  'app.nav.about': 'О программе',
+  'app.restart': 'Начать заново',
+
+  // --- prd §4 error table ---
+  'error.E_UNSUPPORTED_BROWSER':
+    'Браузер не поддерживается. Используйте актуальный Chrome или Edge',
+  'error.E_TOO_MANY_FILES': 'Взяли первые 3000 файлов из {n}',
+  'error.E_FILE_TOO_LARGE': 'Файл слишком большой',
+  'error.E_DECODE_FAILED': 'Не удалось прочитать файл',
+  'error.E_NO_VALID_MEDIA': 'Нет подходящих фото и видео',
+  'error.E_MODEL_LOAD_FAILED': 'ИИ-модель недоступна — отбор будет проще',
+  'error.E_MODEL_LOAD_FAILED.faces': 'Модель лиц недоступна — лица не учитываются',
+  'error.E_STORAGE_QUOTA': 'Не хватает места для кэша — повторный анализ будет дольше',
+  'error.E_STORAGE_QUOTA.quota': 'Не хватает места для кэша — повторный анализ будет дольше',
+  'error.E_STORAGE_QUOTA.unavailable':
+    'Кэш недоступен (приватный режим или запрет браузера) — повторный анализ будет дольше',
+  'error.E_STORAGE_QUOTA.blocked':
+    'Кэш занят другой вкладкой Trip Pack — закройте её, чтобы анализ сохранялся',
+  'error.E_STORAGE_QUOTA.lost': 'Браузер очистил кэш — часть анализа повторится',
+  'error.E_STORAGE_QUOTA.failed': 'Не удалось сохранить кэш — повторный анализ будет дольше',
+  'error.E_OUT_OF_MEMORY': 'Не хватило памяти. Выберите меньше файлов или закройте вкладки',
+  'error.E_EXPORT_FAILED': 'Не удалось сохранить: {reason}',
+  'error.E_CANCELLED': 'Отменено',
+  'error.E_INTERNAL': 'Что-то пошло не так',
+  'error.id': 'Код ошибки: {id}',
+  'error.dismiss': 'Скрыть',
+
+  // --- E_EXPORT_FAILED reasons (export-web ExportFailureReason, prd 3.12.4) ---
+  'export.reason.permission': 'нет доступа к папке',
+  'export.reason.quota': 'не хватает места на диске',
+  'export.reason.not_found': 'папка или файл не найдены',
+  'export.reason.file_exists': 'файл с таким именем уже существует',
+  'export.reason.name_conflict': 'конфликт имён в папке',
+  'export.reason.source_unreadable': 'исходный файл недоступен',
+  'export.reason.decode_failed': 'не удалось прочитать фото',
+  'export.reason.webgl_context_lost': 'сбой видеокарты при отрисовке',
+  'export.reason.no_directory_api': 'браузер не умеет сохранять в папку',
+  'export.reason.name_exhausted': 'не удалось подобрать имя папки',
+  'export.reason.write_failed': 'ошибка записи',
+  'export.reason.unknown': 'неизвестная ошибка',
+
+  // --- Unsupported (prd §4, §5) ---
+  'unsupported.title': 'Браузер не поддерживается',
+  'unsupported.missing': 'Не хватает возможностей браузера: {list}',
+
+  // --- Pick (prd 3.1.1, §5) ---
+  'pick.title': 'Выберите фото и видео поездки',
+  'pick.privacy': 'Файлы не покидают устройство',
+  'pick.folder': 'Выбрать папку',
+  'pick.files': 'Выбрать файлы',
+  'pick.drop': 'Или перетащите сюда файлы и папки',
+  'pick.reading': 'Читаем список файлов…',
+  'pick.selected': 'Выбрано файлов: {n}',
+  'pick.unreadable': 'Не удалось прочитать файлов или папок: {n}',
+  'pick.mobileHint': 'На телефоне выбирайте до 500 файлов — иначе может не хватить памяти',
+  'pick.mobileTooMany': 'Выбрано больше 500 файлов — на телефоне обработка может прерваться',
+  'pick.start': 'Начать',
+  'pick.clear': 'Очистить выбор',
+  'pick.limits': 'До 3000 фото и видео: jpg, heic, png, webp, mp4, mov',
+
+  // --- Settings (prd 2.1, 3.11.4) ---
+  'settings.title': 'Настройки',
+  'settings.dateFrom': 'С даты',
+  'settings.dateTo': 'По дату',
+  'settings.dateHint': 'Пусто — все даты',
+  'settings.carouselSize': 'Фото в карусели',
+  'settings.look': 'Цвет',
+  'settings.rebuild': 'Пересобрать',
+  'settings.apply': 'Применить',
+  'settings.invalid.dateRange': 'Дата начала позже даты конца',
+  'settings.invalid.carouselSize': 'Размер карусели — от 3 до 20 фото',
+  'settings.invalid': 'Некорректные настройки',
+  'look.natural': 'Естественный',
+  'look.warm': 'Тёплый',
+  'look.cinematic': 'Кино',
+  'look.film': 'Плёнка',
+
+  // --- Processing (prd §5: live progress and partial results) ---
+  'processing.title': 'Обрабатываем поездку',
+  'processing.cancel': 'Отменить',
+  'processing.stage.ingest': 'Чтение файлов',
+  'processing.stage.hash': 'Поиск точных копий',
+  'processing.stage.analysis': 'Анализ фото (качество, дубли, лица)',
+  'processing.stage.plan': 'Главы и карусели',
+  'processing.stage.waiting': 'Ожидание',
+  'processing.stage.done': 'Готово',
+  'processing.count': '{done} из {total}',
+  'processing.fromCache': 'Из кэша: {n}',
+  'processing.partial.chapters': 'Найдено глав: {n}',
+  'processing.partial.analyzed': 'Проанализировано: {done} из {total}',
+  'processing.partial.excluded': 'Отсеяно: {n}',
+  'processing.keepOpen': 'Не закрывайте вкладку — всё считается на этом устройстве',
+
+  // --- Summary counts (prd 3.1.2) ---
+  'summary.skippedOther': 'Пропущено {n} файлов другого типа',
+
+  // --- Review (T20b, prd 3.11.1–3.11.6) ---
+  'review.summaryBadge': 'Итоги поездки',
+  'review.counts': 'Фото: {photos} · Видео: {videos} · Исключено: {excluded}',
+  'review.noCarousel': 'Меньше 3 фото — карусель не собрана, фото сохранятся как оригиналы',
+  'review.rename': 'Название главы',
+  'review.excludeFromExport': 'Не сохранять эту карусель',
+  'review.carousel': 'Карусель: {n} фото',
+  'review.slide': 'Слайд {n} из {total}',
+  'review.cover': 'Обложка',
+  'review.slide.left': 'Сдвинуть влево',
+  'review.slide.right': 'Сдвинуть вправо',
+  'review.slide.setCover': 'Сделать обложкой',
+  'review.slide.fit': 'Целиком с размытым фоном',
+  'review.slide.toFit': 'Показать целиком с размытым фоном',
+  'review.slide.toCrop': 'Кадрировать 4:5',
+  'review.slide.replace': 'Заменить',
+  'review.slide.remove': 'Убрать из карусели',
+  'review.dragHint': 'Перетащите слайды или используйте кнопки ← →; ★ — обложка',
+  'review.photo.open': 'Открыть фото {n}',
+  'review.photos.show': 'Все фото главы ({n})',
+  'review.photos.hide': 'Скрыть фото',
+  'review.photos.more': 'Показать ещё',
+  'review.alternates.title': 'Заменить слайд',
+  'review.alternates.empty': 'Нет других фото для замены',
+  'review.alternates.choose': 'Выбрать',
+  'review.alternates.use': 'Поставить в карусель',
+  'review.alternates.nearDuplicate': 'Похожее',
+  'review.alternates.close': 'Закрыть',
+  'review.suspects.title': 'Возможно, документы',
+  'review.suspects.hint': 'Эти фото не попадают в карусели, пока вы не решите',
+  'review.suspects.confirm': 'Это документ — исключить',
+  'review.suspects.keep': 'Оставить',
+  'review.suspects.confirmAll': 'Исключить все',
+  'review.undated': 'Без даты съёмки: {n} — дата взята из файла и может быть неточной',
+  'review.nav.excluded': 'Исключённые ({n})',
+  'review.settings': 'Настройки и пересборка',
+
+  // --- Full-screen preview (T20b, prd 3.11.5) ---
+  'viewer.title': 'Просмотр фото',
+  'viewer.close': 'Закрыть',
+  'viewer.prev': 'Предыдущее фото',
+  'viewer.next': 'Следующее фото',
+  'viewer.zoomIn': 'Увеличить',
+  'viewer.zoomOut': 'Уменьшить',
+  'viewer.position': '{n} из {total}',
+  'viewer.loading': 'Загрузка…',
+
+  // --- Placeholders (replaced by T20b / T20c) ---
+  'review.title': 'Результат',
+  'excluded.title': 'Исключённые',
+  'export.title': 'Сохранение',
+  'about.title': 'О программе',
+
+  // --- Excluded bin (T20c, prd 3.11.3) ---
+  'excluded.intro':
+    'Сюда попали фото, которые не вошли в результат. Это только пометка — файлы на устройстве не меняются.',
+  'excluded.empty': 'Ничего не исключено',
+  'excluded.total': 'Исключено: {n}',
+  'excluded.reason.near_duplicate': 'Дубли кадров',
+  'excluded.reason.blurry': 'Размытые',
+  'excluded.reason.dark': 'Тёмные',
+  'excluded.reason.accidental': 'Случайные кадры',
+  'excluded.reason.screenshot': 'Скриншоты',
+  'excluded.reason.document': 'Документы',
+  'excluded.reason.exact_duplicate': 'Точные копии файлов',
+  'excluded.reason.unsupported': 'Неподдерживаемые или слишком большие файлы',
+  'excluded.reason.decode_failed': 'Не удалось прочитать',
+  'excluded.reason.out_of_range': 'Вне выбранных дат',
+  'excluded.restoreHint': 'Возвращённое фото попадёт в свою главу, но не в карусель автоматически',
+  'excluded.readonlyHint': 'Эти файлы не обрабатываются, вернуть их нельзя',
+  'excluded.outOfRange': 'Файлов вне выбранных дат: {n}. Чтобы их учесть, измените даты поездки',
+  'excluded.restore': 'Вернуть',
+  'excluded.restoreLabel': 'Вернуть {name}',
+  'excluded.restored': 'Возвращено: {name}',
+  'excluded.duplicateOf': 'дубль кадра',
+  'excluded.winner': 'оставлен: {name}',
+  'excluded.copyOf': 'копия файла {name}',
+  'excluded.showMore': 'Показать ещё ({n})',
+  'excluded.thumbLabel': '{name} — {reason}',
+  'excluded.thumb.video': 'Видео',
+  'excluded.thumb.none': 'Нет превью',
+  'excluded.unknownFile': 'файл',
+
+  // --- Export dialog (T20c, prd 2.4, 3.12) ---
+  'export.target': 'Куда сохранить',
+  'export.target.zip': 'ZIP-архив',
+  'export.target.zipHint': 'Один файл в «Загрузках»',
+  'export.target.directory': 'В папку',
+  'export.target.directoryHint':
+    'В выбранной папке появится новая папка поездки, существующие файлы не меняются',
+  'export.target.noDirectory':
+    'Сохранение в папку и оригиналы по главам доступны в Chrome и Edge на компьютере',
+  'export.originals': 'Оригиналы по папкам глав',
+  'export.originalsHint': 'Копии исходных файлов без изменений; исключённые не копируются',
+  'export.videos': 'вместе с видео',
+  'export.name': 'Название поездки',
+  'export.nameHint': 'Так будет называться архив или папка',
+  'export.summary.title': 'Будет сохранено',
+  'export.summary.carousels': 'Каруселей: {n}',
+  'export.summary.slides': 'Слайдов JPEG 1080×1350: {n}',
+  'export.summary.originals': 'Оригиналов: {n}',
+  'export.summary.skipped': 'Не сохраняются (вы исключили): {n}',
+  'export.summary.nothing': 'Нечего сохранять',
+  'export.privacy': 'Всё сохраняется только на этом устройстве; в JPEG нет метаданных и геолокации',
+  'export.start': 'Сохранить',
+  'export.preparing': 'Готовим…',
+  'export.progress': 'Сохранено {done} из {total}',
+  'export.cancel': 'Отменить',
+  'export.done': 'Готово',
+  'export.done.zip': 'Архив «{name}» скачивается — файлов: {n}',
+  'export.done.directory': 'Записано в папку «{name}» — файлов: {n}',
+  'export.cancelled': 'Сохранение отменено',
+  'export.partial': 'Уже записанные файлы остались в папке «{name}»',
+  'export.again': 'Сохранить ещё раз',
+  'export.retry': 'Попробовать снова',
+  'export.toReview': 'К результату',
+
+  // --- About (T20c, prd 3.10, licences) ---
+  'about.purpose':
+    'Trip Pack разбирает всю поездку: убирает дубли и неудачные кадры, делит поездку на главы и собирает готовые карусели и отсортированные оригиналы.',
+  'about.privacy.title': 'Приватность',
+  'about.privacy':
+    'Файлы не покидают устройство: всё считается в браузере, без аккаунтов и серверов. Фото, видео, координаты и метаданные никуда не отправляются.',
+  'about.readonly':
+    'Исходные файлы только читаются: приложение их не меняет, не перемещает и не удаляет.',
+  'about.cache': 'Результаты анализа хранятся в кэше браузера на этом устройстве.',
+  'about.licenses.title': 'Данные, модели и лицензии',
+  'about.libraries.title': 'Библиотеки',
+  'about.notice.geonames':
+    'Названия городов и стран для глав. Данные GeoNames (geonames.org) изменены: оставлены нужные поля, добавлены русские названия, формат перекодирован.',
+  'about.notice.clip':
+    'Распознавание содержания фото (скриншоты, документы, похожие кадры). Карточка модели называет «развёрнутое использование» вне рамок — это не часть лицензии MIT; решение будет пересмотрено до публичного запуска.',
+  'about.notice.aesthetic': 'Оценка привлекательности кадра.',
+  'about.notice.faces': 'Поиск лиц, улыбок и открытых глаз.',
+  'about.notice.mediapipe': 'Среда выполнения моделей лиц (с файлом NOTICE пакета).',
+  'about.notice.onnx': 'Среда выполнения модели CLIP.',
+  'about.notice.libheif':
+    'Чтение HEIC там, где браузер не умеет. Загружается отдельным модулем; исходный код и тексты лицензий — по ссылкам.',
+  'about.notice.luts': 'Цветовые стили — собственная работа, общественное достояние.',
+  'about.notice.library': 'Используется в приложении.',
+  'about.link.source': 'Источник',
+  'about.link.sourceOf': 'Исходный код {name}',
+  'about.link.license': 'Лицензия',
+  'about.link.notice': 'NOTICE',
+  'about.link.lgplText': 'Текст LGPL-3.0',
+  'about.link.gplText': 'Текст GPL-3.0',
 } as const satisfies Record<string, string>;
 
+/** A dictionary key. */
 export type MessageKey = keyof typeof ru;
 
-/** Returns the Russian string for `key`. */
-export function t(key: MessageKey): string {
-  return ru[key];
+/** Values substituted for `{name}` placeholders. */
+export type MessageParams = Readonly<Record<string, string | number>>;
+
+/** Returns the Russian string for `key` with `{name}` placeholders filled from `params`. */
+export function t(key: MessageKey, params?: MessageParams): string {
+  const text: string = ru[key];
+  if (params === undefined) return text;
+  return text.replace(/\{(\w+)\}/g, (match, name: string) => {
+    const value = params[name];
+    return value === undefined ? match : String(value);
+  });
+}
+
+/** Dictionary key of a look (prd 2.1). */
+export function lookKey(look: Look): MessageKey {
+  return `look.${look}`;
+}
+
+function hasKey(key: string): key is MessageKey {
+  return Object.hasOwn(ru, key);
+}
+
+function detail(error: AppError, name: string): string | undefined {
+  const value = error.details?.[name];
+  return value === undefined || value === null ? undefined : String(value);
+}
+
+function exportReasonText(error: AppError): string {
+  const key = `export.reason.${detail(error, 'reason') ?? 'unknown'}`;
+  return t(hasKey(key) ? key : 'export.reason.unknown');
+}
+
+/**
+ * User-facing text of an error (prd §4): the code's message, the variant chosen by the details
+ * (faces model, storage reason, export reason), the analysable count N of `E_TOO_MANY_FILES`.
+ * The `E_INTERNAL` error id is not included — see {@link errorIdText}.
+ */
+export function errorText(error: AppError): string {
+  switch (error.code) {
+    case 'E_TOO_MANY_FILES':
+      return t('error.E_TOO_MANY_FILES', { n: detail(error, 'total') ?? '?' });
+    case 'E_MODEL_LOAD_FAILED':
+      return modelKindOf(error) === 'faces'
+        ? t('error.E_MODEL_LOAD_FAILED.faces')
+        : t('error.E_MODEL_LOAD_FAILED');
+    case 'E_STORAGE_QUOTA': {
+      const key = `error.E_STORAGE_QUOTA.${detail(error, 'reason') ?? ''}`;
+      return t(hasKey(key) ? key : 'error.E_STORAGE_QUOTA');
+    }
+    case 'E_EXPORT_FAILED':
+      return t('error.E_EXPORT_FAILED', { reason: exportReasonText(error) });
+    default:
+      return t(`error.${error.code}` as const);
+  }
+}
+
+/** «Код ошибки: …» for errors that carry `details.errorId` (prd §4: E_INTERNAL), else null. */
+export function errorIdText(error: AppError): string | null {
+  const id = detail(error, 'errorId');
+  return id === undefined ? null : t('error.id', { id });
 }

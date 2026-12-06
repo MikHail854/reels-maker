@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./luts/*.cube": "./luts/*.cube",
     "./geo/cities.bin": "./geo/cities.bin",
-    "./ml/*.json": "./ml/*.json"
+    "./ml/*.json": "./ml/*.json",
+    "./licenses/*.txt": "./licenses/*.txt"
   },
   "scripts": {
     "lint": "eslint . --max-warnings 0",

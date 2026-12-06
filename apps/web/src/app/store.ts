@@ -1,0 +1,448 @@
+/**
+ * App state (Zustand, reels-conventions §5): screen routing, request settings, the trip run and its
+ * session, overrides, errors and warnings. Media work happens in `src/pipeline/*`; this store only
+ * orchestrates it. Create one with {@link createAppStore} (tests inject fake {@link StoreDeps});
+ * the app uses the {@link appStore} singleton through {@link useApp}.
+ *
+ * State (see {@link AppState}):
+ * - `screen` + `go(screen)` / `back()`: routing (`review`/`excluded`/`export` need a session, else
+ *   `pick`; `unsupported` is final).
+ * - `picked` (+ `pickSkippedUnreadable`): the files of the next / current run (prd 3.1.1).
+ * - `settings`: request settings (prd 2.1) — always valid; an invalid change sets `validation`
+ *   (a dictionary key) and leaves `settings` unchanged.
+ * - `running`, `progress`, `draft`: the run in flight (prd §5: live progress, partial results).
+ * - `exporting`: an export is running (set by the Export screen; the header hides «О программе»
+ *   and the page asks before unloading, prd 3.12.3).
+ * - `session`, `applied` (effective plan + `skipCarousels`), `plan` (= `applied.plan`),
+ *   `overrides` (prd 2.3).
+ * - `error`: blocking AppError (prd §4; `E_INTERNAL` carries `details.errorId`); `warnings`:
+ *   deduplicated warnings (`E_TOO_MANY_FILES`, `E_MODEL_LOAD_FAILED` embedding/faces,
+ *   `E_STORAGE_QUOTA` per reason, `E_INTERNAL` of a failed overrides save).
+ *
+ * Actions: `setPicked`, `startTrip`, `cancel`, `changeSettings`, `rebuildNewSeed`, `setOverrides`,
+ * `whenOverridesSaved`, `dismissWarning`, `clearValidation`, `trackResource`, `setExporting`, `reset`.
+ *
+ * Components select minimal slices; with Zustand 5 a selector must not build new objects/arrays
+ * on every call (use `useShallow` for tuples).
+ */
+import {
+  type AppError,
+  type AppliedPlan,
+  CAROUSEL_SIZE_DEFAULT,
+  type DateRange,
+  EMPTY_PLAN_OVERRIDES,
+  isAppError,
+  type Look,
+  type PlanOverrides,
+  type TripPlan,
+  tripSettingsSchema,
+} from '@trip-pack/core';
+import { type EssentialFeature, missingEssentials, type PickedFile } from '@trip-pack/media-web';
+import { useStore } from 'zustand';
+import { createStore, type StoreApi } from 'zustand/vanilla';
+
+import { reportRunError } from '../pipeline/errors';
+import {
+  randomSeed,
+  rebuild,
+  type RebuildResult,
+  saveOverrides,
+  type SettingsChange,
+  withOverrides,
+} from '../pipeline/rebuild';
+import {
+  runTrip,
+  type RunTripOptions,
+  type TripDraft,
+  type TripProgress,
+} from '../pipeline/runTrip';
+import type { TripSession } from '../pipeline/session';
+import { warningKey } from './errorKinds';
+import type { MessageKey } from './i18n/ru';
+
+/** App screens (T20). */
+export type Screen =
+  'unsupported' | 'pick' | 'processing' | 'review' | 'excluded' | 'export' | 'about';
+
+/** Screens that show a trip result and need a session. */
+const SESSION_SCREENS: ReadonlySet<Screen> = new Set(['review', 'excluded', 'export']);
+
+/** Request settings (prd 2.1): always valid. */
+export type RequestSettings = {
+  readonly dateRange: DateRange | null;
+  /** 3..20 (prd 2.1). */
+  readonly carouselSize: number;
+  readonly look: Look;
+  /** uint32 (prd 2.1). */
+  readonly seed: number;
+};
+
+/** A deduplicated warning (see `warningKey`). */
+export type WarningEntry = { readonly key: string; readonly error: AppError };
+
+/** Outcome of `changeSettings`: `rebuilt` also covers a change stored before any run. */
+export type SettingsOutcome = 'rebuilt' | 'reingest' | 'invalid' | 'failed';
+
+/** Injectable dependencies (tests fake them; defaults are the real pipeline). */
+export type StoreDeps = {
+  readonly runTrip: (options: RunTripOptions) => Promise<TripSession>;
+  readonly rebuild: (session: TripSession, change: SettingsChange) => RebuildResult;
+  readonly withOverrides: (session: TripSession, overrides: PlanOverrides) => TripSession;
+  readonly saveOverrides: (
+    session: TripSession,
+    onWarning: (warning: AppError) => void,
+  ) => Promise<void>;
+  readonly randomSeed: () => number;
+  /** Essential browser APIs that are missing (prd §4 `E_UNSUPPORTED_BROWSER`). */
+  readonly missingEssentials: () => ReadonlyArray<EssentialFeature>;
+};
+
+/** Real pipeline dependencies. */
+export const DEFAULT_STORE_DEPS: StoreDeps = {
+  runTrip,
+  rebuild,
+  withOverrides,
+  saveOverrides: (session, onWarning) => saveOverrides(session, { onWarning }),
+  randomSeed,
+  missingEssentials: () => missingEssentials(),
+};
+
+/** State of the app store (see the module comment). */
+export type AppState = {
+  readonly screen: Screen;
+  /** Screen to return to from `back()`. */
+  readonly previousScreen: Screen | null;
+  readonly missing: ReadonlyArray<EssentialFeature>;
+  readonly picked: ReadonlyArray<PickedFile>;
+  readonly pickSkippedUnreadable: number;
+  readonly settings: RequestSettings;
+  readonly validation: MessageKey | null;
+  readonly running: boolean;
+  readonly progress: TripProgress | null;
+  readonly draft: TripDraft | null;
+  /** An export is in flight (Export screen, prd 3.12). */
+  readonly exporting: boolean;
+  readonly session: TripSession | null;
+  readonly applied: AppliedPlan | null;
+  /** Effective plan (overrides applied) = `applied.plan`. */
+  readonly plan: TripPlan | null;
+  readonly overrides: PlanOverrides;
+  readonly error: AppError | null;
+  readonly warnings: ReadonlyArray<WarningEntry>;
+};
+
+/** Actions of the app store. */
+export type AppActions = {
+  go: (screen: Screen) => void;
+  back: () => void;
+  setPicked: (picked: ReadonlyArray<PickedFile>, skippedUnreadable?: number) => void;
+  /** Runs the pipeline on `picked` (default: the stored selection) with the current settings. */
+  startTrip: (picked?: ReadonlyArray<PickedFile>) => Promise<void>;
+  /** Aborts the run (workers terminated by the pipeline), releases resources → `pick`. */
+  cancel: () => void;
+  /** prd 3.9.4: rebuild without re-analysis; `reingest` starts a new run (same files). */
+  changeSettings: (change: SettingsChange) => SettingsOutcome;
+  /** "Пересобрать" (prd 3.11.4): new seed, overrides kept. */
+  rebuildNewSeed: () => SettingsOutcome;
+  /** Applies an overrides edit (prd 2.3) and saves it in the background (prd 3.9.2). */
+  setOverrides: (updater: (current: PlanOverrides) => PlanOverrides) => void;
+  /** Resolves when every queued overrides save has finished. */
+  whenOverridesSaved: () => Promise<void>;
+  dismissWarning: (key: string) => void;
+  clearValidation: () => void;
+  /** Registers a cleanup (object URL revoke, decoder dispose) run on cancel / reset / new run. */
+  trackResource: (dispose: () => void) => () => void;
+  /** Marks an export as running / finished (Export screen `run` / `finally`). */
+  setExporting: (exporting: boolean) => void;
+  /** Back to `pick` with nothing selected; everything released (prd 3.13). */
+  reset: () => void;
+};
+
+/** The whole store. */
+export type AppStore = AppState & AppActions;
+
+function initialSettings(seed: number): RequestSettings {
+  return { dateRange: null, carouselSize: CAROUSEL_SIZE_DEFAULT, look: 'natural', seed };
+}
+
+/** Empty run / result part of the state. */
+const NO_RUN = {
+  running: false,
+  progress: null,
+  draft: null,
+  exporting: false,
+  session: null,
+  applied: null,
+  plan: null,
+  overrides: EMPTY_PLAN_OVERRIDES,
+  error: null,
+  warnings: [],
+  validation: null,
+} as const satisfies Partial<AppState>;
+
+function sessionState(session: TripSession) {
+  return {
+    session,
+    applied: session.applied,
+    plan: session.applied.plan,
+    overrides: session.overrides,
+    settings: {
+      dateRange: session.settings.dateRange,
+      carouselSize: session.settings.carouselSize,
+      look: session.settings.look,
+      seed: session.settings.seed,
+    },
+  };
+}
+
+/** True when `o` holds no user edit. */
+function isEmptyOverrides(o: PlanOverrides): boolean {
+  return (
+    Object.keys(o.carousels).length === 0 &&
+    o.restored.length === 0 &&
+    o.clearedSuspects.length === 0 &&
+    o.confirmedSuspects.length === 0
+  );
+}
+
+function invalidKey(change: SettingsChange): MessageKey {
+  if (change.dateRange !== undefined) return 'settings.invalid.dateRange';
+  if (change.carouselSize !== undefined) return 'settings.invalid.carouselSize';
+  return 'settings.invalid';
+}
+
+/** Creates an app store; `deps` override the real pipeline (tests). */
+export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore> {
+  const d: StoreDeps = { ...DEFAULT_STORE_DEPS, ...deps };
+  let controller: AbortController | null = null;
+  let runId = 0;
+  const resources = new Set<() => void>();
+  let dismissed = new Set<string>();
+  let pendingSave: TripSession | null = null;
+  let saving: Promise<void> | null = null;
+
+  return createStore<AppStore>()((set, get) => {
+    const missing = d.missingEssentials();
+
+    function addWarning(error: AppError): void {
+      const key = warningKey(error);
+      if (dismissed.has(key) || get().warnings.some((w) => w.key === key)) return;
+      set({ warnings: [...get().warnings, { key, error }] });
+    }
+
+    function releaseResources(): void {
+      const disposers = [...resources];
+      resources.clear();
+      for (const dispose of disposers) {
+        try {
+          dispose();
+        } catch (error) {
+          reportRunError(error, 'resource release'); // logged once; release continues
+        }
+      }
+    }
+
+    /** Aborts the run in flight (its late result is ignored) and releases resources. */
+    function stopRun(): void {
+      runId++;
+      controller?.abort();
+      controller = null;
+      releaseResources();
+      dismissed = new Set();
+    }
+
+    function fail(error: unknown, context: string): void {
+      set({ error: reportRunError(error, context), running: false });
+    }
+
+    /** Saves queued overrides one at a time; the latest edit wins (prd 3.9.2). */
+    async function drainSaves(): Promise<void> {
+      await Promise.resolve(); // `saving` is assigned before the loop can finish
+      while (pendingSave !== null) {
+        const session = pendingSave;
+        pendingSave = null;
+        try {
+          await d.saveOverrides(session, addWarning);
+        } catch (error) {
+          addWarning(reportRunError(error, 'overrides save')); // edits stay in memory
+        }
+      }
+      saving = null;
+    }
+
+    /**
+     * A re-ingest (widened date range) changes the item set and so the overrides key (prd 3.9.2):
+     * the new session's stored overrides win when present, else the current edits carry over —
+     * prd 2.3: regeneration keeps overrides while their items exist (the core applier ignores
+     * entries of missing items). Carried overrides are saved under the new key.
+     */
+    function carryOverrides(session: TripSession, carried: PlanOverrides | null): TripSession {
+      if (carried === null || isEmptyOverrides(carried) || !isEmptyOverrides(session.overrides)) {
+        return session;
+      }
+      const next = d.withOverrides(session, carried);
+      pendingSave = next;
+      saving ??= drainSaves();
+      return next;
+    }
+
+    async function startTrip(
+      pickedArg?: ReadonlyArray<PickedFile>,
+      carried: PlanOverrides | null = null,
+    ): Promise<void> {
+      if (get().screen === 'unsupported') return;
+      const picked = pickedArg ?? get().picked;
+      if (picked.length === 0) return;
+      stopRun();
+      const id = runId;
+      const run = new AbortController();
+      controller = run;
+      set({ ...NO_RUN, picked, screen: 'processing', previousScreen: null, running: true });
+      try {
+        const ran = await d.runTrip({
+          picked,
+          settings: get().settings,
+          signal: run.signal,
+          onProgress: (progress) => {
+            if (id === runId) set({ progress });
+          },
+          onDraft: (draft) => {
+            if (id === runId) set({ draft });
+          },
+          onWarning: (warning) => {
+            if (id === runId) addWarning(warning);
+          },
+        });
+        if (id !== runId) return;
+        controller = null;
+        const session = carryOverrides(ran, carried);
+        session.warnings.forEach(addWarning);
+        set({ ...sessionState(session), running: false, progress: null, screen: 'review' });
+      } catch (error) {
+        if (id !== runId) return; // cancelled or superseded: already handled
+        controller = null;
+        if (isAppError(error) && error.code === 'E_CANCELLED') {
+          set({ ...NO_RUN, screen: 'pick' });
+          return;
+        }
+        fail(error, 'trip run');
+      }
+    }
+
+    function changeSettings(change: SettingsChange): SettingsOutcome {
+      const { session, settings } = get();
+      if (session === null) {
+        const parsed = tripSettingsSchema.safeParse({ ...settings, ...change });
+        if (!parsed.success) {
+          set({ validation: invalidKey(change) });
+          return 'invalid';
+        }
+        set({ settings: parsed.data, validation: null });
+        return 'rebuilt';
+      }
+      let result: RebuildResult;
+      try {
+        result = d.rebuild(session, change);
+      } catch (error) {
+        fail(error, 'plan rebuild');
+        return 'failed';
+      }
+      if (result.kind === 'invalid') {
+        set({ validation: invalidKey(change) });
+        return 'invalid';
+      }
+      if (result.kind === 'reingest') {
+        set({ settings: result.settings, validation: null });
+        void startTrip(get().picked, session.overrides);
+        return 'reingest';
+      }
+      set({ ...sessionState(result.session), validation: null });
+      return 'rebuilt';
+    }
+
+    function setOverrides(updater: (current: PlanOverrides) => PlanOverrides): void {
+      const { session } = get();
+      if (session === null) return;
+      let next: TripSession;
+      try {
+        next = d.withOverrides(session, updater(session.overrides));
+      } catch (error) {
+        fail(error, 'overrides');
+        return;
+      }
+      set(sessionState(next));
+      pendingSave = next;
+      saving ??= drainSaves();
+    }
+
+    function go(screen: Screen): void {
+      const { screen: current, session } = get();
+      if (current === 'unsupported' || screen === 'unsupported' || screen === current) return;
+      const target = SESSION_SCREENS.has(screen) && session === null ? 'pick' : screen;
+      set({ screen: target, previousScreen: current });
+    }
+
+    return {
+      ...NO_RUN,
+      screen: missing.length > 0 ? 'unsupported' : 'pick',
+      previousScreen: null,
+      missing,
+      picked: [],
+      pickSkippedUnreadable: 0,
+      settings: initialSettings(d.randomSeed()),
+      go,
+      back: () => {
+        const { previousScreen, session } = get();
+        go(previousScreen ?? (session === null ? 'pick' : 'review'));
+      },
+      setPicked: (picked, skippedUnreadable = 0) => {
+        set({ picked, pickSkippedUnreadable: skippedUnreadable });
+      },
+      startTrip: (picked) => startTrip(picked),
+      cancel: () => {
+        stopRun();
+        set({ ...NO_RUN, screen: 'pick', previousScreen: null });
+      },
+      changeSettings,
+      rebuildNewSeed: () => changeSettings({ seed: d.randomSeed() }),
+      setOverrides,
+      whenOverridesSaved: () => saving ?? Promise.resolve(),
+      dismissWarning: (key) => {
+        dismissed.add(key);
+        set({ warnings: get().warnings.filter((w) => w.key !== key) });
+      },
+      clearValidation: () => {
+        set({ validation: null });
+      },
+      trackResource: (dispose) => {
+        resources.add(dispose);
+        return () => {
+          resources.delete(dispose);
+        };
+      },
+      setExporting: (exporting) => {
+        if (get().exporting !== exporting) set({ exporting });
+      },
+      reset: () => {
+        if (get().screen === 'unsupported') return;
+        stopRun();
+        set({
+          ...NO_RUN,
+          screen: 'pick',
+          previousScreen: null,
+          picked: [],
+          pickSkippedUnreadable: 0,
+          settings: initialSettings(d.randomSeed()),
+        });
+      },
+    };
+  });
+}
+
+/** The app's store. */
+export const appStore = createAppStore();
+
+/** React hook over {@link appStore}; select minimal slices. */
+export function useApp<T>(selector: (state: AppStore) => T): T {
+  return useStore(appStore, selector);
+}

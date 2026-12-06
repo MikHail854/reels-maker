@@ -13,6 +13,7 @@ export default defineProject({
       '@trip-pack/analysis-web > comlink',
       '@trip-pack/analysis-web > idb',
       '@trip-pack/media-web > exifr',
+      '@trip-pack/export-web > client-zip',
       'mediabunny',
     ],
     // libheif's wasm bundle is loaded lazily as-is, never pre-bundled (as in media-web).

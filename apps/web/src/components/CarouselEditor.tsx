@@ -1,0 +1,186 @@
+import type { Carousel, Look } from '@trip-pack/core';
+import { type DragEvent, useState } from 'react';
+
+import { t } from '../app/i18n/ru';
+import { useApp } from '../app/store';
+import { type CarouselKey, moveSlide, removeSlide, setCover, setSlideMode } from '../review/edits';
+import { SlideThumb } from './SlideThumb';
+
+const ICON_BUTTON =
+  'flex h-8 min-w-8 items-center justify-center rounded border border-neutral-300 px-1 text-sm hover:bg-neutral-100 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600';
+
+type CarouselEditorProps = {
+  readonly carouselKey: CarouselKey;
+  readonly carousel: Carousel;
+  readonly look: Look;
+  /** Opens the full-screen preview over the slides at `index`. */
+  readonly onOpenSlide: (index: number) => void;
+  /** Opens the alternates drawer to replace slide `itemId`. */
+  readonly onReplace: (itemId: string) => void;
+};
+
+/**
+ * Carousel editor (prd 3.11.2): a swipeable row of slides rendered like the export (prd 3.11.1);
+ * per slide: move left/right (keyboard alternative to drag), set cover, crop/fit, replace from the
+ * alternates, remove. Slides can also be reordered by drag and drop (pointer devices).
+ */
+export function CarouselEditor({
+  carouselKey,
+  carousel,
+  look,
+  onOpenSlide,
+  onReplace,
+}: CarouselEditorProps) {
+  const setOverrides = useApp((s) => s.setOverrides);
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const order = carousel.slides.map((s) => s.itemId);
+  const total = order.length;
+
+  const move = (from: number, to: number): void => {
+    setOverrides((o) => moveSlide(o, carouselKey, order, from, to));
+  };
+
+  const onDrop = (event: DragEvent<HTMLLIElement>, to: number): void => {
+    event.preventDefault();
+    if (dragFrom !== null) move(dragFrom, to);
+    setDragFrom(null);
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <ol
+        className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2"
+        aria-label={t('review.carousel', { n: total })}
+        data-testid="carousel"
+        data-count={total}
+      >
+        {carousel.slides.map((slide, index) => {
+          const fit = slide.mode === 'fit';
+          return (
+            <li
+              key={slide.itemId}
+              draggable
+              onDragStart={() => {
+                setDragFrom(index);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+              }}
+              onDrop={(e) => {
+                onDrop(e, index);
+              }}
+              onDragEnd={() => {
+                setDragFrom(null);
+              }}
+              className={`flex w-36 shrink-0 snap-start flex-col gap-1 sm:w-44 ${dragFrom === index ? 'opacity-50' : ''}`}
+              data-testid="slide"
+              data-item-id={slide.itemId}
+              data-mode={slide.mode}
+            >
+              <div className="relative">
+                <SlideThumb
+                  slide={slide}
+                  look={look}
+                  label={t('review.slide', { n: index + 1, total })}
+                  onOpen={() => {
+                    onOpenSlide(index);
+                  }}
+                />
+                {index === 0 && (
+                  <span
+                    className="absolute top-1 left-1 rounded bg-neutral-900/80 px-1.5 py-0.5 text-xs text-white"
+                    data-testid="slide-cover-badge"
+                  >
+                    {t('review.cover')}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  disabled={index === 0}
+                  onClick={() => {
+                    move(index, index - 1);
+                  }}
+                  aria-label={t('review.slide.left')}
+                  title={t('review.slide.left')}
+                  data-testid="slide-left"
+                >
+                  ←
+                </button>
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  disabled={index === total - 1}
+                  onClick={() => {
+                    move(index, index + 1);
+                  }}
+                  aria-label={t('review.slide.right')}
+                  title={t('review.slide.right')}
+                  data-testid="slide-right"
+                >
+                  →
+                </button>
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  disabled={index === 0}
+                  onClick={() => {
+                    setOverrides((o) => setCover(o, carouselKey, order, slide.itemId));
+                  }}
+                  aria-label={t('review.slide.setCover')}
+                  title={t('review.slide.setCover')}
+                  data-testid="slide-cover"
+                >
+                  ★
+                </button>
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  aria-pressed={fit}
+                  onClick={() => {
+                    setOverrides((o) =>
+                      setSlideMode(o, carouselKey, slide.itemId, fit ? 'crop' : 'fit'),
+                    );
+                  }}
+                  aria-label={t('review.slide.fit')}
+                  title={t('review.slide.fit')}
+                  data-testid="slide-mode"
+                >
+                  {fit ? '▣' : '⛶'}
+                </button>
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  onClick={() => {
+                    onReplace(slide.itemId);
+                  }}
+                  aria-label={t('review.slide.replace')}
+                  title={t('review.slide.replace')}
+                  data-testid="slide-replace"
+                >
+                  ⇄
+                </button>
+                <button
+                  type="button"
+                  className={ICON_BUTTON}
+                  disabled={total <= 1}
+                  onClick={() => {
+                    setOverrides((o) => removeSlide(o, carouselKey, order, slide.itemId));
+                  }}
+                  aria-label={t('review.slide.remove')}
+                  title={t('review.slide.remove')}
+                  data-testid="slide-remove"
+                >
+                  ✕
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="text-xs text-neutral-500">{t('review.dragHint')}</p>
+    </div>
+  );
+}
