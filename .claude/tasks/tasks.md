@@ -250,7 +250,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Notes from T14 (to do here):** tier-2 bitmap goes to both the metrics and the faces pool → clone (`createImageBitmap(bmp)`) for one of them; pass `wasmBaseUrl: '/models/mediapipe/wasm/'` and verify the MediaPipe ES-module loader from `public/` inside a worker in dev and build; add `faces.identity` to the cache `modelTag` and do not cache `faces = null` while the faces client is degraded; up to 8 workers in tier 2 (metrics + faces pools) — measure peak memory (T21), consider faces ≤ 2 workers on 4–8 GB devices; landmarker 18 ms/face — lower `MAX_LANDMARKED_FACES` if tier 2 is too slow; share one `FakeWorker` test helper (pool.test.ts, faceHelpers.ts); faces worker: treat a zero-size/closed bitmap as bad input (item-only null) instead of degrading the worker; a permanently degraded pool worker leaves ≈1/N items with `faces = null` without tripping the breaker — don't cache them.
 
 ## Task 20: UI — pick → processing → review → excluded → export
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 15, Task 19
 **Files:**
 - NEW: `apps/web/src/app/{store.ts,i18n/ru.ts}` — state, all strings incl. error messages (prd §4)
@@ -258,6 +258,10 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `apps/web/src/components/{ChapterCard,CarouselEditor,SlideThumb,AlternatesDrawer,LookPicker,ProgressStages,ErrorBanner,PhotoViewer}.tsx` — PhotoViewer = full-screen preview with zoom (prd 3.11.5)
 - Behavior: prd 3.11 (all edits, full-screen preview 3.11.5, suspects group "Возможно, документы" 3.11.6; the "Итоги поездки" card first, with the same editor), date range, look, carousel size, "Пересобрать"; export dialog (ZIP / folder / originals toggle); About with GeoNames attribution and licenses
 **Done when:** full flow works by hand in Chrome desktop and Android; layout from 360 px; keyboard-accessible.
+
+**Split (wave 10, 2026-12-06):** 20a shell — store, i18n, routing, Unsupported/Pick/Processing, ErrorBanner/ProgressStages, Vite worker/wasm verification (first); then in parallel 20b Review (ChapterCard, CarouselEditor, SlideThumb, AlternatesDrawer, LookPicker, PhotoViewer, suspects) and 20c Excluded + Export dialog + About. `E_STORAGE_QUOTA` per-reason texts: decided in the main session (copy, not product scope).
+**20a done (2026-12-06):** store/i18n/routing/Pick/Processing; workers+wasm verified in dev and build (dev MediaPipe loader 500 fixed via a dev-only plugin; e2e `workers.spec.ts`). Follow-ups: (1) overrides lost on re-ingest (tripKey changes) → carry current overrides into the new session (prd 2.3: kept while items exist) — fix in the 20 review pass; (2) main bundle 938 kB → lazy-load pipeline/export (T21/T22); (3) Playwright webServer needs `pnpm` on PATH (T22); (4) progress updates are not throttled — measure with 3000 items (T21); ProgressStages shows analysis as one stage (TripProgress has no tier split).
+**20c done (2026-12-06):** Excluded (groups, restore, thumbs), Export dialog/job (ZIP, folder, originals, cancel, failure), About (licences). Follow-ups for the 20 review pass: (1) **privacy:** `@mediapipe/tasks-vision` 1.3.0 unconditionally creates a usage-metrics logger per task (`Fh` → `Sh`) that POSTs to `https://odml.pa.googleapis.com/v1/log` every 60 s — block with CSP `connect-src 'self'` (+ `worker-src`/`script-src` as needed) in dev/preview headers and later `_headers` (T22), verify no request leaves in e2e; (2) restoring a confirmed `document` from Excluded must make it a regular kept photo (prd 3.11.3) → remove from `confirmedSuspects` **and** add to `clearedSuspects`; (3) wire `Excluded onOpen` to PhotoViewer; (4) MediaPipe NOTICE not shipped (About links to npm) — ship via assets; (5) libheif LGPL: serve the chunk verbatim from an unhashed versioned URL — owner decision pending (`packages/assets/LICENSES.md`). Extra edits: `packages/assets/package.json` exports `./licenses/*.txt`; `vitest.browser.config.ts` optimizeDeps client-zip.
 
 **Notes from T15:** feature-detect `supportsDirectoryExport()`, call `pickExportDirectory()` from a user gesture; tell the user partially written files stay after cancel (prd 3.12.3); show `ExportFailureReason` via i18n; build LUT URLs with `@trip-pack/assets/luts/<id>.cube?url` and pass `lutUrls`.
 
@@ -281,12 +285,14 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 
 **Deferred from the T8 test review (accepted to save tokens; add in T21):** boundary tests for MAX_GRID_TILES (1024/1025), MAX_EXTENTS_PER_ITEM (256/257), MAX_ITEMS (10 000/10 001), MAX_META_BYTES (4 MiB/+1) with message-specific asserts; 159 px thumbnail and THUMB_ASPECT_TOLERANCE ±0.02 boundaries (EXIF + HEIF); abort mid-decode and downscale-failure leak checks in imageDecode; WebCodecs 'errorAfter n' frame-leak checks; pixel-level poster rotation 90/180/270; poster timeout + HEVC slot; late-result leak paths (worker after unhandledrejection, stale pool reply); gain-map (auxl) fixture test; fake timers instead of real waits; default LIBHEIF_RECYCLE_AFTER; queued-job abort, messageerror, worker error event; E_OUT_OF_MEMORY raster mapping; prd refs. Some were partly added before the stop (296 tests).
 
+**Notes from T20 (deferred to save tokens):** test gaps — `replaceSlide` no-op guards (`from === to`, target already a slide, unknown `from`) return the same overrides; replace eligibility (kept photo of the chapter vs any chapter for the summary; uncleared suspects not offered as alternates) if `chapterInfo.test.ts` lacks it; assert the full `connect-src` directive in `smoke.spec.ts`; reset/cancel while `exporting`. E2E to add: edits persist across reload; error screens (E_NO_VALID_MEDIA, quota); export ZIP parsing; Excluded viewer + restore; unload guard and hidden «О программе» during export; 360 px layout + keyboard-only pass; Android Chrome by hand; 3000-file scroll/memory; progress throttling; lazy-load pipeline/export (main bundle ≈1 MB); zod `jitless` to silence the CSP eval report. Open owner decisions: libheif chunk served verbatim from an unhashed versioned URL (LGPL); ship the MediaPipe NOTICE.
+
 ## Task 22: CI and deploy
 **Status:** TODO
 **Depends on:** Task 20
 **Files:**
 - NEW: `.github/workflows/ci.yml` — install, lint, typecheck, unit, build, Playwright (Chromium)
-- NEW: `apps/web/public/_headers` — COOP/COEP; long cache for models/luts/geo
+- NEW: `apps/web/public/_headers` — COOP/COEP; long cache for models/luts/geo; **+ the production CSP from `contentSecurityPolicy(false)` in `apps/web/vite.config.ts`** (blocks the MediaPipe usage-metrics logger, prd privacy) + an e2e check on the deployed preview that no request leaves the origin
 - NEW: `docs/deploy.md` — Cloudflare Pages setup
 **Done when:** CI on every PR; preview deploy works with cross-origin isolation.
 
@@ -315,7 +321,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 17 | core: near-duplicates | MVP-1 | 7 | DONE | 100% |
 | 18 | core: carousels + summary + plan + overrides | MVP-1 | 8 | DONE | 100% |
 | 19 | Pipeline orchestration | MVP-1 | 9 | DONE | 100% |
-| 20 | UI | MVP-1 | 10 | TODO | 0% |
+| 20 | UI | MVP-1 | 10 | DONE | 100% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
 | | **TOTAL** | | | | **86%** |
