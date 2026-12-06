@@ -20,12 +20,12 @@ The app's "About / Licences" output must include this entry and both licence tex
 
 | Item | Licence | Shipped as |
 | --- | --- | --- |
-| OpenAI CLIP ViT-B/32 vision tower, int8 ONNX (Xenova export @ `6b7c523`) | MIT ([openai/CLIP](https://github.com/openai/CLIP/blob/main/LICENSE)); model-card caveat "deployed use out of scope" is non-binding — owner decision 2026-12-06: ship in MVP, review before public launch | `/models/clip-b32-openai/vision.quantized.onnx`, same-origin, not committed |
+| OpenAI CLIP ViT-B/32 vision tower, int8 ONNX (Xenova export @ `6b7c523`) | MIT ([openai/CLIP](https://github.com/openai/CLIP/blob/main/LICENSE)); model-card caveat "deployed use out of scope" is non-binding — owner decision 2026-12-06: ship in MVP, review before public launch | `/models/clip-b32-openai/vision.quantized.onnx.part0..3` (24 MiB parts, joined by the loader; T22), same-origin, not committed |
 | LAION-Aesthetics Predictor V1 linear head (ViT-B/32) | MIT ([LAION-AI/aesthetic-predictor](https://github.com/LAION-AI/aesthetic-predictor/blob/main/LICENSE)) | `ml/aesthetic-head.json` |
 | ONNX Runtime Web 1.31.1 | MIT | npm dependency of analysis-web |
 | MediaPipe Face Detector, BlazeFace full-range float16 v1 | Apache-2.0 ([model card](https://huggingface.co/litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range)) | `/models/mediapipe/blaze_face_full_range.tflite`, same-origin, not committed |
 | MediaPipe Face Landmarker float16 v1 (`face_landmarker.task`) | Apache-2.0 ([MediaPipe models](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker#models)) | `/models/mediapipe/face_landmarker.task`, same-origin, not committed |
-| MediaPipe Tasks Vision 1.3.0 (`@mediapipe/tasks-vision`, JS + wasm) | Apache-2.0 | npm dependency of analysis-web; wasm served same-origin under `/models/mediapipe/wasm/` |
+| MediaPipe Tasks Vision 1.3.0 (`@mediapipe/tasks-vision`, JS + wasm) | Apache-2.0 | npm dependency of analysis-web; wasm served same-origin under `/models/mediapipe/wasm-1.3.0/` |
 
 The app's "About / Licences" output must list the models, the head and MediaPipe (with its NOTICE) (app task).
 

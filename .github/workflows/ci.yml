@@ -1,0 +1,163 @@
+name: CI
+
+# Every PR and every push to main: lint, typecheck, unit + browser tests, build, Playwright e2e
+# (Chromium). Then, only when the Cloudflare secrets exist (and never for fork PRs): deploy the
+# build to Cloudflare Pages (production on main, a preview per PR branch) and check the deployed
+# site (cross-origin isolation, CSP, no foreign requests). Setup: docs/deploy.md.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  # A new push to a PR supersedes the old run; runs on main always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+  DO_NOT_TRACK: '1'
+
+jobs:
+  config:
+    name: Deploy gate
+    runs-on: ubuntu-24.04
+    outputs:
+      deploy: ${{ steps.gate.outputs.deploy }}
+      branch: ${{ steps.branch.outputs.branch }}
+    steps:
+      - id: gate
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          if [ "$HAS_TOKEN" = true ] && [ "$HAS_ACCOUNT" = true ] && [ "$FORK_PR" != true ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cloudflare Pages deploy skipped (secrets not set, or a fork PR). See docs/deploy.md."
+          fi
+
+      # Branch names are user input: never interpolate them into a command. Passed via env and
+      # reduced to [A-Za-z0-9._-], ≤ 60 chars (also what Cloudflare accepts as a branch alias).
+      - id: branch
+        env:
+          RAW_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          branch=$(printf '%s' "$RAW_BRANCH" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-60)
+          echo "branch=${branch:-unknown}" >> "$GITHUB_OUTPUT"
+
+  check:
+    name: Lint, typecheck, test, build, e2e
+    needs: config
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: ./.github/actions/setup
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit and browser tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: E2E (Playwright, Chromium)
+        run: pnpm e2e
+        env:
+          CI: 'true'
+          E2E_SKIP_BUILD: '1' # serve the dist of the Build step (playwright.config.ts)
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+      - name: Upload site
+        if: needs.config.outputs.deploy == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: site
+          path: apps/web/dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to Cloudflare Pages
+    needs: [config, check]
+    if: needs.config.outputs.deploy == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-${{ needs.config.outputs.branch }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    outputs:
+      url: ${{ steps.wrangler.outputs.deployment-url }}
+    steps:
+      # No checkout on purpose: wrangler-action installs wrangler with npm into an empty directory
+      # (it cannot `pnpm add` into the workspace root).
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: site
+          path: site
+
+      - id: wrangler
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          packageManager: npm
+          wranglerVersion: '4.171.0'
+          command: >-
+            pages deploy site
+            --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT || 'trip-pack' }}
+            --branch=${{ needs.config.outputs.branch }}
+            --commit-hash=${{ github.event.pull_request.head.sha || github.sha }}
+            --commit-dirty=true
+
+      - name: Summary
+        env:
+          URL: ${{ steps.wrangler.outputs.deployment-url }}
+          ALIAS: ${{ steps.wrangler.outputs.pages-deployment-alias-url }}
+        run: |
+          {
+            echo "### Cloudflare Pages"
+            echo "- Deployment: $URL"
+            if [ -n "$ALIAS" ]; then echo "- Branch alias: $ALIAS"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  verify-deploy:
+    name: Verify deployed site
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: ./.github/actions/setup
+        with:
+          models: 'false'
+
+      - name: Cross-origin isolation, CSP, no foreign requests
+        run: pnpm exec playwright test apps/web/e2e/deployed.spec.ts
+        env:
+          CI: 'true'
+          DEPLOY_URL: ${{ needs.deploy.outputs.url }}

@@ -57,7 +57,7 @@ async function workingDeps(
   const caches = new MemoryCaches();
   let runs = 0;
   const deps: EmbedWorkerDeps = {
-    spec: { ...CLIP_B32_INT8, sha256: sha },
+    spec: { ...CLIP_B32_INT8, sha256: sha, sizeBytes: bytes.byteLength, partBytes: null },
     createRuntime: () =>
       fakeRuntime((input, run) => {
         runs = run + 1;
@@ -117,8 +117,9 @@ describe('startEmbedding', () => {
 
   it('degrades when the model file hash does not match the shipped spec', async () => {
     const { deps } = await workingDeps(); // serves bytes whose sha256 ≠ the shipped spec's
+    const shippedUnsplit = { ...CLIP_B32_INT8, partBytes: null };
 
-    const client = await start({ ...deps, spec: CLIP_B32_INT8 }, shippedAssets());
+    const client = await start({ ...deps, spec: shippedUnsplit }, shippedAssets());
 
     expect(client.warning?.details?.reason).toBe('integrity');
   });

@@ -7,13 +7,17 @@
  *   by `tools/ml/install_app_models.py`) and injects it. No user data is ever sent.
  * - {@link loadModelAsset} is generic (embedding model now, face models in T14): Cache Storage hit
  *   → sha256 check → else fetch → sha256 check → cache. Any failure → `E_MODEL_LOAD_FAILED`.
+ * - Files larger than the static host's per-file limit (Cloudflare Pages: 25 MiB, T22) are served
+ *   split into `<file>.part0..N-1` ({@link ModelSplit}); the loader fetches the parts into one
+ *   preallocated buffer and verifies the sha256 of the whole file. The split is done by
+ *   `tools/ml/install_app_models.py`, so dev, preview and the deployed site share one layout.
  * - {@link loadEmbeddingModel} adds the ONNX session and the load-time self-check; any failure gives
  *   a `degraded` state (embedding / zeroShot / aesthetic = null for every item, prd 3.2.6).
  */
 import { AppError, type ErrorDetails, isAppError } from '@trip-pack/core';
 
 import { type MlAssets, type MlAssetsInput, parseMlAssets } from './embedding/assets';
-import { MODEL_CACHE_NAME } from './embedding/constants';
+import { MODEL_CACHE_NAME, MODEL_PART_BYTES } from './embedding/constants';
 import { Embedder, type OrtRuntime } from './embedding/embedder';
 import type { PreprocessConfig } from './embedding/preprocess';
 import { PROBE_NAMES, probeImage } from './embedding/probes';
@@ -26,7 +30,24 @@ export type ModelAsset = {
   readonly url: string;
   /** Expected sha256 of the file (lowercase hex). */
   readonly sha256: string;
+  /** Served as numbered parts instead of one file (see {@link ModelSplit}). */
+  readonly split?: ModelSplit;
 };
+
+/**
+ * A model file served as `<url>.part0`, `<url>.part1`, … : every part is `partBytes` long except
+ * the last one (the remainder). Concatenated, they are the original file of `sizeBytes`.
+ */
+export type ModelSplit = {
+  readonly sizeBytes: number;
+  readonly partBytes: number;
+};
+
+/** URLs of the parts of a split file, in order (see {@link ModelSplit}). */
+export function modelPartUrls(url: string, split: ModelSplit): string[] {
+  const count = Math.ceil(split.sizeBytes / split.partBytes);
+  return Array.from({ length: count }, (_, i) => `${url}.part${String(i)}`);
+}
 
 /** Subset of `Cache` used here (the real one is assignable). */
 export type CacheLike = {
@@ -115,26 +136,61 @@ async function fromCache(cache: CacheLike, asset: ModelAsset): Promise<ArrayBuff
   return null;
 }
 
+/** Body of one same-origin GET; `E_MODEL_LOAD_FAILED` (http | network) on failure. */
+async function fetchBytes(
+  assetId: string,
+  url: string,
+  options: ModelAssetLoaderOptions,
+): Promise<ArrayBuffer> {
+  const fetchFn = options.fetch ?? fetch;
+  try {
+    const response = await fetchFn(url, options.signal ? { signal: options.signal } : {});
+    if (!response.ok) {
+      throw modelLoadFailed(assetId, 'http', `HTTP ${String(response.status)}`, {
+        details: { status: response.status, url },
+      });
+    }
+    return await response.arrayBuffer();
+  } catch (error) {
+    if (isAborted(options.signal)) throw cancelled();
+    if (isAppError(error)) throw error;
+    throw modelLoadFailed(assetId, 'network', 'fetch failed', { cause: error });
+  }
+}
+
+/**
+ * Fetches the parts of a split file one by one into a single preallocated buffer (peak memory:
+ * the file + one part). A part of the wrong length (e.g. an HTML fallback page) is an integrity
+ * failure.
+ */
+async function fetchParts(
+  asset: ModelAsset,
+  split: ModelSplit,
+  options: ModelAssetLoaderOptions,
+): Promise<ArrayBuffer> {
+  const whole = new Uint8Array(split.sizeBytes);
+  const urls = modelPartUrls(asset.url, split);
+  for (const [index, url] of urls.entries()) {
+    const offset = index * split.partBytes;
+    const expected = Math.min(split.partBytes, split.sizeBytes - offset);
+    const part = await fetchBytes(asset.id, url, options);
+    if (part.byteLength !== expected) {
+      throw modelLoadFailed(asset.id, 'integrity', `part ${String(index)} has a wrong size`, {
+        details: { part: index, expected, actual: part.byteLength },
+      });
+    }
+    whole.set(new Uint8Array(part), offset);
+  }
+  return whole.buffer;
+}
+
 async function fromNetwork(
   asset: ModelAsset,
   options: ModelAssetLoaderOptions,
 ): Promise<ArrayBuffer> {
-  const fetchFn = options.fetch ?? fetch;
-  let response: Response;
-  let bytes: ArrayBuffer;
-  try {
-    response = await fetchFn(asset.url, options.signal ? { signal: options.signal } : {});
-    if (!response.ok) {
-      throw modelLoadFailed(asset.id, 'http', `HTTP ${String(response.status)}`, {
-        details: { status: response.status },
-      });
-    }
-    bytes = await response.arrayBuffer();
-  } catch (error) {
-    if (isAborted(options.signal)) throw cancelled();
-    if (isAppError(error)) throw error;
-    throw modelLoadFailed(asset.id, 'network', 'fetch failed', { cause: error });
-  }
+  const bytes = asset.split
+    ? await fetchParts(asset, asset.split, options)
+    : await fetchBytes(asset.id, asset.url, options);
   const actual = await sha256Hex(bytes);
   if (actual !== asset.sha256) {
     throw modelLoadFailed(asset.id, 'integrity', 'sha256 mismatch', {
@@ -145,8 +201,8 @@ async function fromNetwork(
 }
 
 /**
- * Bytes of a model file: from Cache Storage when present and intact, else fetched, verified and
- * cached. A failing cache write (quota) is ignored: the bytes are still returned.
+ * Bytes of a model file: from Cache Storage when present and intact, else fetched (as parts when
+ * `asset.split` is set), verified and cached under `asset.url`. A failing cache write (quota) is ignored: the bytes are still returned.
  *
  * @throws AppError `E_MODEL_LOAD_FAILED` (`details.reason`: network | http | integrity),
  *   `E_CANCELLED` when `signal` aborts
@@ -178,6 +234,11 @@ export type EmbeddingModelSpec = {
   readonly file: string;
   readonly sha256: string;
   readonly sizeBytes: number;
+  /**
+   * Part size when the file is served split (`<file>.part<i>`, {@link ModelSplit}); null = one
+   * file. Must match the split made by `tools/ml/install_app_models.py`.
+   */
+  readonly partBytes: number | null;
   /** Embedding dimension D. */
   readonly dim: number;
   readonly inputName: string;
@@ -195,6 +256,7 @@ export const CLIP_B32_INT8: EmbeddingModelSpec = {
   file: 'clip-b32-openai/vision.quantized.onnx',
   sha256: '583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299',
   sizeBytes: 89_117_001,
+  partBytes: MODEL_PART_BYTES, // 89 MB > the 25 MiB per-file limit of Cloudflare Pages (T22)
   dim: 512,
   inputName: 'pixel_values',
   outputName: 'image_embeds',
@@ -249,7 +311,14 @@ async function createChecked(
   spec: EmbeddingModelSpec,
 ): Promise<Extract<EmbeddingModelState, { status: 'ready' }>> {
   const assets = parseMlAssets(options.assets, spec);
-  const asset = { id: spec.id, url: modelUrl(options.baseUrl, spec.file), sha256: spec.sha256 };
+  const asset: ModelAsset = {
+    id: spec.id,
+    url: modelUrl(options.baseUrl, spec.file),
+    sha256: spec.sha256,
+    ...(spec.partBytes === null
+      ? {}
+      : { split: { sizeBytes: spec.sizeBytes, partBytes: spec.partBytes } }),
+  };
   const bytes = await loadModelAsset(asset, options);
   let embedder: Embedder;
   try {

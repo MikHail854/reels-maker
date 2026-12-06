@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, type Page, test } from '@playwright/test';
 
 const MODEL = fileURLToPath(
-  new URL('../public/models/clip-b32-openai/vision.quantized.onnx', import.meta.url),
+  new URL('../public/models/clip-b32-openai/vision.quantized.onnx.part0', import.meta.url),
 );
 const PHOTOS = 8;
 
@@ -90,12 +90,12 @@ test.describe('pipeline workers', () => {
     const paths = [...fetched.keys()];
     const ok = (pattern: RegExp) => paths.some((p) => pattern.test(p) && fetched.get(p) === 200);
     expect(ok(/ort-wasm-simd-threaded.*\.wasm$/), `ORT wasm in ${paths.join(', ')}`).toBe(true);
-    expect(ok(/vision\.quantized\.onnx$/)).toBe(true);
+    expect(ok(/vision\.quantized\.onnx\.part\d+$/)).toBe(true);
     expect(
-      ok(/mediapipe\/wasm\/vision_wasm_module_internal\.js$/),
+      ok(/mediapipe\/wasm-[\d.]+\/vision_wasm_module_internal\.js$/),
       [...fetched].map(([p, s]) => `${p} ${String(s)}`).join('\n'),
     ).toBe(true);
-    expect(ok(/mediapipe\/wasm\/vision_wasm_module_internal\.wasm$/)).toBe(true);
+    expect(ok(/mediapipe\/wasm-[\d.]+\/vision_wasm_module_internal\.wasm$/)).toBe(true);
     expect(ok(/blaze_face_full_range\.tflite$/)).toBe(true);
     await expect(
       page.locator('[data-testid="warning"][data-code="E_MODEL_LOAD_FAILED"]'),

@@ -1,0 +1,12 @@
+# Keeps the SHA-pinned GitHub Actions (workflows + .github/actions/setup) up to date.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/setup
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

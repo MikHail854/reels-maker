@@ -24,7 +24,9 @@ import { reportRunError } from './errors';
 /** Same-origin base URL of the model files (`apps/web/public/models/`, T13/T14). */
 export const MODELS_BASE_URL = '/models/';
 /** MediaPipe Tasks Vision wasm folder served from `public/` (T14 note). */
-export const MEDIAPIPE_WASM_BASE_URL = '/models/mediapipe/wasm/';
+// Versioned folder (tools/ml/install_app_models.py MEDIAPIPE_VERSION): a package bump changes the URL,
+// so no stale HTTP-cached wasm is served after a deploy (T22).
+export const MEDIAPIPE_WASM_BASE_URL = '/models/mediapipe/wasm-1.3.0/';
 
 /** `modelTag` of the cache handle used for overrides only (overrides are not model-specific). */
 export const OVERRIDES_CACHE_TAG = 'overrides';

@@ -10,6 +10,8 @@ import {
   expectedEmbeddingIdentity,
   loadEmbeddingModel,
   loadModelAsset,
+  type ModelAsset,
+  modelPartUrls,
   modelUrl,
   sha256Hex,
 } from '../src/models';
@@ -18,7 +20,13 @@ import { fakeRuntime, inputHashVector, MemoryCaches, shippedAssets } from './mlH
 const MODEL_BYTES = new TextEncoder().encode('fake onnx model').buffer;
 const SHA = await sha256Hex(MODEL_BYTES);
 const BASE = '/models/';
-const SPEC: EmbeddingModelSpec = { ...CLIP_B32_INT8, file: 'fake/vision.onnx', sha256: SHA };
+const SPEC: EmbeddingModelSpec = {
+  ...CLIP_B32_INT8,
+  file: 'fake/vision.onnx',
+  sha256: SHA,
+  sizeBytes: MODEL_BYTES.byteLength,
+  partBytes: null,
+};
 const URL_ = modelUrl(BASE, SPEC.file);
 const ASSET = { id: 'fake', url: URL_, sha256: SHA };
 
@@ -54,7 +62,11 @@ function workingRuntime(): ReturnType<typeof fakeRuntime> {
   return fakeRuntime((input, run) => refs[run] ?? inputHashVector(input, 512));
 }
 
-async function load(runtime = workingRuntime(), fetchFn = serve(MODEL_BYTES), extra = {}) {
+async function load(
+  runtime = workingRuntime(),
+  fetchFn: typeof fetch = serve(MODEL_BYTES),
+  extra = {},
+) {
   return loadEmbeddingModel(runtime, {
     baseUrl: BASE,
     assets: assets(),
@@ -137,6 +149,103 @@ describe('loadModelAsset', () => {
     }).catch((e: unknown) => e);
 
     expect(isAppError(error) && error.code).toBe('E_CANCELLED');
+  });
+});
+
+/** `fetch` serving `files` by URL (404 otherwise); records the requested URLs. */
+function serveFiles(files: ReadonlyMap<string, ArrayBuffer>): typeof fetch & { urls: string[] } {
+  const urls: string[] = [];
+  const fn = (input: RequestInfo | URL): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    urls.push(url);
+    const body = files.get(url);
+    return Promise.resolve(new Response(body ? body.slice(0) : null, { status: body ? 200 : 404 }));
+  };
+  return Object.assign(fn, { urls });
+}
+
+/** `MODEL_BYTES` cut into parts of `partBytes`, keyed by part URL. */
+function partFiles(partBytes: number): Map<string, ArrayBuffer> {
+  const split = { sizeBytes: MODEL_BYTES.byteLength, partBytes };
+  return new Map(
+    modelPartUrls(URL_, split).map((url, i) => [
+      url,
+      MODEL_BYTES.slice(i * partBytes, (i + 1) * partBytes),
+    ]),
+  );
+}
+
+describe('loadModelAsset (split file)', () => {
+  const PART = 4; // 'fake onnx model' = 15 bytes → parts of 4, 4, 4, 3
+  const SPLIT_ASSET: ModelAsset = {
+    ...ASSET,
+    split: { sizeBytes: MODEL_BYTES.byteLength, partBytes: PART },
+  };
+
+  it('names the parts <url>.part0..N-1 with the last part holding the remainder', () => {
+    const urls = modelPartUrls('/m/a.onnx', { sizeBytes: 10, partBytes: 4 });
+
+    expect(urls).toEqual(['/m/a.onnx.part0', '/m/a.onnx.part1', '/m/a.onnx.part2']);
+  });
+
+  it('joins the parts in order, verifies them and caches the whole file under the file URL', async () => {
+    const caches = new MemoryCaches();
+    const fetchFn = serveFiles(partFiles(PART));
+
+    const bytes = await loadModelAsset(SPLIT_ASSET, { fetch: fetchFn, caches });
+
+    expect(await sha256Hex(bytes)).toBe(SHA);
+    expect(fetchFn.urls).toEqual([0, 1, 2, 3].map((i) => `${URL_}.part${String(i)}`));
+    expect(caches.entries.has(URL_)).toBe(true);
+  });
+
+  it('throws E_MODEL_LOAD_FAILED (http) when a part is missing', async () => {
+    // prd 3.2.6, prd §4
+    const files = partFiles(PART);
+    files.delete(`${URL_}.part2`);
+
+    const error: unknown = await loadModelAsset(SPLIT_ASSET, {
+      fetch: serveFiles(files),
+      caches: null,
+    }).catch((e: unknown) => e);
+
+    expect(isAppError(error) && error.code).toBe('E_MODEL_LOAD_FAILED');
+    expect(isAppError(error) && error.details?.reason).toBe('http');
+  });
+
+  it('throws E_MODEL_LOAD_FAILED (integrity) when a part has the wrong size (e.g. an HTML page)', async () => {
+    const files = partFiles(PART);
+    files.set(`${URL_}.part1`, new TextEncoder().encode('<!doctype html>').buffer);
+
+    const error: unknown = await loadModelAsset(SPLIT_ASSET, {
+      fetch: serveFiles(files),
+      caches: null,
+    }).catch((e: unknown) => e);
+
+    expect(isAppError(error) && error.details?.reason).toBe('integrity');
+    expect(isAppError(error) && error.details?.part).toBe(1);
+  });
+
+  it('throws E_MODEL_LOAD_FAILED (integrity) when the joined parts fail the sha256', async () => {
+    const files = partFiles(PART);
+    files.set(`${URL_}.part0`, new TextEncoder().encode('FAKE').buffer);
+
+    const error: unknown = await loadModelAsset(SPLIT_ASSET, {
+      fetch: serveFiles(files),
+      caches: null,
+    }).catch((e: unknown) => e);
+
+    expect(isAppError(error) && error.details?.reason).toBe('integrity');
+    expect(isAppError(error) && error.details?.expected).toBe(SHA);
+  });
+
+  it('loads the embedding model from parts when the spec has partBytes', async () => {
+    const fetchFn = serveFiles(partFiles(PART));
+
+    const state = await load(workingRuntime(), fetchFn, { spec: { ...SPEC, partBytes: PART } });
+
+    expect(state.status).toBe('ready');
+    expect(fetchFn.urls).toHaveLength(4);
   });
 });
 

@@ -13,7 +13,7 @@ cross-origin isolation). No user data leaves the device.
 | Model | OpenAI CLIP ViT-B/32, vision tower, **int8** (`quantized`, dynamic MatMul quantization), ONNX |
 | Upstream | [openai/clip-vit-base-patch32](https://huggingface.co/openai/clip-vit-base-patch32) |
 | ONNX export | [Xenova/clip-vit-base-patch32](https://huggingface.co/Xenova/clip-vit-base-patch32) @ `6b7c523703ae26e39be4b03774966f8571c7f523`, `onnx/vision_model_quantized.onnx` |
-| Served as | `/models/clip-b32-openai/vision.quantized.onnx` (`apps/web/public/models/`, git-ignored) |
+| Served as | `/models/clip-b32-openai/vision.quantized.onnx.part0..3` — split into 24 MiB parts by the install script (Cloudflare Pages 25 MiB per-file limit, `docs/deploy.md`); the loader joins them and checks the whole-file sha256 (`apps/web/public/models/`, git-ignored) |
 | Size / sha256 | 89 117 001 bytes · `583fd1110a514667812fee7d684952aaf82a99b959760c8d7dca7e0ab9839299` |
 | Runtime | ONNX Runtime Web 1.31.1, **WASM EP only** (WebGPU EP output is wrong, planning §3), 4 threads |
 | Input / output | `pixel_values` 1×3×224×224 (shortest edge 224, PIL bicubic, center crop, CLIP mean/std) → `image_embeds` 512, L2-normalized |
@@ -68,7 +68,7 @@ Model bytes are fetched by `loadModelAsset` (Cache Storage + sha256), not by Med
 | Landmarker | Face Landmarker float16 v1 (BlazeFace short-range + 478-point mesh + 52 blendshapes) |
 | Source | `https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task` |
 | Served as / size / sha256 | `/models/mediapipe/face_landmarker.task` · 3 758 596 bytes · `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff` |
-| Runtime | `@mediapipe/tasks-vision` 1.3.0; wasm `vision_wasm_module_internal.{js,wasm}` copied from the npm package to `/models/mediapipe/wasm/` (sha256 `60f92fa1…`, `d3c2e60a…`, pinned in the install script) |
+| Runtime | `@mediapipe/tasks-vision` 1.3.0; wasm `vision_wasm_module_internal.{js,wasm}` copied from the npm package to `/models/mediapipe/wasm-1.3.0/` (sha256 `60f92fa1…`, `d3c2e60a…`, pinned in the install script) |
 | Licence | **Apache-2.0** (models: MediaPipe model cards / HF `license: apache-2.0`; runtime: npm package `LICENSE` + `NOTICE`) |
 
 Why full-range and not the T3 short-range detector: on the T14 fixtures at tier-2 size (512 px) short-range found

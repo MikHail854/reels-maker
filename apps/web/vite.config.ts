@@ -6,56 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig, type Plugin } from 'vite';
 
-/**
- * Cross-origin isolation (COOP/COEP) enables SharedArrayBuffer, which multithreaded
- * WASM (ONNX Runtime Web) needs. Applied to both the dev server and `vite preview`.
- */
-const crossOriginIsolationHeaders = {
-  'Cross-Origin-Opener-Policy': 'same-origin',
-  'Cross-Origin-Embedder-Policy': 'require-corp',
-};
+import { securityHeaders, staticHostingPlugin } from './build/securityHeaders';
 
-/**
- * Content-Security-Policy (privacy: no user data and no telemetry leave the device). Above all
- * `connect-src 'self'`: `@mediapipe/tasks-vision` 1.3.0 creates a usage-metrics logger per task
- * that POSTs to `https://odml.pa.googleapis.com/v1/log`; the CSP blocks it and the logger stops
- * silently (it sets its `error` and clears its timer). Same-origin only otherwise:
- * - `script-src 'wasm-unsafe-eval'`: ONNX Runtime, MediaPipe and libheif compile wasm;
- * - `worker-src 'self' blob:`: module workers (+ blob workers some wasm loaders create);
- * - `img-src` / `connect-src` `blob: data:`: local object URLs and inlined assets (never remote).
- * Dev only: Vite's inline React-refresh preamble and injected `<style>` tags need
- * `'unsafe-inline'`, HMR needs its websocket.
- * Worker scripts get the same header (Vite serves them through the same server), and a worker's
- * CSP comes from its own response, so the policy covers the analysis/render workers too.
- * T22: `apps/web/public/_headers` (static hosting) must carry the same production policy.
- */
-function contentSecurityPolicy(dev: boolean): string {
-  const inline = dev ? " 'unsafe-inline'" : '';
-  return [
-    "default-src 'self'",
-    `script-src 'self' 'wasm-unsafe-eval'${inline}`,
-    "worker-src 'self' blob:",
-    `style-src 'self'${inline}`,
-    "img-src 'self' blob: data:",
-    `connect-src 'self' blob: data:${dev ? ' ws: wss:' : ''}`,
-    "font-src 'self'",
-    "media-src 'self' blob:",
-    "object-src 'none'",
-    "base-uri 'self'",
-    "form-action 'none'",
-    "frame-ancestors 'none'",
-  ].join('; ');
-}
-
-function securityHeaders(dev: boolean): Record<string, string> {
-  return {
-    ...crossOriginIsolationHeaders,
-    'Content-Security-Policy': contentSecurityPolicy(dev),
-  };
-}
-
-/** MediaPipe Tasks Vision wasm folder served from `public/` (analysis-web faces worker). */
-const MEDIAPIPE_WASM_PATH = '/models/mediapipe/wasm/';
+/** MediaPipe Tasks Vision wasm folders (`wasm-<version>/`) served from `public/` (analysis-web faces worker). */
+const MEDIAPIPE_WASM_PATH = '/models/mediapipe/wasm-';
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
 
 /**
@@ -91,7 +45,8 @@ function serveMediaPipeLoaderRaw(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), serveMediaPipeLoaderRaw()],
+  plugins: [react(), tailwindcss(), serveMediaPipeLoaderRaw(), staticHostingPlugin()],
+  // COOP/COEP + CSP (build/securityHeaders.ts); the build emits the same policy as `_headers` (T22).
   server: { headers: securityHeaders(true) },
   preview: { headers: securityHeaders(false) },
   optimizeDeps: {

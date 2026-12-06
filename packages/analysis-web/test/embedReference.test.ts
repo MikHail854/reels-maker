@@ -27,6 +27,7 @@ const FP16: EmbeddingModelSpec = {
   file: 'clip-b32-openai/vision.fp16.onnx',
   sha256: '35c4e0fb0aeee527dcde1693520b214a34424a786babd530f35366bad5844efd',
   sizeBytes: 176_080_659,
+  partBytes: null, // offline reference only, never served
 };
 
 /**
@@ -39,7 +40,8 @@ const INT8_MIN_COS = 0.98;
 const BASE = 'https://app.test/models/';
 
 const runtime = ortWasmRuntime(ort, { crossOriginIsolated: true, hardwareConcurrency: 4 });
-const int8Dir = weightsDir(CLIP_B32_INT8.file);
+/** The int8 file as the app serves it: split into parts (T22) — look for the first part. */
+const int8Dir = weightsDir(`${CLIP_B32_INT8.file}.part0`);
 const fp16Dir = weightsDir(FP16.file);
 
 function report(label: string, values: Readonly<Record<string, number>>): void {

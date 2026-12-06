@@ -18,6 +18,13 @@ export const EMBED_WASM_THREADS = 4;
 /** Cache Storage bucket of model files; bump the suffix to drop every cached model. */
 export const MODEL_CACHE_NAME = 'trip-pack-models-v1';
 
+/**
+ * Part size of model files served split (T22): Cloudflare Pages rejects files over 25 MiB, so larger
+ * models ship as `<file>.part<i>` of 24 MiB. Keep in sync with `PART_BYTES` in
+ * `tools/ml/install_app_models.py`.
+ */
+export const MODEL_PART_BYTES = 24 * 1024 * 1024;
+
 // Embedding-validity self-check (T3 `spikes/ml/src/validity.ts`, docs/spikes/ml.md). Not PRD numbers.
 
 /** p95 − p5 of the pair cosines below this = no spread (degenerate output). */

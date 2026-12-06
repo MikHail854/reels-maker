@@ -1,0 +1,56 @@
+name: Setup Trip Pack workspace
+description: >
+  pnpm (version from package.json `packageManager`) + Node 22 + `pnpm install --frozen-lockfile`,
+  Playwright Chromium (browser-mode Vitest + e2e) and, optionally, the shipped model files
+  (git-ignored, installed by tools/ml/install_app_models.py and cached).
+
+inputs:
+  models:
+    description: Install the model files into apps/web/public/models/ (true/false).
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # Reads `packageManager` (pnpm@10.34.9).
+    - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: '22' # engines: >=22.12
+        cache: pnpm
+
+    - name: Install dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile
+
+    - name: Cache Playwright browsers
+      id: playwright-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+    - name: Install Playwright Chromium
+      shell: bash
+      run: |
+        if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+          pnpm exec playwright install-deps chromium
+        else
+          pnpm exec playwright install --with-deps chromium
+        fi
+
+    # ≈ 110 MB from Hugging Face (CLIP B/32 int8, MIT) and Google storage (MediaPipe face models,
+    # Apache-2.0), pinned URLs + sha256 (packages/assets/ml/models.md). Never committed. The CLIP file
+    # is stored split into 24 MiB parts (Cloudflare Pages 25 MiB per-file limit).
+    - name: Cache model files
+      if: inputs.models == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: apps/web/public/models
+        key: app-models-${{ hashFiles('tools/ml/install_app_models.py', 'tools/ml/registry.py', 'tools/ml/download_models.py') }}
+
+    - name: Install model files
+      if: inputs.models == 'true'
+      shell: bash
+      run: python3 -I tools/ml/install_app_models.py # stdlib only; verifies every sha256
