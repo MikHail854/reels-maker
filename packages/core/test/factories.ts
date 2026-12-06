@@ -12,6 +12,7 @@ import {
   HIST_BINS,
   type ExcludedItem,
   type ExcludeReason,
+  type Faces,
   type ItemFeatures,
   makeMediaItemId,
   type PlanOverrides,
@@ -97,6 +98,15 @@ export function makeFeatures(overrides: Partial<ItemFeatures> = {}): ItemFeature
     faces: null,
     ...overrides,
   };
+}
+
+/**
+ * Face analysis with one face per box (`count = boxes.length`); default: one face covering 10%
+ * of the frame, neutral smile, eyes open.
+ */
+export function makeFaces(overrides: Partial<Faces> = {}): Faces {
+  const boxes = overrides.boxes ?? [{ x: 0.4, y: 0.3, w: 0.25, h: 0.4 }];
+  return { count: boxes.length, boxes, smile: 0, eyesOpen: 1, ...overrides };
 }
 
 function nextIndex(): number {

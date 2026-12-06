@@ -7,8 +7,8 @@ window.REPORT_DATA = {
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Анализ фото готов — дальше отбор брака и дублей",
-    summary: "Готов весь анализ одного фото: резкость, экспозиция, насыщенность, «отпечаток» кадра для дублей, нейросеть (смысл кадра, документы, красота) и лица (сколько, где, улыбка, открытые глаза). Если нейросеть или модель лиц не загрузилась или сломалась посреди работы, анализ не останавливается — отбор просто становится проще. Дальше — правила отсева брака и оценка качества (задача 16), затем дубли и карусели.",
+    stage: "Отсев брака готов — дальше дубли и серии",
+    summary: "Готов весь анализ одного фото: резкость, экспозиция, насыщенность, «отпечаток» кадра для дублей, нейросеть (смысл кадра, документы, красота) и лица (сколько, где, улыбка, открытые глаза). Если нейросеть или модель лиц не загрузилась или сломалась посреди работы, анализ не останавливается — отбор просто становится проще. Готовы правила отсева брака (скриншоты, случайные, тёмные и размытые кадры; похожие на документы — на ваше подтверждение) и оценка качества кадра. Дальше — дубли и серии (задача 17), затем карусели.",
     appStatus: "Самого приложения пока нет. Его можно будет открыть и попробовать после этапа «Сборка приложения» (задачи 19–20)."
   },
 
@@ -16,7 +16,7 @@ window.REPORT_DATA = {
     {
       title: "Сейчас от вас ничего не нужно",
       details: [
-        "Волна 5 закрыта. Модели для разработки ставятся командой python tools/ml/install_app_models.py (≈ 95 МБ, в git не попадают)."
+        "Волна 6 закрыта. Модели для разработки ставятся командой python tools/ml/install_app_models.py (≈ 95 МБ, в git не попадают)."
       ]
     }
   ],
@@ -84,7 +84,7 @@ window.REPORT_DATA = {
         { id: 13, name: "Analysis: embeddings, zero-shot, aesthetics", title: "Нейросеть: смысл и красота кадра", what: "Похожие кадры, распознавание скриншотов и документов, оценка красоты кадра.", status: "done", progress: 100, notes: "MVP-1 · wave 5 · code review APPROVED (iter 3: mid-run failure → degrade, tier-1 guard), test review APPROVED (iter 1); int8 cos vs Python 0.990–0.997, fp16 ≤1e-6; 103+29 tests", updatedAt: "2026-12-06T18:00:00" },
         { id: 14, name: "Analysis: faces", title: "Лица", what: "Находим лица, улыбки и открытые глаза — чтобы не резать людей при кадрировании и выбирать удачные кадры.", status: "done", progress: 100, notes: "MVP-1 · wave 5 · code review APPROVED (iter 2: per-item failure → null, circuit breaker), test review APPROVED (iter 2); BlazeFace full-range 11 ms/img + landmarker 18 ms/face; 259 node + 14 browser tests (real MediaPipe)", updatedAt: "2026-12-06T21:00:00" },
         { id: 15, name: "Export: ZIP, directory, sorted originals", title: "Сохранение результата", what: "ZIP с готовыми каруселями и раскладка лучших оригиналов по папкам глав. Исходные файлы не изменяются.", status: "done", progress: 100, notes: "MVP-1 · wave 5 · code review APPROVED (iter 3), test review APPROVED (iter 2); 126 browser tests; zip read-error mapping bug found by tests and fixed", updatedAt: "2026-12-05T23:00:00" },
-        { id: 16, name: "core: quality score and junk rules", title: "Отсев брака", what: "Скриншоты, документы, случайные, тёмные и размытые кадры уходят в «Исключённые» с причиной — их можно вернуть.", status: "todo", progress: 0, notes: "MVP-1 · wave 6", updatedAt: "2026-12-04T17:00:00" },
+        { id: 16, name: "core: quality score and junk rules", title: "Отсев брака", what: "Скриншоты, документы, случайные, тёмные и размытые кадры уходят в «Исключённые» с причиной — их можно вернуть.", status: "done", progress: 100, notes: "MVP-1 · wave 6 · code review APPROVED (iter 1, 1 type nit fixed) · test review APPROVED (iter 1)", updatedAt: "2026-12-06T18:30:00" },
         { id: 17, name: "core: near-duplicates and bursts", title: "Дубли и серии", what: "Из серии похожих кадров остаётся лучший, остальные — в запасных.", status: "todo", progress: 0, notes: "MVP-1 · wave 7", updatedAt: "2026-12-04T17:00:00" },
         { id: 18, name: "core: carousels (chapters + trip summary), framing, color, plan, overrides", title: "Карусели", what: "Для каждой главы и для «Итогов поездки»: обложка, 3–20 разнообразных фото, порядок как история. Ваши правки сохраняются.", status: "todo", progress: 0, notes: "MVP-1 · wave 8", updatedAt: "2026-12-04T17:00:00" },
         { id: 19, name: "Pipeline orchestration", title: "Связка всех шагов", what: "От выбора папки до готового плана: прогресс, отмена, частичные результаты по ходу анализа.", status: "todo", progress: 0, notes: "MVP-1 · wave 9", updatedAt: "2026-12-04T17:00:00" },

@@ -113,7 +113,7 @@ Evaluated in this order; first match wins:
 2. `document`: **not excluded** — see 6.
 3. `accidental`: `exposure < 0.10` and `colorfulness < 0.05`. No zero-shot term (T3: `zeroShot.accidental ≥ 0.60` flagged 150 of 416 photos, 0 of 46 reviewed were junk).
 4. `dark`: `exposure < 0.15`.
-5. `blurry`: `sharpnessNorm < 0.12` and no face with box area ≥ 5% of the frame.
+5. `blurry`: `sharpnessNorm < 0.12` and no face with box area ≥ 5% of the frame. Face model unavailable (`faces = null`, 3.2.6) → no face exemption: soft portraits may be excluded (restorable); re-check in T21.
 6. Suspect `document` (owner decision 2026-12-06): `zeroShot.document ≥ 0.60` (documents, receipts, tickets, slides, whiteboards) on a photo that no rule 1–5 excluded → `TripPlan.suspects` with reason `document`.
    The photo stays kept but is not a carousel candidate (3.7, 3.7b); the user confirms or clears it (3.11.6). T3 precision was ≈ 0.4, too low for automatic exclusion.
 `zeroShot` = softmax over the label prompt set (`packages/assets/ml/prompts.json`; labels: `travel`, `screenshot`, `document`, `accidental`) with logit scale 100. Text embeddings are precomputed offline and shipped as JSON.

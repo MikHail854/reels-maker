@@ -186,7 +186,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Notes from T11:** decode each source with `requiredSourceSizePx(slide, size)` from `@trip-pack/render-web` (scale `min(1, min(w/srcW, h/srcH))`) and bound in-flight renders (the worker client has no backpressure); build `LutUrls` with `@trip-pack/assets/luts/<id>.cube?url` (same-origin) for `createRendererWorkerClient`; map renderer `E_INTERNAL` with `reason: 'webgl_context_lost'` to `E_EXPORT_FAILED`.
 
 ## Task 16: core — quality score and junk rules
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 4, Task 12, Task 13, Task 14
 **Files:**
 - NEW: `packages/core/src/quality/normalize.ts` — P95 sharpness normalization
@@ -195,6 +195,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/core/test/{quality,junk}.test.ts` — each rule at/below/above threshold; missing embeddings/faces
 **Done when:** every 3.3/3.5 rule has boundary tests.
 **Notes from T3:** prd 3.3 changed — screenshot = PNG without Make only; accidental = exposure/colorfulness only; `zeroShot.document ≥ 0.60` returns a **suspect** (not an `ExcludeReason`), consumed by T18; dark/blurry thresholds unchanged.
+
+**Notes for T17–T19 (from T16):** API in `@trip-pack/core`: `sharpnessP95(values)` (nearest-rank, nulls ignored) + `sharpnessNorm(s, p95)` (null-safe; p95 ≤ 0 → 1); `qualityScore(features, sharpnessNorm)` (Σw·m/Σw, no metrics → 0); `tier1Junk`/`tier1Suspect` (before tier 2), `tier2Junk`, `classifyJunk → JunkVerdict`. T18 adds `TripPlan.suspects` using `SuspectReason`. T19: P95 over all trip photos with tier-2 sharpness (prd 3.3). Deferred test nits: exposure null + low colorfulness; P95 rank-boundary case.
 
 ## Task 17: core — near-duplicates and bursts
 **Status:** TODO
