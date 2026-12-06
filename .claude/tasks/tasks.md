@@ -310,7 +310,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-07):** `photoScorer`/`analysedItems` extracted in `buildPlan.ts` (one scorer for plan + explain), `explainPlan(input, plan)` in `core/src/debug/explain.ts`, 7 tests. Code review APPROVED (iter 1), test review: 1 HIGH (exact cover formula) fixed in the main session. **Deferred:** move `photoScorer`/`PhotoTerms`/`PhotoScore` to `quality/photoScore.ts`; optional guard when `plan` was not built from `input`; tests — excluded beats chapter_slide, `summary.alternates` branch, plan with overrides, P95 boundaries (1 photo / all excluded), `chapterId` null for undated.
 
 ## Task 24: web — debug mode and selection eval spec
-**Status:** IN PROGRESS
+**Status:** DONE
 **Depends on:** Task 23
 **Files:**
 - NEW: `apps/web/src/debug/debugMode.ts` — `?debug=1` detection, report builder, `window.__tripPackDebug`
@@ -318,6 +318,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `apps/web/e2e/eval.spec.ts` — opt-in (`EVAL_TRIP_DIR`, `EVAL_GOLDEN`, `EVAL_OUT`), metrics of prd 3.14.3
 - NEW: `docs/eval.md` — how to build the golden set and run the eval; baseline numbers
 **Done when:** without `?debug=1` nothing is exposed (unit/e2e check); eval spec runs on `fixtures/private/trip/Кемер август 2026` with the Kemer golden set and writes the metrics; baseline recorded in `docs/eval.md` (numbers only, no file names); lint/typecheck/test green.
+**Done (2026-12-07):** `apps/web/src/debug/debugMode.ts` (+8 tests), `planInputOf` in session.ts, debug button in Review, hook in main.tsx, opt-in `apps/web/e2e/eval.spec.ts`, `docs/eval.md`. Code review APPROVED iter 1, test review APPROVED iter 1. **Baseline (trip A):** summaryRecall 0/25, carouselRecall 3/25, keptRecall 15/25, 9 golden excluded as `blurry`, summary = 7 food + 3 landscapes, aesthetic saturated 0.95–1.0, no faces. **Deferred:** eval spec — report golden basename collisions, comment/remove the dead reverse `duplicateOf` branch, zod-validate the golden file; tests — `downloadDebugReport`, exact top-level keys, split `?x=2&debug=1` case.
 
 ---
 
@@ -348,5 +349,5 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 21 | QA: E2E, perf | MVP-1 | 11 | DONE | 100% |
 | 22 | CI and deploy | MVP-1 | 11 | DONE | 100% |
 | 23 | core: explain plan | MVP-1.1 | 12 | DONE | 100% |
-| 24 | web: debug mode + eval spec | MVP-1.1 | 13 | IN PROGRESS | 50% |
-| | **TOTAL** | | | | **92%** |
+| 24 | web: debug mode + eval spec | MVP-1.1 | 13 | DONE | 100% |
+| | **TOTAL** | | | | **100%** |

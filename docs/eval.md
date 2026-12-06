@@ -1,0 +1,89 @@
+# Selection eval (prd 3.14)
+
+How well does the automatic selection pick the photos a person would actually post? The eval
+compares the plan of a real trip against a **golden set** = the photos the user posted to
+Instagram from that trip. Everything here is local and private: the trip, the screenshots, the
+golden set and the eval output live in `fixtures/private/` (git-ignored) and are never committed.
+This document records **numbers only** — no file names, places or coordinates.
+
+## Debug mode (prd 3.14.2)
+
+Open the app with `?debug=1` (e.g. `http://localhost:5173/?debug=1`). Only then:
+
+- the review screen shows «Отладочный отчёт (JSON)», which downloads `trip-pack-debug.json`
+  = `{ version: 1, appAnalysisVersion, settings, stats, warnings, rows }`; `rows` = one
+  `DebugRow` per photo (role, chapter, exclusion, `duplicateOf`, quality, cover, score terms —
+  `explainPlan`, prd 3.14.1);
+- `window.__tripPackDebug()` returns the same object (`null` before a trip is analysed).
+
+Rows explain the effective plan shown on the review screen (carousel edits included). The file
+holds file names; it is created only by the user's click and is not sent anywhere.
+
+## 1. Build the golden set
+
+Inputs (all under `fixtures/private/`):
+
+- `<trip>` — the trip folder (originals, only read);
+- `<posts dir>` — one subfolder per Instagram post with phone screenshots of its slides;
+- `<out>` — output folder, e.g. `fixtures/private/eval/<trip-name>`.
+
+```
+node tools/ml/heic_thumbs.mjs "<trip>" "<out>/thumbs"
+tools/ml/.venv/Scripts/python -I tools/ml/match_posted.py "<trip>" "<out>" --posted "<posts dir>"
+```
+
+- `heic_thumbs.mjs` decodes the HEIC originals (libheif-js) into small PPM thumbnails for the
+  Python tool. libheif wasm runs out of memory after ~500 files: **re-run it while it reports
+  failures** — already written thumbnails are skipped.
+- `match_posted.py` matches each screenshot to an original (CLIP candidates re-ranked by NCC) and
+  writes `<out>/posted_matches.json` plus one contact sheet per post. Check the sheets; slides
+  flagged `ambiguous` (best and runner-up nearly equal, e.g. burst frames) count as hit when either
+  is selected.
+
+`posted_matches.json`: `{ trip, tripPhotos, posts: [{ name, slides: [{ screenshot, file, ncc,
+clipCos, runnerUp, runnerUpNcc, flags }] }] }`; `file` / `runnerUp` = basename of the original.
+
+## 2. Run the eval (prd 3.14.3)
+
+From the repo root (the Playwright config builds the app and serves it with `vite preview`):
+
+```
+EVAL_TRIP_DIR="fixtures/private/trip/Кемер август 2026" EVAL_GOLDEN=fixtures/private/eval/kemer/posted_matches.json EVAL_OUT=fixtures/private/eval/kemer/baseline.json npx playwright test apps/web/e2e/eval.spec.ts
+```
+
+(PowerShell: set `$env:EVAL_TRIP_DIR = '...'` etc. first.) Without `EVAL_TRIP_DIR` and
+`EVAL_GOLDEN` the spec is skipped. Analysis of ~1000 files takes several minutes (GPU enabled as
+in `perf.spec.ts`; fresh browser context = cold analysis cache). `EVAL_OUT` defaults to
+`test-results/eval.json`; keep real-trip output in `fixtures/private/`.
+
+Golden photos are matched by file name (basename of `relativePath`); the golden count = all slides
+of all posts, deduplicated by file. A golden photo counts as hit when it is selected, when its
+`runnerUp` is selected and the entry is `ambiguous`, or when a `duplicateOf` partner (either
+direction) is selected.
+
+| Metric | Meaning |
+|---|---|
+| `summaryRecall` | golden photos among the summary («Итоги поездки») slides / golden count |
+| `carouselRecall` | golden photos among any carousel slide (summary or chapter) / golden count |
+| `keptRecall` | golden photos not excluded / golden count |
+| `excludedGolden` | excluded golden photos with reason (and the duplicate partner) |
+| `goldenRank` | rank of each golden photo by `cover` among kept photos (1 = best); `median` |
+| `summarySlides` | summary slides with score `terms` (what beat the golden photos) |
+| `roleCounts` | photos per role (`summary_cover`, `chapter_slide`, `excluded`, …) |
+
+Also in the output: `missingGolden` (golden files not found in the trip), `perPhoto`, `settings`,
+`warnings`. The spec records only; it asserts nothing about scores.
+
+## Baseline
+
+| Date | Commit | Trip (photos / videos) | Golden | summaryRecall | carouselRecall | keptRecall | Excluded golden | Median rank (of kept) |
+|---|---|---|---|---|---|---|---|---|
+| 2026-12-07 | 80aee4e (+T24) | trip A: 832 / 172 | 25 (4 posts) | 0.00 (0/25) | 0.12 (3/25) | 0.60 (15/25) | 13 (blurry 9, near-dup 3, exact-dup 1) | 67 of 395 |
+
+Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 395 kept; 102 chapter slides + 10 summary slides):
+- The summary is 7 food photos + 3 landscapes, no people — reproduces the owner's complaint.
+- Summary slides have `aesthetic` 0.95–1.0: the LAION mapping `clamp((s − 3) / 4)` saturates at s ≥ 7, so the 0.6 aesthetic weight of the cover
+  score does not separate good photos, and food scores highest on LAION V1.
+- Summary slides have no faces; the golden set is 13/25 photos of people.
+- `blurry` (sharpnessNorm < 0.12 vs the trip P95) excluded 9 of 25 golden photos: sunsets, night and shallow-depth-of-field shots.
+  The P95 reference is set by text/food close-ups.

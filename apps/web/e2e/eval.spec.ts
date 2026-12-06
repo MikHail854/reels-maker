@@ -1,0 +1,207 @@
+/**
+ * Selection eval on a real trip (prd 3.14.3), opt-in: skipped unless `EVAL_TRIP_DIR` (trip folder)
+ * and `EVAL_GOLDEN` (golden set = photos the user actually posted, `tools/ml/match_posted.py`)
+ * are set. Opens `/?debug=1`, picks the folder, waits for review, reads `window.__tripPackDebug()`
+ * and computes recall / rank metrics of the golden photos. Records only — no assertions on scores.
+ * Writes the result to `EVAL_OUT` (default `test-results/eval.json`) and prints a short table.
+ * The output contains file names: keep it in `fixtures/private/` (never committed). See
+ * `docs/eval.md`.
+ *
+ *   EVAL_TRIP_DIR=<folder> EVAL_GOLDEN=<posted_matches.json> [EVAL_OUT=<file>] \
+ *     npx playwright test apps/web/e2e/eval.spec.ts
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+import { expect, test } from '@playwright/test';
+import type { DebugRole, DebugRow } from '@trip-pack/core';
+
+import type { DebugReport, DebugTarget } from '../src/debug/debugMode';
+
+const TRIP_DIR = process.env['EVAL_TRIP_DIR'] ?? '';
+const GOLDEN = process.env['EVAL_GOLDEN'] ?? '';
+const OUT = process.env['EVAL_OUT'] ?? 'test-results/eval.json';
+
+// Same GPU setup as perf.spec.ts (headless Chromium otherwise falls back to SwiftShader).
+const GPU_ARGS = ['--enable-gpu', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])];
+test.use({ launchOptions: { args: GPU_ARGS } });
+
+/** One matched slide of a posted carousel (`posted_matches.json`). */
+type GoldenSlide = {
+  readonly screenshot: string;
+  /** Basename of the original, case as on disk. */
+  readonly file: string;
+  readonly runnerUp: string | null;
+  readonly flags: ReadonlyArray<string>;
+};
+type GoldenFile = {
+  readonly posts: ReadonlyArray<{
+    readonly name: string;
+    readonly slides: ReadonlyArray<GoldenSlide>;
+  }>;
+};
+
+const SUMMARY_ROLES: ReadonlySet<DebugRole> = new Set(['summary_cover', 'summary_slide']);
+const CAROUSEL_ROLES: ReadonlySet<DebugRole> = new Set([
+  ...SUMMARY_ROLES,
+  'chapter_cover',
+  'chapter_slide',
+]);
+
+const baseName = (path: string): string => path.split(/[\\/]/).at(-1) ?? path;
+
+/** Golden slides of all posts, deduplicated by file (prd 3.14.3: golden count). */
+function goldenSlides(golden: GoldenFile): GoldenSlide[] {
+  const byFile = new Map<string, GoldenSlide>();
+  for (const slide of golden.posts.flatMap((p) => p.slides)) {
+    if (!byFile.has(slide.file)) byFile.set(slide.file, slide);
+  }
+  return [...byFile.values()];
+}
+
+/** Indexes of the report rows (first row wins on duplicate basenames). */
+function indexRows(rows: ReadonlyArray<DebugRow>) {
+  const byName = new Map<string, DebugRow>();
+  for (const r of rows)
+    if (!byName.has(baseName(r.relativePath))) byName.set(baseName(r.relativePath), r);
+  return { byName, byId: new Map(rows.map((r) => [r.itemId, r])) };
+}
+
+type Index = ReturnType<typeof indexRows>;
+
+/**
+ * prd 3.14.3: a golden photo is hit when it is in `selected`, or its `runnerUp` is and the entry
+ * is flagged `ambiguous`, or a `duplicateOf` partner (either direction) is.
+ */
+function isHit(g: GoldenSlide, selected: ReadonlyArray<DebugRow>, index: Index): boolean {
+  const ids = new Set(selected.map((r) => r.itemId));
+  const row = index.byName.get(g.file);
+  const runnerUp = g.runnerUp === null ? undefined : index.byName.get(g.runnerUp);
+  if (row !== undefined && ids.has(row.itemId)) return true;
+  if (g.flags.includes('ambiguous') && runnerUp !== undefined && ids.has(runnerUp.itemId)) {
+    return true;
+  }
+  if (row === undefined) return false;
+  if (row.duplicateOf !== null && ids.has(row.duplicateOf)) return true;
+  return selected.some((r) => r.duplicateOf === row.itemId);
+}
+
+function median(values: ReadonlyArray<number>): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[mid] ?? null)
+    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+const round = (v: number): number => Math.round(v * 1000) / 1000;
+
+/** Eval metrics (prd 3.14.3). */
+function evaluate(report: DebugReport, golden: ReadonlyArray<GoldenSlide>) {
+  const index = indexRows(report.rows);
+  const summary = report.rows.filter((r) => SUMMARY_ROLES.has(r.role));
+  const carousel = report.rows.filter((r) => CAROUSEL_ROLES.has(r.role));
+  const kept = report.rows.filter((r) => r.role !== 'excluded');
+  const rankOf = new Map(
+    [...kept].sort((a, b) => b.cover - a.cover).map((r, i) => [r.itemId, i + 1]),
+  );
+  const recall = (selected: ReadonlyArray<DebugRow>) =>
+    round(golden.filter((g) => isHit(g, selected, index)).length / Math.max(1, golden.length));
+
+  const perPhoto = golden.map((g) => {
+    const row = index.byName.get(g.file);
+    return {
+      file: g.file,
+      found: row !== undefined,
+      role: row?.role ?? null,
+      rank: row === undefined ? null : (rankOf.get(row.itemId) ?? null),
+      cover: row === undefined ? null : round(row.cover),
+      inSummary: isHit(g, summary, index),
+      inCarousel: isHit(g, carousel, index),
+      kept: isHit(g, kept, index),
+    };
+  });
+  const roleCounts: Partial<Record<DebugRole, number>> = {};
+  for (const r of report.rows) roleCounts[r.role] = (roleCounts[r.role] ?? 0) + 1;
+  const goldenNames = new Set(golden.map((g) => g.file));
+
+  return {
+    goldenCount: golden.length,
+    keptCount: kept.length,
+    summaryRecall: recall(summary),
+    carouselRecall: recall(carousel),
+    keptRecall: recall(kept),
+    excludedGolden: perPhoto
+      .filter((p) => p.role === 'excluded')
+      .map((p) => {
+        const row = index.byName.get(p.file);
+        const dupId = row?.duplicateOf ?? null;
+        const partner = dupId === null ? undefined : index.byId.get(dupId);
+        return {
+          file: p.file,
+          reason: row?.excludeReason ?? null,
+          duplicateOf: partner?.relativePath ?? null,
+        };
+      }),
+    missingGolden: perPhoto.filter((p) => !p.found).map((p) => p.file),
+    goldenRank: {
+      median: median(perPhoto.flatMap((p) => (p.rank === null ? [] : [p.rank]))),
+      perPhoto: perPhoto.map(({ file, rank }) => ({ file, rank })),
+    },
+    perPhoto,
+    summarySlides: [...summary]
+      .sort((a, b) => Number(b.role === 'summary_cover') - Number(a.role === 'summary_cover'))
+      .map((r) => ({
+        file: baseName(r.relativePath),
+        role: r.role,
+        golden: goldenNames.has(baseName(r.relativePath)),
+        cover: round(r.cover),
+        quality: round(r.quality),
+        terms: r.terms,
+      })),
+    roleCounts,
+  };
+}
+
+test.describe('selection eval (prd 3.14.3)', () => {
+  test.skip(TRIP_DIR === '' || GOLDEN === '', 'opt-in: set EVAL_TRIP_DIR and EVAL_GOLDEN');
+  test.describe.configure({ timeout: 3 * 60 * 60_000 });
+
+  test('records golden-photo recall and rank on the trip folder', async ({ page }) => {
+    const golden = goldenSlides(JSON.parse(readFileSync(GOLDEN, 'utf8')) as GoldenFile);
+    await page.goto('/?debug=1');
+    await page.getByTestId('input-folder').setInputFiles(TRIP_DIR);
+    await expect(page.getByTestId('picked-count')).toBeVisible({ timeout: 120_000 });
+    await page.getByTestId('start').click();
+    await expect(page.getByTestId('screen-review')).toBeVisible({ timeout: 60 * 60_000 });
+
+    const report = await page.evaluate(() => (window as DebugTarget).__tripPackDebug?.() ?? null);
+    expect(report, 'window.__tripPackDebug() in debug mode').not.toBeNull();
+    if (report === null) return;
+    const result = {
+      settings: report.settings,
+      warnings: report.warnings,
+      ...evaluate(report, golden),
+    };
+
+    mkdirSync(dirname(OUT), { recursive: true });
+    writeFileSync(OUT, JSON.stringify(result, null, 2));
+    console.log(
+      `golden ${String(result.goldenCount)} · summaryRecall ${String(result.summaryRecall)} · ` +
+        `carouselRecall ${String(result.carouselRecall)} · keptRecall ${String(result.keptRecall)} · ` +
+        `median rank ${String(result.goldenRank.median)} of ${String(result.keptCount)} kept`,
+    );
+    console.table(
+      result.perPhoto.map(({ file, role, rank, cover, inSummary, inCarousel }) => ({
+        file,
+        role,
+        rank,
+        cover,
+        inSummary,
+        inCarousel,
+      })),
+    );
+    console.log(`written to ${OUT}`);
+  });
+});

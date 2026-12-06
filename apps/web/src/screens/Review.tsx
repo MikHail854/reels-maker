@@ -25,6 +25,7 @@ import {
   setSlideMode,
 } from '../review/edits';
 import { editableOf, listOf, type ViewerSource } from '../review/viewerSource';
+import { DEBUG_MODE, debugReport, downloadDebugReport } from '../debug/debugMode';
 import { NAV_BUTTON } from './navButton';
 
 type Drawer = { readonly key: CarouselKey; readonly from: string };
@@ -257,6 +258,18 @@ export function Review() {
         <button type="button" className={NAV_BUTTON} onClick={reset} data-testid="restart">
           {t('app.restart')}
         </button>
+        {DEBUG_MODE && (
+          <button
+            type="button"
+            className={NAV_BUTTON}
+            onClick={() => {
+              downloadDebugReport(debugReport(session));
+            }}
+            data-testid="debug-report"
+          >
+            {t('review.debugReport')}
+          </button>
+        )}
       </div>
       <details className="rounded-lg border border-neutral-300 p-3" data-testid="review-settings">
         <summary className="cursor-pointer font-medium">{t('review.settings')}</summary>

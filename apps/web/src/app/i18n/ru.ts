@@ -147,6 +147,7 @@ export const ru = {
   'review.undated': 'Без даты съёмки: {n} — дата взята из файла и может быть неточной',
   'review.nav.excluded': 'Исключённые ({n})',
   'review.settings': 'Настройки и пересборка',
+  'review.debugReport': 'Отладочный отчёт (JSON)',
 
   // --- Full-screen preview (T20b, prd 3.11.5) ---
   'viewer.title': 'Просмотр фото',

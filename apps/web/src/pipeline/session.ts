@@ -9,6 +9,7 @@ import {
   type AppError,
   applyOverrides,
   buildPlan,
+  type BuildPlanInput,
   type DateRange,
   type ExcludedItem,
   type GeoDataset,
@@ -82,19 +83,17 @@ function outOfRange(
 }
 
 /**
- * Builds the generated and the effective plan (prd 2.3) from the session data: ingest and
- * analysis exclusions, the current date range, settings and overrides. Pure and synchronous
- * (`buildPlan` ≈ 130 ms for 3000 items, prd §5: rebuild ≤ 2 s).
- *
- * @throws AppError `E_INTERNAL` when core produces an invalid plan
+ * The `buildPlan` input of the session data: ingest and analysis exclusions, `out_of_range` items
+ * of the current date range, undated items, settings, geo and overrides. Shared by {@link planOf}
+ * and the debug report (prd 3.14.2), so the report explains exactly the shown plan.
  */
-export function planOf(input: PlanInput): { plan: TripPlan; applied: AppliedPlan } {
+export function planInputOf(input: PlanInput): BuildPlanInput {
   const known = [...input.ingest.excluded, ...input.analysisExcluded];
   const excludedIds = new Set(known.map((e) => e.itemId));
   const preExcluded = [...known, ...outOfRange(input, excludedIds, input.settings.dateRange)];
   const allExcluded = new Set(preExcluded.map((e) => e.itemId));
   const { carouselSize, look, seed } = input.settings;
-  const plan = buildPlan({
+  return {
     items: input.items,
     preExcluded,
     undated: input.ingest.undated.filter((id) => !allExcluded.has(id)),
@@ -102,6 +101,17 @@ export function planOf(input: PlanInput): { plan: TripPlan; applied: AppliedPlan
     geo: input.geo,
     fallbackOffsetMin: input.offsetResolver,
     overrides: input.overrides,
-  });
+  };
+}
+
+/**
+ * Builds the generated and the effective plan (prd 2.3) from the session data (see
+ * {@link planInputOf}). Pure and synchronous (`buildPlan` ≈ 130 ms for 3000 items, prd §5:
+ * rebuild ≤ 2 s).
+ *
+ * @throws AppError `E_INTERNAL` when core produces an invalid plan
+ */
+export function planOf(input: PlanInput): { plan: TripPlan; applied: AppliedPlan } {
+  const plan = buildPlan(planInputOf(input));
   return { plan, applied: applyOverrides(plan, input.overrides, input.items) };
 }
