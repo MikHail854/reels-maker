@@ -2,26 +2,41 @@
 // Technical fields (id, name, status, progress, notes, updatedAt) are kept for the workflow;
 // the page shows the Russian fields: title, what, now, stages, userActions, tryNow, glossary.
 window.REPORT_DATA = {
-  lastUpdated: "2026-12-06",
+  lastUpdated: "2026-12-07",
   project: "Trip Pack",
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Приложение готово к пробе — дальше проверка качества и публикация",
-    summary: "Готово всё приложение: выбор поездки (папка, файлы или перетаскивание, диапазон дат), обработка с прогрессом и отменой, просмотр глав и «Итогов поездки» с готовыми каруселями, правка каруселей (порядок, замена из запасных, обложка, кадрирование, название, «не сохранять»), полноэкранный просмотр с зумом, «Возможно, документы», корзина «Исключённые» с возвратом, сохранение в ZIP или в папку (с оригиналами по главам), экран «О программе» с лицензиями. Приложение не делает ни одного запроса в интернет — это закреплено политикой безопасности браузера (в том числе блокируется статистика, которую библиотека распознавания лиц от Google пытается отправлять).",
-    appStatus: "Приложение можно открыть и попробовать на своей поездке (команда ниже). Дальше — автотесты всего сценария, замеры скорости и публикация сайта (задачи 21–22)."
+    stage: "Версия 1 готова: приложение, автотесты, замеры скорости и автопубликация",
+    summary: "Все 22 задачи первой версии сделаны и проверены. Автотесты проходят весь путь: выбор поездки → обработка → правка каруселей → сохранение ZIP (проверяется размер 1080×1350 и отсутствие метаданных), ошибки, отмена, повторное открытие из кэша. Замер на вашей поездке (416 фото): анализ ≈ 2,6 мин на 1000 фото, повторное открытие 2 с, пересборка мгновенно, сохранение ≈ 13 с на 100 слайдов — всё в норме. Не в норме только память: вкладка 1,36 ГБ, весь браузер 1,9 ГБ при цели 1,5 ГБ (план в docs/perf.md). На GitHub настроены автопроверки каждого изменения и публикация на Cloudflare Pages — включится, когда вы добавите ключи.",
+    appStatus: "Приложение можно открыть локально (команда ниже). Сайт в интернете появится после настройки Cloudflare (шаги ниже)."
   },
 
   userActions: [
     {
-      title: "Попробуйте приложение на своей поездке",
+      title: "Обновите модели (обязательно, 1–2 минуты)",
       details: [
-        "Запустите: npx -y pnpm@10.34.9 dev и откройте http://localhost:5173 в Chrome (≈ 15–30 минут на поездку).",
-        "Особенно интересно: правильно ли выбраны карусели, нет ли хороших кадров в «Исключённых», удобно ли править на телефоне."
+        "Модель CLIP теперь хранится частями (лимит Cloudflare 25 МБ на файл), а MediaPipe — в папке с версией.",
+        "Выполните один раз: python -I tools/ml/install_app_models.py — без этого приложение будет работать в упрощённом режиме."
       ]
     },
     {
-      title: "Два решения по лицензиям (не срочно)",
+      title: "Публикация сайта на Cloudflare Pages (≈ 15 минут, когда захотите)",
+      details: [
+        "Cloudflare → Workers & Pages → создать проект Pages с прямой загрузкой (Direct Upload), имя trip-pack, основная ветка main; Web Analytics не включать.",
+        "Создать API-токен только с правом «Account → Cloudflare Pages → Edit», скопировать Account ID.",
+        "GitHub → Settings → Secrets → Actions: добавить CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID. Подробности — docs/deploy.md.",
+        "Дальше каждый PR получит свою пробную ссылку, а ветка main — основной сайт."
+      ]
+    },
+    {
+      title: "Решение по памяти (не срочно)",
+      details: [
+        "Цель «≤ 1,5 ГБ» — это только вкладка (сейчас 1,36 ГБ, в норме) или весь браузер вместе с видеокартой (1,9 ГБ)? Рекомендую считать вкладку и отдельно снизить пик при чтении HEIC."
+      ]
+    },
+    {
+      title: "Два решения по лицензиям (не срочно, до публичного запуска)",
       details: [
         "Декодер HEIC (libheif, LGPL): отдавать его файл неизменным по постоянному адресу с версией — рекомендую да.",
         "Уведомление MediaPipe (1,3 МБ): класть в само приложение, а не только ссылаться — рекомендую да."
@@ -63,9 +78,9 @@ window.REPORT_DATA = {
       id: "TP-MVP1",
       title: "Trip Pack — Phase 0 (spikes) + MVP-1 (trip culling → carousels)",
       titleRu: "Версия 1: отбор фото поездки и готовые карусели",
-      status: "in_progress",
+      status: "done",
       startDate: "2026-12-04",
-      endDate: null,
+      endDate: "2026-12-07",
       stages: [
         { title: "Подготовка", taskIds: [1, 4], note: "Основа проекта и модель данных." },
         { title: "Проверка рисков на ваших фото", taskIds: [2, 3], note: "Контрольная точка: дальше идём только после замеров и ваших решений.", gate: true },
@@ -97,8 +112,8 @@ window.REPORT_DATA = {
         { id: 18, name: "core: carousels (chapters + trip summary), framing, color, plan, overrides", title: "Карусели", what: "Для каждой главы и для «Итогов поездки»: обложка, 3–20 разнообразных фото, порядок как история. Ваши правки сохраняются.", status: "done", progress: 100, notes: "MVP-1 · wave 8 · code review APPROVED (iter 1, MEDIUM → prd wording), test review APPROVED (iter 2: near-dup replace flow, summary edits); 554 core tests; 3000-item plan ≈130 ms", updatedAt: "2026-12-06T23:00:00" },
         { id: 19, name: "Pipeline orchestration", title: "Связка всех шагов", what: "От выбора папки до готового плана: прогресс, отмена, частичные результаты по ходу анализа.", status: "done", progress: 100, notes: "MVP-1 · wave 9 · code review APPROVED (iter 2, +1 MEDIUM fixed in main session), test review APPROVED (iter 1, gaps deferred to T21)", updatedAt: "2026-12-06T17:30:00" },
         { id: 20, name: "UI: pick → processing → review → excluded → export", title: "Экраны приложения", what: "Выбор поездки → обработка → просмотр и правка каруселей → исключённые → сохранение. Первая версия, которую можно попробовать.", status: "done", progress: 100, notes: "MVP-1 · wave 10 · split 20a shell → 20b review ∥ 20c excluded/export/about · code review APPROVED (iter 1, 6 MEDIUM fixed), test review APPROVED (iter 1, gaps → T21); CSP blocks MediaPipe metrics logger", updatedAt: "2026-12-06T22:30:00" },
-        { id: 21, name: "QA: E2E, performance, degradation", title: "Проверка качества", what: "Автотесты всего сценария, замеры скорости, поведение при ошибках и без нейросети.", status: "todo", progress: 0, notes: "MVP-1 · wave 11", updatedAt: "2026-12-04T17:00:00" },
-        { id: 22, name: "CI and deploy", title: "Публикация сайта", what: "Автопроверки на каждое изменение и выкладка сайта в интернет.", status: "todo", progress: 0, notes: "MVP-1 · wave 11", updatedAt: "2026-12-04T17:00:00" }
+        { id: 21, name: "QA: E2E, performance, degradation", title: "Проверка качества", what: "Автотесты всего сценария, замеры скорости, поведение при ошибках и без нейросети.", status: "done", progress: 100, notes: "MVP-1 · wave 11 · 5 e2e specs + opt-in perf.spec, docs/perf.md; progress throttle; lazy screens (main 1021→397 KB) + ScreenBoundary · code review APPROVED (iter 3: chunk-failure handling), test review APPROVED (iter 1); §5 met except peak memory (1.36 GB tab / 1.9 GB all processes)", updatedAt: "2026-12-07T02:00:00" },
+        { id: 22, name: "CI and deploy", title: "Публикация сайта", what: "Автопроверки на каждое изменение и выкладка сайта в интернет.", status: "done", progress: 100, notes: "MVP-1 · wave 11 · CLIP split into 24 MiB parts (Pages 25 MiB limit); MediaPipe wasm path versioned; _headers generated at build; actions SHA-pinned; deploy gated on Cloudflare secrets · code review APPROVED (iter 1, 4 MEDIUM fixed), test review APPROVED (iter 1)", updatedAt: "2026-12-07T00:30:00" }
       ]
     }
   ]

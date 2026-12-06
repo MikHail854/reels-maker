@@ -7,7 +7,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 | Phase | Name | Status | Details |
 |---|---|---|---|
 | 0 | Spikes: image I/O throughput, ML quality/speed | done | `.claude/tasks/prd.md`, `tasks.md` (T1–T3) |
-| MVP-1 | Trip culling → chapters → carousels per chapter + "Итоги поездки" (web) | planned | `.claude/tasks/prd.md`, `tasks.md` (T4–T22) |
+| MVP-1 | Trip culling → chapters → carousels per chapter + "Итоги поездки" (web) | done (2026-12-07; deploy pending Cloudflare secrets, perf in `docs/perf.md`) | `.claude/tasks/prd.md`, `tasks.md` (T4–T22) |
 | MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
 | 4 | Editor and formats | backlog | below |
