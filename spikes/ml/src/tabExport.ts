@@ -1,6 +1,6 @@
 /** Tab 5: reproducible calibration export (salted ids; no names, paths, GPS or absolute times). */
 import { ANALYSIS_VERSION, DUP_WINDOWS_SEC } from './config';
-import { asyncHandler, h, setStatus } from './dom';
+import { asyncHandler, h, help, setStatus } from './dom';
 import { candidatePairs } from './dups';
 import { downloadJson, exportId, resetDupLabels, resetJunkLabels, resetLabels } from './labels';
 import { aestheticScore, cosine, zeroShot } from './scoring';
@@ -127,10 +127,16 @@ export async function buildExport(): Promise<Record<string, unknown>> {
 
 export function renderExport(root: HTMLElement, rerender: () => void): void {
   root.replaceChildren(
+    help([
+      'Нажмите «Скачать файл калибровки (JSON)» и «Скачать замеры скорости (JSON)» — браузер сохранит два файла.',
+      'Передайте оба файла разработчику. По ним все пороги пересчитываются без вас.',
+      'Разметка хранится в этом браузере на этом устройстве и не пропадает при перезагрузке страницы. Кнопки «Сбросить…» ниже удаляют её — нажимайте только если хотите разметить заново.',
+      'Перед повторной разметкой дубликатов нажмите «Сбросить только разметку дубликатов» (разметка брака останется).',
+    ]),
     h(
       'p',
       {},
-      'The export contains salted item ids, per-photo metrics, zero-shot scores, pair similarities (time differences only) and your labels. No file names, paths, GPS, absolute timestamps or images.',
+      'В файле калибровки: обезличенные id фото, числовые характеристики фото, оценки модели, сходство пар фото (только разница во времени) и ваша разметка. В нём НЕТ имён файлов, папок, GPS-координат, дат съёмки и самих фото.',
     ),
     h(
       'p',
@@ -143,33 +149,42 @@ export function renderExport(root: HTMLElement, rerender: () => void): void {
               `t3-calibration-${new Date().toISOString().slice(0, 10)}.json`,
               await buildExport(),
             );
-            setStatus('Exported.');
+            setStatus('Файл калибровки скачан.');
           }),
         },
-        'Export calibration JSON',
+        'Скачать файл калибровки (JSON)',
       ),
       ' ',
       h(
         'button',
         {
           onclick: asyncHandler(async () => {
-            downloadJson('t3-bench.json', { ...state.bench, env: await benchEnv() });
+            // the latest run's env (source/n/batch, run date) wins over the export-time env
+            downloadJson('t3-bench.json', {
+              ...state.bench,
+              env: { ...(await benchEnv()), ...state.bench.env },
+              exportedAt: new Date().toISOString(),
+            });
           }),
         },
-        'Export benchmark JSON',
+        'Скачать замеры скорости (JSON)',
       ),
       ' ',
       h(
         'button',
         {
           onclick: () => {
-            if (confirm('Delete all duplicate and junk labels on this device?')) {
+            if (
+              confirm(
+                'Удалить ВСЮ вашу разметку на этом устройстве — и дубликаты, и брак?\n\nФото и результаты анализа не удаляются, но всё размечать придётся заново. Отменить нельзя.',
+              )
+            ) {
               state.labels = resetLabels();
               rerender();
             }
           },
         },
-        'Reset labels',
+        'Сбросить всю разметку',
       ),
       ' ',
       h(
@@ -179,7 +194,7 @@ export function renderExport(root: HTMLElement, rerender: () => void): void {
             const n = Object.keys(state.labels.reviewed).length;
             if (
               confirm(
-                `Delete ALL duplicate labels (${String(n)} reviewed photos and their clusters)? Junk labels are kept.`,
+                `Удалить ВСЮ разметку дубликатов (${String(n)} проверенных фото и их группы)?\n\nРазметка брака останется. Фото и результаты анализа не удаляются. Отменить нельзя.`,
               )
             ) {
               resetDupLabels(state.labels);
@@ -187,7 +202,7 @@ export function renderExport(root: HTMLElement, rerender: () => void): void {
             }
           },
         },
-        'Reset duplicate labels only',
+        'Сбросить только разметку дубликатов',
       ),
       ' ',
       h(
@@ -197,7 +212,7 @@ export function renderExport(root: HTMLElement, rerender: () => void): void {
             const n = Object.keys(state.labels.junk).length;
             if (
               confirm(
-                `Delete ALL junk labels (${String(n)} photos, incl. random-sample flags)? Duplicate labels are kept.`,
+                `Удалить ВСЮ разметку брака (${String(n)} фото, включая случайные выборки)?\n\nРазметка дубликатов останется. Фото и результаты анализа не удаляются. Отменить нельзя.`,
               )
             ) {
               resetJunkLabels(state.labels);
@@ -205,13 +220,13 @@ export function renderExport(root: HTMLElement, rerender: () => void): void {
             }
           },
         },
-        'Reset junk labels only',
+        'Сбросить только разметку брака',
       ),
     ),
     h(
       'p',
       { class: 'muted' },
-      `Labels: ${String(Object.keys(state.labels.junk).length)} junk, ${String(Object.keys(state.labels.reviewed).length)} reviewed for duplicates.`,
+      `Ваша разметка: брак — ${String(Object.keys(state.labels.junk).length)} фото, дубликаты — проверено ${String(Object.keys(state.labels.reviewed).length)} фото.`,
     ),
   );
 }

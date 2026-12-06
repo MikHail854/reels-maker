@@ -56,7 +56,7 @@ async function status(page: Page): Promise<string> {
 async function analyze(page: Page, clear: string | null): Promise<LabelCounts> {
   await page.goto(`http://127.0.0.1:${String(PORT)}/`);
   await page.waitForFunction(
-    () => document.getElementById('status')?.textContent?.startsWith('Ready.') ?? false,
+    () => document.getElementById('status')?.textContent?.startsWith('Готово к работе.') ?? false,
     null,
     { timeout: 120_000 },
   );
@@ -69,16 +69,19 @@ async function analyze(page: Page, clear: string | null): Promise<LabelCounts> {
   if (clear) {
     await page.getByRole('button', { name: clear }).click();
     await page.waitForFunction(() =>
-      /cleared/i.test(document.getElementById('status')?.textContent ?? ''),
+      /очищен/i.test(document.getElementById('status')?.textContent ?? ''),
     );
   }
-  await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+  await page.getByRole('button', { name: 'Анализировать', exact: true }).click();
   await page.waitForFunction(
-    () => /^(Done:|Error|E_CANCELLED)/.test(document.getElementById('status')?.textContent ?? ''),
+    () =>
+      /^(Анализ завершён:|Ошибка|Остановлено)/.test(
+        document.getElementById('status')?.textContent ?? '',
+      ),
     null,
     { timeout: 0, polling: 1000 },
   );
-  if (!(await status(page)).startsWith('Done:')) throw new Error('Analyze failed');
+  if (!(await status(page)).startsWith('Анализ завершён:')) throw new Error('Analyze failed');
   return page.evaluate(
     () =>
       (window as Window & { __SPIKE_ANALYZE__?: { labels: LabelCounts } }).__SPIKE_ANALYZE__
@@ -111,16 +114,19 @@ function stored(
   }, LABELS_KEY);
 }
 
-/** Labels a few items through the real UI: "Correct" on 3 duplicate groups, "ok" on 5 junk cards. */
+/** Labels a few items through the real UI: "✓ Все — один и тот же кадр" on 3 duplicate groups, "Нормальное фото" on 5 junk sample cards. */
 async function labelSome(page: Page): Promise<void> {
-  await page.getByRole('button', { name: '3 · Duplicates' }).click();
+  await page.getByRole('button', { name: '3 · Дубликаты' }).click();
   for (let i = 0; i < 3; i++) {
-    const btn = page.locator('.strip:not(.done)').first().getByRole('button', { name: 'Correct' });
+    const btn = page
+      .locator('.strip:not(.done)')
+      .first()
+      .getByRole('button', { name: '✓ Все — один и тот же кадр' });
     if ((await btn.count()) === 0) break;
     await btn.click();
   }
-  await page.getByRole('button', { name: '4 · Junk' }).click();
-  const oks = page.getByRole('button', { name: 'ok', exact: true });
+  await page.getByRole('button', { name: '4 · Брак' }).click();
+  const oks = page.getByRole('button', { name: 'Нормальное фото', exact: true });
   for (let i = 0; i < 5 && i < (await oks.count()); i++) await oks.nth(i).click();
 }
 
@@ -152,9 +158,9 @@ async function main(): Promise<void> {
       await labelSome(page);
       const salt0 = await salt(page);
       const before = await stored(page);
-      const afterEmb = await analyze(page, 'Clear embedding cache');
+      const afterEmb = await analyze(page, 'Очистить кэш эмбеддингов');
       const saltEmb = await salt(page);
-      const afterAll = await analyze(page, 'Clear IndexedDB cache (features + embeddings)');
+      const afterAll = await analyze(page, 'Очистить кэш IndexedDB (характеристики + эмбеддинги)');
       const saltAll = await salt(page);
       const full = (c: LabelCounts): boolean =>
         c.dupReviewed === before.dupReviewed &&
@@ -163,10 +169,10 @@ async function main(): Promise<void> {
         c.junkMatched === c.junk;
       // Partial resets (Export tab, confirm dialog accepted): each drops only its own labels.
       page.on('dialog', (d) => void d.accept());
-      await page.getByRole('button', { name: '5 · Export' }).click();
-      await page.getByRole('button', { name: 'Reset duplicate labels only' }).click();
+      await page.getByRole('button', { name: '5 · Экспорт' }).click();
+      await page.getByRole('button', { name: 'Сбросить только разметку дубликатов' }).click();
       const afterDupReset = await stored(page);
-      await page.getByRole('button', { name: 'Reset junk labels only' }).click();
+      await page.getByRole('button', { name: 'Сбросить только разметку брака' }).click();
       const afterJunkReset = await stored(page);
       const saltReset = await salt(page);
       const resetsOk =

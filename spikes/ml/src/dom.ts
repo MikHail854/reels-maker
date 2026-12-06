@@ -27,7 +27,7 @@ export function asyncHandler(fn: () => Promise<void>): () => void {
   return () => {
     fn().catch((e: unknown) => {
       console.error(e);
-      setStatus(`Error: ${String(e)}`);
+      setStatus(`Ошибка: ${String(e)}`);
     });
   };
 }
@@ -61,4 +61,17 @@ export function inputValue(id: string): string {
 export function checked(id: string): boolean {
   const el = document.getElementById(id);
   return el instanceof HTMLInputElement && el.checked;
+}
+
+/** "What to do on this tab" box for the product owner: numbered plain-language steps, open by default. */
+export function help(
+  steps: readonly (Node | string)[],
+  title = 'Что делать на этой вкладке',
+): HTMLElement {
+  return h(
+    'details',
+    { class: 'help', open: true },
+    h('summary', {}, title),
+    h('ol', {}, ...steps.map((st) => h('li', {}, st))),
+  );
 }

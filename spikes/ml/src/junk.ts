@@ -6,6 +6,17 @@ export const JUNK_LABELS = ['screenshot', 'document', 'accidental', 'dark', 'blu
 export type JunkLabel = (typeof JUNK_LABELS)[number];
 export type TrueLabel = JunkLabel | 'ok';
 
+/** Russian display names for the owner (UI only; stored/exported values stay the English keys). */
+export const LABEL_TITLE_RU: Readonly<Record<TrueLabel | 'any', string>> = {
+  screenshot: 'Скриншот',
+  document: 'Документ / фото текста',
+  accidental: 'Случайный кадр (карман, палец, пол)',
+  dark: 'Слишком тёмное',
+  blurry: 'Размытое',
+  ok: 'Нормальное фото (не брак)',
+  any: 'Любой брак',
+};
+
 export type JunkParams = {
   readonly zs: number;
   readonly darkExposure: number;

@@ -3,7 +3,7 @@
  * (correct / split / wrong) and marks missed duplicates; pair-level precision/recall per setting.
  */
 import { DUP_COSINES, DUP_HAMMINGS, DUP_WINDOWS_SEC, DUPS } from './config';
-import { h, pct, table } from './dom';
+import { h, help, pct, table } from './dom';
 import {
   candidatePairs,
   components,
@@ -41,7 +41,8 @@ function partition(ids: readonly string[], letters: readonly (string | null)[]):
   if (
     res === 'conflict' &&
     confirm(
-      'Some photos OUTSIDE this group were earlier marked as duplicates of photos you now separate. Override? (they stay with the first part)',
+      'Некоторые фото ВНЕ этой группы раньше были отмечены как тот же кадр, что и фото, которые вы сейчас разделяете по разным буквам.\n\n' +
+        'OK — сохранить новое разделение (те внешние фото останутся вместе с первой частью).\nОтмена — ничего не менять.',
     )
   ) {
     applyPartition(state.labels, ids, letters, true);
@@ -108,17 +109,21 @@ function thumb(
       src: thumbUrl(it),
       alt: '',
       loading: 'lazy',
-      title: extra.onclick ? 'Click: cycle letter' : 'Click: full-size preview',
+      title: extra.onclick ? 'Клик — сменить букву' : 'Клик — открыть фото на весь экран',
       onclick: extra.onclick ?? extra.onopen,
     }),
     extra.letter !== undefined ? h('span', { class: 'letter' }, extra.letter ?? '–') : null,
     extra.onclick && extra.onopen
-      ? h('button', { class: 'pv-open', title: 'Full-size preview', onclick: extra.onopen }, '⤢')
+      ? h(
+          'button',
+          { class: 'pv-open', title: 'Открыть фото на весь экран', onclick: extra.onopen },
+          '⤢',
+        )
       : null,
     h(
       'span',
       { class: 'lbl' },
-      extra.caption ?? (prev ? `+${((it.timeMs - prev.timeMs) / 1000).toFixed(0)}s` : ''),
+      extra.caption ?? (prev ? `+${((it.timeMs - prev.timeMs) / 1000).toFixed(0)} с` : ''),
     ),
     extra.after ?? null,
   );
@@ -126,7 +131,7 @@ function thumb(
 
 function dupCaption(id: string): string {
   const c = state.labels.cluster[id];
-  return `${state.labels.reviewed[id] ? 'reviewed' : 'not reviewed'}${c ? ` · labelled cluster ${c}` : ''}`;
+  return `${state.labels.reviewed[id] ? 'проверено' : 'не проверено'}${c ? ` · ваша группа ${c}` : ''}`;
 }
 
 /** Opener for the preview over the photos `idxs` (item indices) with optional label actions. */
@@ -151,11 +156,11 @@ function controls(rerender: () => void): HTMLElement {
   return h(
     'fieldset',
     {},
-    h('legend', {}, 'Setting'),
+    h('legend', {}, 'Настройка (для разметки не менять)'),
     h(
       'label',
       {},
-      'embedding ',
+      'модель (embedding) ',
       h(
         'select',
         {
@@ -171,28 +176,28 @@ function controls(rerender: () => void): HTMLElement {
         h(
           'option',
           { value: 'none', selected: ui.model === 'none' },
-          'none (dHash only, prd 3.2.6)',
+          'нет (только dHash, prd 3.2.6)',
         ),
       ),
     ),
     h(
       'label',
       {},
-      'window ',
+      'окно по времени ',
       h(
         'select',
         {
           onchange: (e: Event) => set({ windowSec: Number((e.target as HTMLSelectElement).value) }),
         },
         ...DUP_WINDOWS_SEC.map((w) =>
-          h('option', { value: w, selected: w === ui.setting.windowSec }, `${String(w)} s`),
+          h('option', { value: w, selected: w === ui.setting.windowSec }, `${String(w)} с`),
         ),
       ),
     ),
     h(
       'label',
       {},
-      `cosine ≥ ${cosOff ? 'off' : (ui.setting.cos ?? 0).toFixed(2)} `,
+      `сходство (cos) ≥ ${cosOff ? 'выкл' : (ui.setting.cos ?? 0).toFixed(2)} `,
       h('input', {
         type: 'range',
         min: 0.85,
@@ -207,12 +212,12 @@ function controls(rerender: () => void): HTMLElement {
         checked: cosOff,
         onchange: () => set({ cos: cosOff ? DUPS.cosine : null }),
       }),
-      ' off',
+      ' выкл',
     ),
     h(
       'label',
       {},
-      `dHash ≤ ${hamOff ? 'off' : String(ui.setting.ham)} `,
+      `dHash ≤ ${hamOff ? 'выкл' : String(ui.setting.ham)} `,
       h('input', {
         type: 'range',
         min: 4,
@@ -227,7 +232,7 @@ function controls(rerender: () => void): HTMLElement {
         checked: hamOff,
         onchange: () => set({ ham: hamOff ? DUPS.hamming : null }),
       }),
-      ' off',
+      ' выкл',
     ),
   );
 }
@@ -240,7 +245,7 @@ function grid(items: DupItem[], pairs: Pair[], rerender: () => void): HTMLElemen
     h(
       'tr',
       {},
-      h('th', {}, cos === null ? 'cos off' : `cos ≥ ${cos.toFixed(2)}`),
+      h('th', {}, cos === null ? 'cos выкл' : `cos ≥ ${cos.toFixed(2)}`),
       ...hamCols.map((ham) => {
         if (cos === null && ham === null) return h('td', {}, '—');
         const s = scoreDups(
@@ -257,7 +262,7 @@ function grid(items: DupItem[], pairs: Pair[], rerender: () => void): HTMLElemen
           'td',
           {
             class: cur ? 'current' : '',
-            title: `groups ${String(s.groups)}, reviewed ${String(s.reviewedGroups)}, pure ${String(s.pureGroups)}, TP pairs ${String(s.tp)}/${String(s.predPairs)}, true pairs ${String(s.truePairs)}`,
+            title: `групп ${String(s.groups)}, проверено ${String(s.reviewedGroups)}, чистых ${String(s.pureGroups)}, верных пар (TP) ${String(s.tp)}/${String(s.predPairs)}, всего истинных пар ${String(s.truePairs)}`,
             style:
               f1 === null ? '' : `background: hsl(${String(Math.round(f1 * 120))} 60% 50% / 0.35)`,
             onclick: () => {
@@ -265,7 +270,7 @@ function grid(items: DupItem[], pairs: Pair[], rerender: () => void): HTMLElemen
               rerender();
             },
           },
-          `P ${pct(s.precision)} R ${pct(s.recall)} · ${String(s.groups)}g`,
+          `P ${pct(s.precision)} R ${pct(s.recall)} · ${String(s.groups)} гр.`,
         );
       }),
     ),
@@ -279,8 +284,8 @@ function grid(items: DupItem[], pairs: Pair[], rerender: () => void): HTMLElemen
       h(
         'tr',
         {},
-        h('th', {}, `window ${String(ui.setting.windowSec)} s`),
-        ...hamCols.map((x) => h('th', {}, x === null ? 'dHash off' : `dHash ≤ ${String(x)}`)),
+        h('th', {}, `окно ${String(ui.setting.windowSec)} с`),
+        ...hamCols.map((x) => h('th', {}, x === null ? 'dHash выкл' : `dHash ≤ ${String(x)}`)),
       ),
     ),
     h('tbody', {}, ...body),
@@ -294,11 +299,11 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
   const clusters = new Set(ids.map((id) => lab.cluster[id] ?? `self:${id}`));
   const verdict = reviewed
     ? clusters.size === 1
-      ? 'correct'
+      ? 'размечено: один и тот же кадр'
       : clusters.size === ids.length
-        ? 'all different'
-        : 'split'
-    : 'unlabelled';
+        ? 'размечено: повторов нет'
+        : 'размечено: разделено на группы'
+    : 'не размечено';
   const splitting = ui.split && ui.split.ids.join() === ids.join() ? ui.split : null;
   const cycle = (k: number): void => {
     if (!splitting) return;
@@ -314,14 +319,15 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
           return h(
             'button',
             {
-              title: 'cycle: used letters → a new letter → – (unique)',
+              title:
+                'Сменить букву: уже использованные буквы → новая буква → «–» (уникальное фото)',
               onclick: () => {
                 cycle(k);
                 rerender();
                 refresh();
               },
             },
-            `letter: ${splitting.letters[k] ?? '–'} (click to cycle)`,
+            `буква: ${splitting.letters[k] ?? '–'} (клик — сменить)`,
           );
         }
       : undefined,
@@ -348,7 +354,7 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
     h(
       'div',
       {},
-      h('div', { class: reviewed ? 'ok' : 'muted' }, `${String(g.length)} photos · ${verdict}`),
+      h('div', { class: reviewed ? 'ok' : 'muted' }, `${String(g.length)} фото · ${verdict}`),
       splitting
         ? h(
             'span',
@@ -362,7 +368,7 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
                   persist(rerender);
                 },
               },
-              'Save split',
+              'Сохранить разделение',
             ),
             h(
               'button',
@@ -372,12 +378,12 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
                   rerender();
                 },
               },
-              'Cancel',
+              'Отмена',
             ),
             h(
               'div',
               { class: 'muted' },
-              'Click a photo to cycle: used letters → a new letter → – (unique). Same letter = duplicates.',
+              'Клик по фото меняет букву: уже использованные буквы → новая буква → «–». Одинаковая буква = один и тот же кадр. «–» = уникальное фото (ни с чем в группе не повторяется). Открыть фото на весь экран — кнопка ⤢. Затем «Сохранить разделение».',
             ),
           )
         : h(
@@ -386,28 +392,32 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
             h(
               'button',
               {
+                title: 'Все фото группы — один и тот же кадр (из них оставили бы одно)',
                 onclick: () => {
                   markSame(lab, ids);
                   persist(rerender);
                 },
               },
-              'Correct',
+              '✓ Все — один и тот же кадр',
             ),
             ' ',
             h(
               'button',
               {
+                title:
+                  'В группе несколько разных кадров: пометить буквами, какие фото — один и тот же кадр',
                 onclick: () => {
                   ui.split = { ids, letters: ids.map(() => 'A') };
                   rerender();
                 },
               },
-              'Should split',
+              '✂ Разделить на группы',
             ),
             ' ',
             h(
               'button',
               {
+                title: 'Все фото группы — разные кадры, ни одно не повторяет другое',
                 onclick: () => {
                   partition(
                     ids,
@@ -416,7 +426,7 @@ function groupStrip(g: number[], items: DupItem[], rerender: () => void): HTMLEl
                   persist(rerender);
                 },
               },
-              'Wrong',
+              '✗ Здесь нет повторов',
             ),
           ),
     ),
@@ -443,17 +453,24 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
           refresh();
         },
       },
-      ui.selected.has(id) ? 'selected ✓ (click to unselect)' : 'select',
+      ui.selected.has(id) ? 'выбрано ✓ (клик — снять)' : 'выбрать',
     ),
   );
   return h(
     'fieldset',
     {},
-    h('legend', {}, 'Find missed duplicates (time order)'),
+    h('legend', {}, 'Найти пропущенные дубликаты (все фото по порядку съёмки)'),
+    h(
+      'p',
+      {},
+      'Здесь все фото поездки по времени, по 60 на странице. Ищите повторные кадры, которые программа НЕ собрала в группу. ' +
+        'Нашли — нажмите «выбрать» под каждым фото этого кадра, затем «Выбранные — один и тот же кадр». ' +
+        'Когда страница просмотрена — «Страница проверена»: все фото страницы, которые вы не отметили как повтор, будут считаться уникальными (без дубликатов).',
+    ),
     h(
       'p',
       { class: 'muted' },
-      'Select photos (the "select" button) that ARE duplicate shots but were not grouped, then "Mark selected as one cluster". When a page is checked, "Mark page reviewed" (unlabelled = unique). Click a photo for the full-size preview. Caption = predicted group id.',
+      'Клик по фото — на весь экран. Подпись «гр.N» = номер группы, которую предложила программа; «✓» = страница с этим фото уже проверена.',
     ),
     h(
       'div',
@@ -463,7 +480,7 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
         const grouped = (comp[i] ?? i) !== i || comp.some((r, j) => j !== i && r === comp[i]);
         return thumb(i, items, {
           selected: ui.selected.has(id),
-          caption: `${grouped ? `g${String(comp[i])}` : ''}${state.labels.reviewed[id] ? ' ✓' : ''}`,
+          caption: `${grouped ? `гр.${String(comp[i])}` : ''}${state.labels.reviewed[id] ? ' ✓' : ''}`,
           onopen: open(k),
           after: h(
             'button',
@@ -473,7 +490,7 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
                 rerender();
               },
             },
-            ui.selected.has(id) ? 'unselect' : 'select',
+            ui.selected.has(id) ? 'снять' : 'выбрать',
           ),
         });
       }),
@@ -489,9 +506,9 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
             rerender();
           },
         },
-        '‹ prev',
+        '‹ назад',
       ),
-      ` page ${String(ui.browsePage + 1)} / ${String(pages)} `,
+      ` страница ${String(ui.browsePage + 1)} / ${String(pages)} `,
       h(
         'button',
         {
@@ -500,7 +517,7 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
             rerender();
           },
         },
-        'next ›',
+        'вперёд ›',
       ),
       ' ',
       h(
@@ -512,7 +529,7 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
             persist(rerender);
           },
         },
-        'Mark selected as one cluster',
+        'Выбранные — один и тот же кадр',
       ),
       ' ',
       h(
@@ -523,15 +540,58 @@ function browse(items: DupItem[], comp: Int32Array, rerender: () => void): HTMLE
             persist(rerender);
           },
         },
-        'Mark page reviewed',
+        'Страница проверена',
       ),
+    ),
+  );
+}
+
+/** Plain-language steps for the owner (docs/spikes/ml.md "Calibration procedure", step 4). */
+function dupHelp(): HTMLElement {
+  return help([
+    'Если вы уже размечали дубликаты раньше: сначала на вкладке «5 · Экспорт» нажмите «Сбросить только разметку дубликатов» — прошлая разметка собирала целые сцены, а не повторные кадры.',
+    'Прочитайте определение в оранжевой рамке ниже — это самое важное.',
+    'Ниже программа показывает группы похожих фото. Откройте фото группы на весь экран (клик по миниатюре; ←/→ — соседние фото группы) и нажмите ОДНУ кнопку под группой: «✓ Все — один и тот же кадр», «✂ Разделить на группы» или «✗ Здесь нет повторов».',
+    '«✂ Разделить на группы» — если в группе несколько разных кадров. На каждом фото появится буква. Клик по фото меняет букву. Одинаковая буква = один и тот же кадр; «–» = уникальное фото (ни с чем не повторяется). Потом «Сохранить разделение».',
+    'Раздел «Ваши размеченные группы» (свёрнут) — уже отмеченные группы, в том числе из прошлой разметки. Если вы не сбрасывали разметку, проверьте и исправьте их здесь теми же кнопками.',
+    'Затем внизу «Найти пропущенные дубликаты»: пролистайте все фото по страницам, отметьте повторные кадры, которые программа не собрала, и на каждой просмотренной странице нажмите «Страница проверена».',
+    'Настройки и таблицу «для разработчика» не трогайте. Когда закончите — вкладка «4 · Брак».',
+  ]);
+}
+
+/** Prominent definition of a duplicate with examples (prd 3.4; docs/spikes/ml.md Finding 2). */
+function definition(): HTMLElement {
+  return h(
+    'div',
+    { class: 'definition' },
+    h(
+      'p',
+      {},
+      h('b', {}, 'Дубликат = тот же самый кадр, снятый повторно'),
+      ' (серия/burst или пересъёмка через несколько секунд почти с тем же кадрированием) — из такой группы оставили бы одно фото.',
+    ),
+    h(
+      'p',
+      {},
+      h('b', {}, 'НЕ дубликаты:'),
+      ' фото того же места или сцены с другим ракурсом, другим зумом, другими людьми в кадре. Это разные кадры, даже если сняты в одну минуту.',
+    ),
+    h(
+      'p',
+      {},
+      '✓ Дубликаты: 6 кадров серии одного прыжка в воду; два почти одинаковых снимка заката подряд; одно и то же групповое фото, переснятое, потому что кто-то моргнул.',
+    ),
+    h(
+      'p',
+      {},
+      '✗ Не дубликаты: общий план собора и крупный план его двери; та же компания за столом, снятая с другой стороны; пейзаж без людей и тот же пейзаж с человеком в кадре; горизонтальный и вертикальный снимок одного вида.',
     ),
   );
 }
 
 export function renderDups(root: HTMLElement, rerender: () => void): void {
   if (state.items.length === 0) {
-    root.replaceChildren(h('p', {}, 'Analyse a folder first (tab 1).'));
+    root.replaceChildren(h('p', {}, 'Сначала проанализируйте папку (вкладка «1 · Анализ»).'));
     return;
   }
   if (ui.model === '' || (ui.model !== 'none' && !state.emb.has(ui.model))) {
@@ -543,20 +603,13 @@ export function renderDups(root: HTMLElement, rerender: () => void): void {
   const groups = groupsOf(comp);
   const s = scoreDups(items, comp, dupTruth(state.labels));
   root.replaceChildren(
-    h(
-      'p',
-      { class: 'instruction' },
-      'Duplicate = the SAME SHOT taken again (burst, or a re-shot seconds later with almost the same framing). Photos of the same place or scene with a different framing are NOT duplicates — use "Should split" / "Wrong" (prd 3.4).',
-    ),
+    dupHelp(),
+    definition(),
     controls(rerender),
     h(
       'p',
       {},
-      `${String(groups.length)} groups, ${String(groups.reduce((n, g) => n + g.length, 0))} photos grouped · candidate pairs ≤ ${String(MAX_WINDOW)} s: ${String(pairs.length)} · reviewed photos: ${String(Object.keys(state.labels.reviewed).length)}`,
-    ),
-    table(
-      ['precision (pairs)', 'recall (pairs)', 'pure groups / fully reviewed'],
-      [[pct(s.precision), pct(s.recall), `${String(s.pureGroups)} / ${String(s.reviewedGroups)}`]],
+      `Групп: ${String(groups.length)}, фото в группах: ${String(groups.reduce((n, g) => n + g.length, 0))} · проверено вами фото: ${String(Object.keys(state.labels.reviewed).length)}`,
     ),
     h(
       'details',
@@ -573,11 +626,27 @@ export function renderDups(root: HTMLElement, rerender: () => void): void {
       h(
         'summary',
         {},
-        'Threshold grid: P/R for every cosine × dHash at this window (click a cell to apply)',
+        `Точность и полнота (для разработчика): P ${pct(s.precision)} · R ${pct(s.recall)}`,
+      ),
+      h(
+        'p',
+        { class: 'muted dev-note' },
+        'P (precision) = доля верных срабатываний: какая часть пар, собранных программой, — действительно один и тот же кадр. R (recall) = доля найденных: какую часть настоящих повторов программа собрала. ' +
+          `Пар-кандидатов в окне ≤ ${String(MAX_WINDOW)} с: ${String(pairs.length)}. Таблица ниже: P/R для каждой пары порогов cos × dHash при текущем окне (клик по ячейке применяет пороги).`,
+      ),
+      table(
+        ['точность P (пары)', 'полнота R (пары)', 'чистых групп / полностью проверенных'],
+        [
+          [
+            pct(s.precision),
+            pct(s.recall),
+            `${String(s.pureGroups)} / ${String(s.reviewedGroups)}`,
+          ],
+        ],
       ),
       ui.gridOpen ? grid(items, pairs, rerender) : null,
     ),
-    h('h3', {}, 'Groups'),
+    h('h3', {}, 'Группы похожих фото, которые предлагает программа'),
     ...groups.slice(0, ui.shownGroups).map((g) => groupStrip(g, items, rerender)),
     groups.length > ui.shownGroups
       ? h(
@@ -588,7 +657,7 @@ export function renderDups(root: HTMLElement, rerender: () => void): void {
               rerender();
             },
           },
-          `Show more (${String(groups.length - ui.shownGroups)} left)`,
+          `Показать ещё (осталось ${String(groups.length - ui.shownGroups)})`,
         )
       : '',
     labelledClusters(items, rerender),
@@ -627,7 +696,13 @@ function labelledClusters(items: DupItem[], rerender: () => void): HTMLElement {
     h(
       'summary',
       {},
-      `Your labelled clusters: ${String(clusters.length)} (largest first) — split scene clusters into same-shot groups here`,
+      `Ваши размеченные группы: ${String(clusters.length)} (сначала самые большие) — здесь можно исправить старую разметку`,
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      'Это группы, которые вы уже отметили как один и тот же кадр (в том числе в прошлый раз). В прошлой разметке сюда попадали целые сцены — это неверно. ' +
+        'Если группа содержит разные кадры — «✂ Разделить на группы»; если повторов нет вообще — «✗ Здесь нет повторов».',
     ),
     ...(ui.clustersOpen ? shown.map((g) => groupStrip(g, items, rerender)) : []),
     ui.clustersOpen && clusters.length > shown.length
@@ -639,7 +714,7 @@ function labelledClusters(items: DupItem[], rerender: () => void): HTMLElement {
               rerender();
             },
           },
-          `Show more (${String(clusters.length - shown.length)} left)`,
+          `Показать ещё (осталось ${String(clusters.length - shown.length)})`,
         )
       : '',
   );

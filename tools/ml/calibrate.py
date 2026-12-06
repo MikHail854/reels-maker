@@ -41,6 +41,9 @@ ZS_SWEEP = [0.5, 0.6, 0.7]
 DARK_SWEEP = [0.1, 0.15, 0.2]
 BLURRY_SWEEP = [0.08, 0.12, 0.16]
 JUNK_LABELS = ["screenshot", "document", "accidental", "dark", "blurry"]
+# Swept thresholds (dark, blurry) are only worth moving with enough labelled examples of the class.
+THRESHOLD_LABELS = ["blurry", "dark"]
+MIN_THRESHOLD_LABELS = 5
 
 LICENCES = {
     "clip-b32-openai": "MIT; card: 'deployed use out of scope' (non-binding, needs sign-off); only model with an aesthetic head (LAION V1)",
@@ -500,7 +503,7 @@ def label_sanity(data: Data, out: list[str], healthy: dict[str, bool]) -> list[b
 
     out.append("### Largest clusters\n")
     out.append("| Size | Time span | Pairs within 300 s / all | Hamming min/median/max | "
-               + " | ".join(f"cos min/median `{m.split(':')[0]}`" for m in data.models) + " |")
+               + " | ".join(f"cos min/median `{m}`" for m in data.models) + " |")
     out.append("|---|---|---|---|" + "---|" * len(data.models))
     big = sorted(members.values(), key=len, reverse=True)
     for ids in big[:6]:
@@ -603,13 +606,12 @@ def dup_section(data: Data, out: list[str], healthy: dict[str, bool], burst_like
 
 def junk_section(data: Data, out: list[str], healthy: dict[str, bool]) -> None:
     out.append("## 4. Junk (prd 3.3)\n")
-    out.append("> **Low-confidence labels.** The owner labelled junk from thumbnails that were too small to judge blur, "
-               "darkness or closed eyes, so many blurry photos were probably marked `ok`. Precision/recall below are "
-               "indicative only: do not move any junk threshold on them. A re-label with a full-size preview is needed "
-               "for `blurry`, `dark` (and eyes in prd 3.5).\n")
     truth = [it.get("junkLabel") for it in data.items]
     sampled = [bool(it.get("junkSampled")) for it in data.items]
     c = Counter(t for t in truth)
+    for lab in THRESHOLD_LABELS:
+        if c.get(lab, 0) < MIN_THRESHOLD_LABELS:
+            out.append(f"> Too few labelled `{lab}` photos (n = {c.get(lab, 0)}) to move that threshold.\n")
     out.append("Labels: " + ", ".join(f"{k if k else 'unlabelled'} {v}" for k, v in sorted(c.items(), key=lambda kv: str(kv[0])))
                + f"; `sampled` (random not-flagged sample): {sum(sampled)}. Recall uses the stratified estimator of "
                "`spikes/ml/src/junk.ts` `scoreJunk`; precision brackets are Wilson 95% intervals.\n")
@@ -682,8 +684,9 @@ def main() -> None:
     text = "\n".join(out) + "\n"
     with open(sys.argv[2], "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    sys.stdout.reconfigure(encoding="utf-8")
-    print(text)
+    # The report goes only to the file: echoing it to stdout duplicated it when stdout was redirected
+    # into the same file.
+    print(f"wrote {sys.argv[2]} ({len(out)} blocks, {len(text)} chars)")
 
 
 if __name__ == "__main__":

@@ -48,18 +48,21 @@ export function openPreview(opts: PreviewOptions): void {
   const info = h('span', { class: 'pv-info' });
   const actionsBox = h('span', { class: 'pv-actions' });
   const stage = h('div', { class: 'pv-stage' }, canvas, fallback);
-  const closeBtn = h('button', { title: 'Close (Esc)', onclick: () => close() }, 'Close');
-  const prevBtn = h('button', { title: 'Previous (←)', onclick: () => go(-1) }, '‹');
-  const nextBtn = h('button', { title: 'Next (→)', onclick: () => go(1) }, '›');
+  const closeBtn = h('button', { title: 'Закрыть (Esc)', onclick: () => close() }, 'Закрыть');
+  const prevBtn = h('button', { title: 'Предыдущее фото (←)', onclick: () => go(-1) }, '‹');
+  const nextBtn = h('button', { title: 'Следующее фото (→)', onclick: () => go(1) }, '›');
   const fitBtn = h(
     'button',
-    { title: 'Fit (double-click toggles)', onclick: () => zoomTo(view.fit) },
-    'Fit',
+    {
+      title: 'Вписать в экран (двойной клик переключает)',
+      onclick: () => zoomTo(view.fit),
+    },
+    'Целиком',
   );
   const oneBtn = h(
     'button',
     {
-      title: '100 %: one image pixel per screen pixel',
+      title: '100 %: один пиксель фото = один пиксель экрана (так видна размытость)',
       onclick: () => zoomTo(1 / devicePixelRatio),
     },
     '100%',
@@ -141,7 +144,7 @@ export function openPreview(opts: PreviewOptions): void {
     fallback.src = thumbUrl(it); // managed by state.revokeThumbs
     fallback.style.display = '';
     canvas.style.display = 'none';
-    meta = `(tier-1 thumbnail only: ${why})`;
+    meta = `(только миниатюра tier-1: ${why})`;
     fallback.onload = () => layout(fallback.naturalWidth, fallback.naturalHeight);
   }
 
@@ -152,11 +155,11 @@ export function openPreview(opts: PreviewOptions): void {
     const id = opts.ids[index] ?? '';
     const it = byId.get(id);
     const file = state.files.get(id);
-    meta = 'decoding…';
+    meta = 'открываю оригинал…';
     renderInfo();
     if (!it) return;
     if (!file) {
-      showFallback(it, 'original not picked in this session');
+      showFallback(it, 'оригинал не выбран в этой сессии');
       return;
     }
     if (!worker) {
@@ -182,8 +185,8 @@ export function openPreview(opts: PreviewOptions): void {
     fallback.style.display = 'none';
     fallback.removeAttribute('src');
     const scaled =
-      width < r.widthPx ? ` (downscaled from ${String(r.widthPx)}×${String(r.heightPx)})` : '';
-    meta = `${String(width)}×${String(height)}${scaled} · ${it.ext} ${r.path} ${String(Math.round(r.decodeMs))} ms`;
+      width < r.widthPx ? ` (уменьшено с ${String(r.widthPx)}×${String(r.heightPx)})` : '';
+    meta = `${String(width)}×${String(height)}${scaled} · ${it.ext} ${r.path} ${String(Math.round(r.decodeMs))} мс`;
     layout(width, height);
   }
 

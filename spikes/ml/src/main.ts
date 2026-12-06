@@ -11,11 +11,11 @@ import { renderSpeed, runSpeed, type SpeedOptions } from './tabSpeed';
 import type { Ep } from './embed.worker';
 
 const TABS = {
-  analyze: { title: '1 · Analyze', render: renderAnalyze },
-  speed: { title: '2 · Speed', render: renderSpeed },
-  dups: { title: '3 · Duplicates', render: renderDups },
-  junk: { title: '4 · Junk', render: renderJunk },
-  export: { title: '5 · Export', render: renderExport },
+  analyze: { title: '1 · Анализ', render: renderAnalyze },
+  speed: { title: '2 · Скорость (для разработчика)', render: renderSpeed },
+  dups: { title: '3 · Дубликаты', render: renderDups },
+  junk: { title: '4 · Брак', render: renderJunk },
+  export: { title: '5 · Экспорт', render: renderExport },
 } as const;
 type TabId = keyof typeof TABS;
 let current: TabId = 'analyze';
@@ -25,7 +25,7 @@ function render(): void {
   if (!app) return;
   const panel = h('main');
   app.replaceChildren(
-    h('h1', {}, 'T3 spike — ML quality and speed'),
+    h('h1', {}, 'Спайк T3 — качество и скорость ML'),
     h(
       'nav',
       {},
@@ -102,10 +102,10 @@ async function autobench(params: URLSearchParams): Promise<void> {
 
 asyncHandler(async () => {
   render();
-  setStatus('Loading model manifest…');
+  setStatus('Загружаю список моделей…');
   await init();
   setStatus(
-    `Ready. ${String(state.models.length)} candidate models · crossOriginIsolated=${String(self.crossOriginIsolated)}`,
+    `Готово к работе. Моделей-кандидатов: ${String(state.models.length)} · crossOriginIsolated=${String(self.crossOriginIsolated)}`,
   );
   render();
   const params = new URLSearchParams(location.search);

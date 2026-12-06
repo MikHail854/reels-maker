@@ -99,7 +99,8 @@ async function main(): Promise<void> {
       });
       await page.goto(`http://127.0.0.1:${String(PORT)}/`);
       await page.waitForFunction(
-        () => document.getElementById('status')?.textContent?.startsWith('Ready.') ?? false,
+        () =>
+          document.getElementById('status')?.textContent?.startsWith('Готово к работе.') ?? false,
         null,
         { timeout: 120_000 },
       );
@@ -124,19 +125,23 @@ async function main(): Promise<void> {
         await page.setInputFiles('input[type=file][multiple]:not([webkitdirectory])', files);
       }
       if (values['clear-emb']) {
-        await page.getByRole('button', { name: 'Clear embedding cache', exact: true }).click();
+        await page.getByRole('button', { name: 'Очистить кэш эмбеддингов', exact: true }).click();
         await page.waitForFunction(
           () =>
-            document.getElementById('status')?.textContent?.startsWith('Embedding cache') ?? false,
+            document.getElementById('status')?.textContent?.startsWith('Кэш эмбеддингов') ?? false,
         );
       }
       console.log('picked:', scrub((await page.textContent('#status')) ?? ''));
       const t0 = Date.now();
-      await page.getByRole('button', { name: 'Analyze', exact: true }).click();
+      await page.getByRole('button', { name: 'Анализировать', exact: true }).click();
       await page.waitForFunction(
         () => {
           const s = document.getElementById('status')?.textContent ?? '';
-          return s.startsWith('Done:') || s.startsWith('Error') || s === 'E_CANCELLED';
+          return (
+            s.startsWith('Анализ завершён:') ||
+            s.startsWith('Ошибка') ||
+            s.startsWith('Остановлено')
+          );
         },
         null,
         { timeout: 0, polling: 2000 },
@@ -157,10 +162,10 @@ async function main(): Promise<void> {
         aggregates: agg,
       };
       if (values.export) {
-        // Same file the owner gets from "5 · Export" (salted ids, no names/paths); kept git-ignored.
-        await page.getByRole('button', { name: '5 · Export' }).click();
+        // Same file the owner gets from «5 · Экспорт» (salted ids, no names/paths); kept git-ignored.
+        await page.getByRole('button', { name: '5 · Экспорт' }).click();
         const download = page.waitForEvent('download');
-        await page.getByRole('button', { name: 'Export calibration JSON' }).click();
+        await page.getByRole('button', { name: 'Скачать файл калибровки (JSON)' }).click();
         mkdirSync(dirname(values.export), { recursive: true });
         await (await download).saveAs(values.export);
       }

@@ -1,7 +1,7 @@
 /** Tab 1: pick the trip folder, compute features + embeddings (cached), show the run summary. */
 import { DEFAULT_SPIKE_ITEMS, MAX_FILES, poolSize } from './config';
 import { cache } from './db';
-import { asyncHandler, checked, h, inputValue, ms, setStatus, table } from './dom';
+import { asyncHandler, checked, h, help, inputValue, ms, setStatus, table } from './dom';
 import { timingStats } from './imageMetrics';
 import type { Ep } from './embed.worker';
 import { rejectedModels } from './manifest';
@@ -33,7 +33,7 @@ function onPick(ev: Event): void {
   const limit = Math.min(MAX_FILES, Number(inputValue('limit')) || DEFAULT_SPIKE_ITEMS);
   picked = filterPhotos(input.files, limit);
   setStatus(
-    `${String(picked.length)} photos selected (${String(state.skippedOther)} other files and ${String(state.skippedSystem)} ignored system files skipped, limit ${String(limit)}).`,
+    `Выбрано фото: ${String(picked.length)} (пропущено других файлов: ${String(state.skippedOther)}, системных файлов: ${String(state.skippedSystem)}; лимит ${String(limit)}).`,
   );
 }
 
@@ -107,7 +107,7 @@ export function labelMatch(): Record<string, number> {
 
 async function run(rerender: () => void): Promise<void> {
   if (picked.length === 0) {
-    setStatus('Pick a folder first.');
+    setStatus('Сначала выберите папку с фото.');
     return;
   }
   controller = new AbortController();
@@ -120,7 +120,9 @@ async function run(rerender: () => void): Promise<void> {
   revokeThumbs();
   void cache.persist();
   const progress = (phase: string, done: number, total: number): void =>
-    setStatus(`${phase}: ${String(done)} / ${String(total)}`);
+    setStatus(
+      `${phase === 'features' ? 'Характеристики фото' : phase.replace(/^embed /, 'Эмбеддинги ')}: ${String(done)} / ${String(total)}`,
+    );
   const t0 = performance.now();
   try {
     await analyzeFeatures(
@@ -145,10 +147,14 @@ async function run(rerender: () => void): Promise<void> {
     const wall = { featuresSec: (tA - t0) / 1000, totalSec: (performance.now() - t0) / 1000 };
     (window as Window & { __SPIKE_ANALYZE__?: unknown }).__SPIKE_ANALYZE__ =
       analyzeAggregates(wall);
-    setStatus(`Done: features ${ms(wall.featuresSec)} s, total ${ms(wall.totalSec)} s.`);
+    setStatus(
+      `Анализ завершён: характеристики ${ms(wall.featuresSec)} с, всего ${ms(wall.totalSec)} с.`,
+    );
   } catch (e) {
     setStatus(
-      e instanceof DOMException && e.name === 'AbortError' ? 'E_CANCELLED' : `Error: ${String(e)}`,
+      e instanceof DOMException && e.name === 'AbortError'
+        ? 'Остановлено (E_CANCELLED)'
+        : `Ошибка: ${String(e)}`,
     );
   } finally {
     controller = null;
@@ -175,7 +181,11 @@ function validityView(): HTMLElement | null {
     Object.entries(v.agreement ?? {})
       .map(([ref, a]) => `${ref}: ${a.median.toFixed(3)} (min ${a.min.toFixed(3)})`)
       .join(' · ') || '—',
-    h('span', { class: v.degenerate ? 'bad' : 'ok' }, v.degenerate ? 'DEGENERATE' : 'ok'),
+    h(
+      'span',
+      { class: v.degenerate ? 'bad' : 'ok' },
+      v.degenerate ? 'DEGENERATE (испорчены)' : 'норма',
+    ),
   ]);
   const bad = [...state.validity.entries()].filter(([, v]) => v.degenerate);
   return h(
@@ -185,37 +195,37 @@ function validityView(): HTMLElement | null {
       ? h(
           'div',
           { class: 'banner-bad', role: 'alert' },
-          `Degenerate embeddings — do NOT label or calibrate on: ${bad
+          `Эмбеддинги испорчены (DEGENERATE) — на этих моделях НЕ размечать и не калибровать, сообщите разработчику: ${bad
             .map(([k, v]) => `${k} (${v.reasons.join('; ')})`)
             .join(' · ')}`,
         )
       : null,
-    h('h3', {}, 'Embedding validity self-check'),
+    h('h3', {}, 'Самопроверка эмбеддингов (для разработчика; вам важен только последний столбец)'),
     table(
       [
-        'model:variant',
-        'pair cos min / median / max',
-        'spread p95−p5',
-        'near-identical frames cos (≤2 s, dHash ≤6)',
-        'zero-shot top std',
-        'identical vectors',
-        'aesthetic std',
-        'per-item cos vs WASM (median, min)',
-        'verdict',
+        'модель:вариант',
+        'cos пар: мин / медиана / макс',
+        'разброс p95−p5',
+        'cos почти одинаковых кадров (≤2 с, dHash ≤6)',
+        'std лучшего zero-shot',
+        'одинаковых векторов',
+        'std эстетики',
+        'cos с WASM по фото (медиана, мин)',
+        'итог',
       ],
       rows,
     ),
     h(
       'p',
       { class: 'muted' },
-      `Degenerate if: median pair cos > ${String(MAX_MEDIAN_PAIR_COS)}, spread < ${String(MIN_COS_SPREAD)}, near-identical median < ${String(MIN_NEAR_COS)}, zero-shot std < ${String(MIN_ZS_STD)}, or > ${String(MAX_IDENTICAL_FRACTION * 100)}% identical vectors.`,
+      `Испорчены (DEGENERATE), если: медиана cos пар > ${String(MAX_MEDIAN_PAIR_COS)}, разброс < ${String(MIN_COS_SPREAD)}, медиана для почти одинаковых кадров < ${String(MIN_NEAR_COS)}, std zero-shot < ${String(MIN_ZS_STD)} или одинаковых векторов > ${String(MAX_IDENTICAL_FRACTION * 100)}%.`,
     ),
   );
 }
 
 function summary(): HTMLElement {
   const it = state.items;
-  if (it.length === 0) return h('p', { class: 'muted' }, 'No analysed items yet.');
+  if (it.length === 0) return h('p', { class: 'muted' }, 'Анализа ещё не было.');
   const avg = (f: (x: (typeof it)[number]) => number): string =>
     ms(it.reduce((s, x) => s + f(x), 0) / it.length);
   const thumbs = it.filter((x) => x.tier1Source === 'exif-thumb').length;
@@ -227,7 +237,7 @@ function summary(): HTMLElement {
     const pre = r.preprocessMs.reduce((a, b) => a + b, 0) / Math.max(1, r.preprocessMs.length);
     return [
       k,
-      `${r.ep}${r.blockedWebGpu ? ' (WebGPU blocked)' : ''}`,
+      `${r.ep}${r.blockedWebGpu ? ' (WebGPU заблокирован)' : ''}`,
       ms(r.loadMs),
       r.inferMs.length,
       ms(pre),
@@ -241,22 +251,22 @@ function summary(): HTMLElement {
     h(
       'p',
       {},
-      `Items: ${String(it.length)} · decode failures (E_DECODE_FAILED): ${String(state.errors.length)} · tier-1 from EXIF thumbnail: ${String(thumbs)} · from HEIF thumbnail item: ${String(heifThumbs)} · decoded via libheif: ${String(libheif)} · EXIF time: ${String(exifTime)}`,
+      `Фото: ${String(it.length)} · не удалось открыть (E_DECODE_FAILED): ${String(state.errors.length)} · tier-1 из EXIF-миниатюры: ${String(thumbs)} · из HEIF-миниатюры: ${String(heifThumbs)} · декодировано через libheif: ${String(libheif)} · с временем из EXIF: ${String(exifTime)}`,
     ),
     h(
       'p',
       {},
-      `Mean ms/item (cached items included): meta ${avg((x) => x.timings.metaMs)} · decode+tier-2 ${avg((x) => x.timings.tier2Ms)} · faces ${avg((x) => x.timings.facesMs)} · tier-1 ${avg((x) => x.timings.tier1Ms)}`,
+      `Среднее мс/фото (с учётом кэша): метаданные ${avg((x) => x.timings.metaMs)} · декод+tier-2 ${avg((x) => x.timings.tier2Ms)} · лица ${avg((x) => x.timings.facesMs)} · tier-1 ${avg((x) => x.timings.tier1Ms)}`,
     ),
     table(
       [
-        'model:variant',
+        'модель:вариант',
         'EP',
-        'load ms',
-        'embedded now',
-        'preprocess ms',
-        'infer ms/img',
-        'from cache',
+        'загрузка, мс',
+        'посчитано сейчас',
+        'подготовка, мс',
+        'инференс, мс/фото',
+        'из кэша',
       ],
       runs,
     ),
@@ -273,6 +283,18 @@ function summary(): HTMLElement {
         )
       : null,
   );
+}
+
+/** Plain-language steps for the owner (docs/spikes/ml.md "Calibration procedure", step 2). */
+function analyzeHelp(): HTMLElement {
+  return help([
+    'Откройте эту страницу в Chrome или Edge на компьютере.',
+    'В блоке «Фото поездки» нажмите кнопку у слова «Папка» и выберите папку с фото поездки. Фото никуда не отправляются — всё считается на этом компьютере. Лимит оставьте 1000.',
+    'Остальные настройки не меняйте: по умолчанию уже отмечены модель clip-b32-openai (quantized и fp16), способ запуска «WASM (проверено)» и детектор лиц.',
+    'Нажмите «Анализировать» и дождитесь строки «Анализ завершён» вверху страницы (около 15–25 минут на 1000 фото). Повторный запуск быстрее: результаты сохраняются.',
+    'После анализа посмотрите таблицу «Самопроверка эмбеддингов» внизу: если есть красная плашка или в столбце «итог» написано DEGENERATE — на этой модели не размечайте и сообщите разработчику.',
+    'Дальше — вкладка «3 · Дубликаты», затем «4 · Брак» и «5 · Экспорт». Вкладка «2 · Скорость» — для разработчика, запускайте только если он попросил.',
+  ]);
 }
 
 export function renderAnalyze(root: HTMLElement, rerender: () => void): void {
@@ -296,27 +318,36 @@ export function renderAnalyze(root: HTMLElement, rerender: () => void): void {
             checked: m.id === DEFAULT_MODEL && m.available[variant] === true,
             disabled: !m.available[variant],
           }),
-          ` ${variant} (${(f.sizeBytes / 1e6).toFixed(0)} MB${m.available[variant] ? '' : ', missing'})`,
+          ` ${variant} (${(f.sizeBytes / 1e6).toFixed(0)} МБ${m.available[variant] ? '' : ', нет файла'})`,
         ),
       ),
     ),
-    state.prompts.has(m.id) ? 'yes' : 'no',
+    state.prompts.has(m.id) ? 'да' : 'нет',
     m.aestheticHead ?? '—',
   ]);
   root.replaceChildren(
+    analyzeHelp(),
     h('p', { class: 'muted' }, env),
     h(
       'fieldset',
       {},
-      h('legend', {}, 'Embedding models (public/models via tools/ml/download_models.py)'),
+      h('legend', {}, 'Модели эмбеддингов (public/models, скачивает tools/ml/download_models.py)'),
       table(
-        ['model', 'license', 'verdict', 'dim', 'vision variants', 'prompts', 'aesthetic head'],
+        [
+          'модель',
+          'лицензия',
+          'вердикт',
+          'размерность',
+          'варианты (галочка = считать)',
+          'подсказки',
+          'оценщик эстетики',
+        ],
         modelRows,
       ),
       h(
         'p',
         { class: 'muted' },
-        `Rejected: ${rejectedModels()
+        `Отклонены: ${rejectedModels()
           .map((r) => `${r.title} (${r.verdict})`)
           .join('; ')}`,
       ),
@@ -324,23 +355,23 @@ export function renderAnalyze(root: HTMLElement, rerender: () => void): void {
     h(
       'fieldset',
       {},
-      h('legend', {}, 'Input — files stay on this device'),
+      h('legend', {}, 'Фото поездки — файлы не покидают это устройство'),
       h(
         'label',
         {},
-        'Folder ',
+        'Папка ',
         h('input', { type: 'file', webkitdirectory: true, multiple: true, onchange: onPick }),
       ),
       h(
         'label',
         {},
-        'or files ',
+        'или отдельные файлы ',
         h('input', { type: 'file', multiple: true, accept: 'image/*', onchange: onPick }),
       ),
       h(
         'label',
         {},
-        'limit ',
+        'лимит фото ',
         h('input', {
           id: 'limit',
           type: 'number',
@@ -354,33 +385,33 @@ export function renderAnalyze(root: HTMLElement, rerender: () => void): void {
     h(
       'fieldset',
       {},
-      h('legend', {}, 'Options'),
+      h('legend', {}, 'Параметры (оставьте как есть)'),
       h(
         'label',
         {},
-        'tier-1 ',
+        'миниатюра (tier-1) ',
         h(
           'select',
           { id: 'tier1' },
-          h('option', { value: 'thumb-first' }, 'EXIF thumb if ≥160 px (prd)'),
-          h('option', { value: 'decode' }, 'always decode (256 long side)'),
-          h('option', { value: 'short224' }, 'experiment: short side 224'),
+          h('option', { value: 'thumb-first' }, 'EXIF-миниатюра, если ≥160 px (prd)'),
+          h('option', { value: 'decode' }, 'всегда декодировать (256 px по длинной стороне)'),
+          h('option', { value: 'short224' }, 'эксперимент: короткая сторона 224'),
         ),
       ),
       h(
         'label',
         {},
         h('input', { type: 'checkbox', id: 'faces', checked: true }),
-        ' FaceDetector (blurry-rule face guard)',
+        ' детектор лиц (FaceDetector: защищает фото с лицами от правила «Размытое»)',
       ),
       h(
         'label',
         {},
-        'EP ',
+        'способ запуска (EP) ',
         h(
           'select',
           { id: 'ep' },
-          h('option', { value: 'wasm', selected: true }, 'WASM (validated)'),
+          h('option', { value: 'wasm', selected: true }, 'WASM (проверено)'),
           h('option', { value: 'auto' }, 'WebGPU → WASM'),
           h('option', { value: 'webgpu' }, 'WebGPU'),
         ),
@@ -389,15 +420,15 @@ export function renderAnalyze(root: HTMLElement, rerender: () => void): void {
         'label',
         {
           title:
-            'ORT Web WebGPU gives wrong embeddings (int8 degenerate, fp16 drift); without this box WebGPU falls back to WASM',
+            'ORT Web на WebGPU даёт неверные эмбеддинги (int8 испорчены, fp16 с дрейфом); без этой галочки WebGPU заменяется на WASM',
         },
         h('input', { type: 'checkbox', id: 'allow-webgpu' }),
-        ' allow WebGPU EP (wrong numerics, test only)',
+        ' разрешить WebGPU EP (неверные числа, только для теста)',
       ),
       h(
         'label',
         {},
-        'WASM threads ',
+        'потоки WASM ',
         h('input', {
           id: 'threads',
           type: 'number',
@@ -410,26 +441,26 @@ export function renderAnalyze(root: HTMLElement, rerender: () => void): void {
       h(
         'label',
         {},
-        'batch ',
+        'пакет (batch) ',
         h('input', { id: 'batch', type: 'number', value: 1, min: 1, max: 32, style: 'width:4em' }),
       ),
     ),
     h(
       'p',
       {},
-      h('button', { onclick: asyncHandler(() => run(rerender)) }, 'Analyze'),
+      h('button', { onclick: asyncHandler(() => run(rerender)) }, 'Анализировать'),
       ' ',
-      h('button', { onclick: () => controller?.abort() }, 'Cancel'),
+      h('button', { onclick: () => controller?.abort() }, 'Остановить'),
       ' ',
       h(
         'button',
         {
           onclick: asyncHandler(async () => {
             await cache.clear();
-            setStatus('Cache cleared.');
+            setStatus('Кэш очищен (характеристики и эмбеддинги; разметка сохранена).');
           }),
         },
-        'Clear IndexedDB cache (features + embeddings)',
+        'Очистить кэш IndexedDB (характеристики + эмбеддинги)',
       ),
       ' ',
       h(
@@ -437,15 +468,15 @@ export function renderAnalyze(root: HTMLElement, rerender: () => void): void {
         {
           onclick: asyncHandler(async () => {
             await cache.clearEmb();
-            setStatus('Embedding cache cleared (features and labels kept).');
+            setStatus('Кэш эмбеддингов очищен (характеристики и разметка сохранены).');
           }),
         },
-        'Clear embedding cache',
+        'Очистить кэш эмбеддингов',
       ),
       h(
         'span',
         { class: 'muted' },
-        ' Labels are stored separately (localStorage) and survive both buttons.',
+        ' Ваша разметка хранится отдельно (localStorage) и НЕ удаляется ни одной из этих кнопок.',
       ),
     ),
     summary(),

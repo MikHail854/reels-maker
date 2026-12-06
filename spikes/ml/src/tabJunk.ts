@@ -1,10 +1,11 @@
 /** Tab 4: junk rules (prd 3.3) — flagged items per rule, owner labels, precision/recall per threshold. */
 import { BLURRY_SWEEP, DARK_SWEEP, ZS_THRESHOLDS, type ZsLabel } from './config';
-import { h, pct, table } from './dom';
+import { h, help, pct, table } from './dom';
 import { percentile } from './imageMetrics';
 import {
   classify,
   JUNK_LABELS,
+  LABEL_TITLE_RU,
   PRD_JUNK_PARAMS,
   scoreJunk,
   type JunkLabel,
@@ -28,6 +29,7 @@ const ui = {
   blurry: Math.max(...BLURRY_SWEEP),
   sampleSeed: 1,
   shownPerRule: 60,
+  tablesOpen: false,
 };
 const TRUE_LABELS: readonly TrueLabel[] = ['ok', ...JUNK_LABELS];
 
@@ -67,9 +69,12 @@ function truth(): Map<string, TrueLabel> {
 const sampledSet = (): Set<string> => new Set(Object.keys(state.labels.junkSampled));
 
 const cell = (s: LabelScore): string =>
-  `P ${pct(s.precision)} (labelled ${String(s.labelledPredicted)} of ${String(s.predicted)}) · R≈${pct(s.recall)} (FN≈${s.fnEst === null ? '?' : s.fnEst.toFixed(1)}, ${String(s.sampled)} sampled)`;
+  `P ${pct(s.precision)} (размечено ${String(s.labelledPredicted)} из ${String(s.predicted)}) · R≈${pct(s.recall)} (пропусков≈${s.fnEst === null ? '?' : s.fnEst.toFixed(1)}, в выборке ${String(s.sampled)})`;
 
-function scoreTables(zs: Map<string, Record<ZsLabel, number>> | null): HTMLElement {
+function scoreTables(
+  zs: Map<string, Record<ZsLabel, number>> | null,
+  rerender: () => void,
+): HTMLElement {
   const t = truth();
   const smp = sampledSet();
   const view: JunkParams = { zs: ui.zs, darkExposure: ui.dark, blurrySharpnessNorm: ui.blurry };
@@ -84,28 +89,43 @@ function scoreTables(zs: Map<string, Record<ZsLabel, number>> | null): HTMLEleme
   );
   const cur = scoreJunk(predict(zs, view), t, smp);
   return h(
-    'div',
-    {},
+    'details',
+    {
+      open: ui.tablesOpen,
+      ontoggle: (e: Event) => {
+        const open = (e.target as HTMLDetailsElement).open;
+        if (open !== ui.tablesOpen) {
+          ui.tablesOpen = open;
+          rerender();
+        }
+      },
+    },
+    h(
+      'summary',
+      {},
+      `Точность и полнота правил (для разработчика) · размечено фото: ${String(t.size)}`,
+    ),
     h(
       'p',
-      { class: 'muted' },
-      `Labelled: ${String(t.size)} (${String(smp.size)} from random not-flagged samples). Precision = over labelled flagged photos only; recall ≈ stratified estimate (docs/spikes/ml.md). Tables use the PRD values for the parameters not being swept.`,
+      { class: 'muted dev-note' },
+      'P (precision) = доля верных срабатываний: сколько из отмеченных правилом фото действительно брак. R (recall) = доля найденного брака: сколько всего брака правило нашло. ' +
+        `Размечено: ${String(t.size)} (из них ${String(smp.size)} — из случайных выборок НЕ отмеченных фото). P считается только по размеченным отмеченным фото; R — оценка по выборкам (docs/spikes/ml.md). Параметры, которые не перебираются в таблице, взяты из PRD.`,
     ),
     table(
-      ['label', ...ZS_THRESHOLDS.map((z) => `zero-shot ≥ ${String(z)}`), 'labelling view'],
+      ['класс', ...ZS_THRESHOLDS.map((z) => `zero-shot ≥ ${String(z)}`), 'текущие пороги'],
       [...JUNK_LABELS, 'any' as const].map((l) => [
-        l,
+        LABEL_TITLE_RU[l],
         ...byZs.map((s) => cell(s[l])),
         cell(cur[l]),
       ]),
     ),
     table(
-      ['rule', ...DARK_SWEEP.map((d) => `exposure < ${String(d)}`)],
-      [['dark', ...byDark.map(cell)]],
+      ['правило', ...DARK_SWEEP.map((d) => `экспозиция < ${String(d)}`)],
+      [[LABEL_TITLE_RU.dark, ...byDark.map(cell)]],
     ),
     table(
-      ['rule', ...BLURRY_SWEEP.map((b) => `sharpNorm < ${String(b)}`)],
-      [['blurry', ...byBlur.map(cell)]],
+      ['правило', ...BLURRY_SWEEP.map((b) => `резкость (sharpNorm) < ${String(b)}`)],
+      [[LABEL_TITLE_RU.blurry, ...byBlur.map(cell)]],
     ),
   );
 }
@@ -139,32 +159,36 @@ function labelControls(
       ? h(
           'button',
           {
-            title: 'flag is correct',
+            title: `Да, это брак этого типа: ${LABEL_TITLE_RU[flagged]}`,
             onclick: () => setLabel(it.id, flagged, fromSample, rerender),
           },
-          '✓',
+          '✓ Да, это брак',
         )
       : null,
     h(
       'button',
-      { title: 'not junk', onclick: () => setLabel(it.id, 'ok', fromSample, rerender) },
-      flagged ? '✗' : 'ok',
+      {
+        title: 'Нормальное фото, не брак — его не надо выбрасывать',
+        onclick: () => setLabel(it.id, 'ok', fromSample, rerender),
+      },
+      flagged ? '✗ Нормальное фото' : 'Нормальное фото',
     ),
     h(
       'select',
       {
+        title: 'Это брак, но другого типа — выберите тип (первый пункт снимает метку)',
         onchange: (e: Event) => {
           const v = (e.target as HTMLSelectElement).value;
           setLabel(it.id, v === '' ? null : (v as TrueLabel), fromSample, rerender);
         },
       },
-      h('option', { value: '' }, '?'),
-      ...TRUE_LABELS.map((l) => h('option', { value: l, selected: cur === l }, l)),
+      h('option', { value: '' }, flagged ? 'Другой тип брака…' : 'Это брак, тип…'),
+      ...TRUE_LABELS.map((l) => h('option', { value: l, selected: cur === l }, LABEL_TITLE_RU[l])),
     ),
     h(
       'span',
       { class: `lbl ${cur === undefined ? 'muted' : cur === flagged ? 'ok' : 'bad'}` },
-      cur ?? 'unlabelled',
+      cur === undefined ? 'не размечено' : `метка: ${LABEL_TITLE_RU[cur]}`,
     ),
   );
 }
@@ -204,7 +228,7 @@ function card(
       src: thumbUrl(it),
       alt: '',
       loading: 'lazy',
-      title: 'Click: full-size preview',
+      title: 'Клик — открыть фото на весь экран',
       onclick: open,
     }),
     h('span', { class: 'lbl' }, caption),
@@ -214,9 +238,9 @@ function card(
 
 function caption(it: ItemRecord, zs: Record<ZsLabel, number> | undefined): string {
   const z = zs
-    ? `s${zs.screenshot.toFixed(2)} d${zs.document.toFixed(2)} a${zs.accidental.toFixed(2)} · `
+    ? `скр ${zs.screenshot.toFixed(2)} док ${zs.document.toFixed(2)} случ ${zs.accidental.toFixed(2)} · `
     : '';
-  return `${z}exp ${it.exposure.toFixed(2)} col ${it.colorfulness.toFixed(2)}`;
+  return `${z}яркость ${it.exposure.toFixed(2)} цвет ${it.colorfulness.toFixed(2)}`;
 }
 
 /** Unlabelled photos of a random not-flagged sample → `ok`, flagged as sampled (stratified recall, H2). */
@@ -238,7 +262,7 @@ function aestheticSection(): HTMLElement {
     return h(
       'p',
       { class: 'muted' },
-      'Aesthetic: no head for this embedding space (see docs/spikes/ml.md).',
+      'Эстетика: для этой модели нет оценщика (см. docs/spikes/ml.md).',
     );
   const scored = state.items
     .flatMap((it) => {
@@ -262,15 +286,29 @@ function aestheticSection(): HTMLElement {
   return h(
     'details',
     {},
-    h('summary', {}, `Aesthetic sanity (${head.id}): top / bottom 12`),
+    h('summary', {}, `Проверка эстетики (для разработчика, ${head.id}): 12 лучших / 12 худших`),
     strip(scored.slice(0, 12)),
     strip(scored.slice(-12)),
   );
 }
 
+/** Plain-language steps for the owner (docs/spikes/ml.md "Calibration procedure", step 5). */
+function junkHelp(): HTMLElement {
+  return help([
+    'Брак = фото, которое точно не нужно ни в посты, ни в архив лучших: скриншот, фото документа или текста, случайный кадр (карман, палец, пол), слишком тёмное, размытое.',
+    'Настройки наверху не меняйте: страница открыта с самыми мягкими порогами, поэтому одна разметка подходит для всех вариантов порогов.',
+    'Ниже — разделы по типам брака. В каждом — фото, которые программа посчитала браком этого типа.',
+    'Открывайте каждое фото на весь экран — клик по миниатюре. Размытость оценивайте только при 100 % (кнопка «100%» в просмотре): по маленькой миниатюре её не видно. ←/→ — соседние фото, Esc — закрыть. Кнопки разметки есть и внизу просмотра.',
+    'Для каждого фото: «✓ Да, это брак» — программа права, это брак именно этого типа; «✗ Нормальное фото» — фото хорошее, выбрасывать не надо; меню «Другой тип брака…» — это брак, но другого типа (например, не размытое, а слишком тёмное).',
+    'Фото в разделе показаны в случайном порядке, поэтому не обязательно размечать все: достаточно 30–60 в каждом разделе. «Показать ещё 60» добавляет фото.',
+    'Затем внизу — «Случайная выборка…»: найдите брак, который программа пропустила, и нажмите «Ещё выборка». Сделайте 2–3 выборки.',
+    'Когда закончите — вкладка «5 · Экспорт».',
+  ]);
+}
+
 export function renderJunk(root: HTMLElement, rerender: () => void): void {
   if (state.items.length === 0) {
-    root.replaceChildren(h('p', {}, 'Analyse a folder first (tab 1).'));
+    root.replaceChildren(h('p', {}, 'Сначала проанализируйте папку (вкладка «1 · Анализ»).'));
     return;
   }
   if (ui.model === '' || (ui.model !== 'none' && !state.emb.has(ui.model)))
@@ -303,14 +341,15 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
       ),
     );
   root.replaceChildren(
+    junkHelp(),
     h(
       'fieldset',
       {},
-      h('legend', {}, 'Setting'),
+      h('legend', {}, 'Настройка (для разметки не менять)'),
       h(
         'label',
         {},
-        'embedding ',
+        'модель (embedding) ',
         h(
           'select',
           {
@@ -325,14 +364,14 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
           h(
             'option',
             { value: 'none', selected: ui.model === 'none' },
-            'none (no zero-shot, prd 3.2.6)',
+            'нет (без zero-shot, prd 3.2.6)',
           ),
         ),
       ),
       h(
         'label',
         {},
-        'ensemble ',
+        'усреднение подсказок (ensemble) ',
         h(
           'select',
           {
@@ -344,21 +383,21 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
           h(
             'option',
             { value: 'centroid', selected: ui.mode === 'centroid' },
-            'label centroid (mean of prompts)',
+            'центроид класса (среднее подсказок)',
           ),
           h(
             'option',
             { value: 'sum-prompts', selected: ui.mode === 'sum-prompts' },
-            'softmax over prompts, sum per label',
+            'softmax по подсказкам, сумма по классу',
           ),
         ),
       ),
-      h('span', {}, 'labelling view (default = loosest): '),
+      h('span', {}, 'пороги для разметки (по умолчанию самые мягкие): '),
       sel('zero-shot ≥', ZS_THRESHOLDS, ui.zs, (v) => (ui.zs = v)),
-      sel('dark exposure <', DARK_SWEEP, ui.dark, (v) => (ui.dark = v)),
-      sel('blurry sharpNorm <', BLURRY_SWEEP, ui.blurry, (v) => (ui.blurry = v)),
+      sel('тёмное: экспозиция <', DARK_SWEEP, ui.dark, (v) => (ui.dark = v)),
+      sel('размытое: резкость (sharpNorm) <', BLURRY_SWEEP, ui.blurry, (v) => (ui.blurry = v)),
     ),
-    scoreTables(zs),
+    scoreTables(zs, rerender),
     ...JUNK_LABELS.map((l) => {
       const items = state.items.filter((it) => pred.get(it.id) === l);
       const labelled = items.filter((it) => state.labels.junk[it.id] !== undefined).length;
@@ -367,7 +406,11 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
       return h(
         'details',
         { open: items.length > 0 },
-        h('summary', {}, `${l}: ${String(items.length)} flagged, ${String(labelled)} labelled`),
+        h(
+          'summary',
+          {},
+          `${LABEL_TITLE_RU[l]}: программа отметила ${String(items.length)}, вы разметили ${String(labelled)}`,
+        ),
         h(
           'div',
           { class: 'thumbs' },
@@ -391,7 +434,7 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
                   rerender();
                 },
               },
-              'Show more',
+              'Показать ещё 60',
             )
           : '',
       );
@@ -399,7 +442,17 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
     h(
       'details',
       { open: true },
-      h('summary', {}, 'Random sample of NOT flagged photos (mark misses)'),
+      h(
+        'summary',
+        {},
+        'Случайная выборка фото, которые программа НЕ отметила (найти пропущенный брак)',
+      ),
+      h(
+        'p',
+        { class: 'muted' },
+        'Зачем: чтобы понять, сколько брака программа пропускает. Здесь 60 случайных фото, которые правила посчитали нормальными. ' +
+          'Если среди них есть брак — откройте фото и выберите тип брака в меню «Это брак, тип…». Нормальные можно не трогать.',
+      ),
       h(
         'div',
         { class: 'thumbs' },
@@ -425,7 +478,7 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
               rerender();
             },
           },
-          'Mark unlabelled shown as ok',
+          'Остальные в этой выборке — нормальные',
         ),
         ' ',
         // Moving on implies "the rest of this sample is fine": otherwise n_sampled would contain only misses.
@@ -438,12 +491,12 @@ export function renderJunk(root: HTMLElement, rerender: () => void): void {
               rerender();
             },
           },
-          'Another sample',
+          'Ещё выборка',
         ),
         h(
           'span',
           { class: 'muted' },
-          ' "Another sample" first marks the still-unlabelled photos of this sample as ok — fix the real misses before clicking.',
+          ' Внимание: «Ещё выборка» сначала отмечает все ещё не размеченные фото этой выборки как нормальные, и только потом показывает новые. Поэтому сначала отметьте брак в текущей выборке.',
         ),
       ),
     ),

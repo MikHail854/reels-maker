@@ -39,6 +39,15 @@ export type VerifyResult = {
   oursZs: string;
 };
 
+/** Parameters of the speed run that produced a bench row (rows accumulate across runs). */
+export type BenchRunParams = {
+  /** index into `state.bench.runs` */
+  run: number;
+  source: string;
+  n: number;
+  batch: number;
+};
+
 export const state = {
   models: [] as (EmbeddingModelInfo & { available: Record<string, boolean> })[],
   prompts: new Map<string, PromptSet>(),
@@ -56,10 +65,13 @@ export const state = {
   validity: new Map<ModelKey, Validity>(),
   warnings: [] as string[],
   bench: {
-    embed: [] as EmbedBenchResult[],
-    faces: [] as FaceBenchResult[],
-    verify: [] as VerifyResult[],
+    embed: [] as (EmbedBenchResult & BenchRunParams)[],
+    faces: [] as (FaceBenchResult & BenchRunParams)[],
+    verify: [] as (VerifyResult & BenchRunParams)[],
+    /** env + parameters of the latest run (kept for scripts/bench.ts). */
     env: {} as Record<string, unknown>,
+    /** env + parameters of every run in this page session, in order. */
+    runs: [] as Record<string, unknown>[],
   },
   labels: loadLabels(),
   /** Incremented on every Analyze run; part of every derived-data cache key (tier-1 mode may change). */
@@ -79,7 +91,7 @@ export function defaultModelKey(): ModelKey | 'none' {
 export function modelLabel(k: ModelKey): string {
   const v = state.validity.get(k);
   const ep = state.embRuns.get(k)?.ep;
-  return `${k}${ep ? ` @${ep}` : ''}${v?.degenerate ? ' — DEGENERATE, do not use' : ''}`;
+  return `${k}${ep ? ` @${ep}` : ''}${v?.degenerate ? ' — DEGENERATE (испорчена), не использовать' : ''}`;
 }
 
 const thumbUrls = new Map<string, string>();

@@ -171,3 +171,28 @@ pre {
 .pv-actions select {
   font-size: 14px;
 }
+.help {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 4px solid #38c;
+  background: #38c2;
+}
+.help summary {
+  font-weight: bold;
+  cursor: pointer;
+}
+.help li {
+  margin: 4px 0;
+}
+.definition {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 2px solid #e80;
+  background: #e802;
+}
+.definition p {
+  margin: 4px 0;
+}
+.dev-note {
+  font-size: 12px;
+}
