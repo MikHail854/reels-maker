@@ -662,9 +662,9 @@ describe('planOverridesSchema', () => {
 
   // prd 2.3
   it('rejects overrides when version is missing', () => {
-    expect(issueKeys(planOverridesSchema, { carousels: {}, restored: [] })).toEqual([
-      'version: invalid_value',
-    ]);
+    const overrides = { carousels: {}, restored: [], clearedSuspects: [], confirmedSuspects: [] };
+
+    expect(issueKeys(planOverridesSchema, overrides)).toEqual(['version: invalid_value']);
   });
 
   // prd 2.3
@@ -694,6 +694,8 @@ describe('planOverridesSchema', () => {
       version: 1,
       carousels: { 'chapter-1': { modes: { a: 'zoom' } } },
       restored: [],
+      clearedSuspects: [],
+      confirmedSuspects: [],
     };
 
     expect(issueKeys(planOverridesSchema, overrides)).toEqual([
@@ -736,5 +738,62 @@ describe('parsePlanOverrides', () => {
     const result = safeParsePlanOverrides(null);
 
     expect(result.ok ? null : result.error.code).toBe('E_INTERNAL');
+  });
+});
+
+describe('tripPlanSchema — suspects', () => {
+  // prd 2.3, prd 3.3.6
+  it('accepts a suspect when it is a kept photo outside every carousel', () => {
+    const plan = withChapter(makePlan(), 0, {
+      carousel: makeCarousel(['ch1-p1', 'ch1-p2', 'ch1-p3']),
+    });
+
+    expect(planIssues({ ...plan, suspects: [{ itemId: 'ch1-p4', reason: 'document' }] })).toEqual(
+      [],
+    );
+  });
+
+  // prd 3.7.0, prd 3.7b.3
+  it('rejects a suspect when it is a carousel slide or not a kept photo', () => {
+    const plan = makePlan({
+      suspects: [
+        { itemId: 'ch1-p1', reason: 'document' },
+        { itemId: 'x1', reason: 'document' },
+      ],
+    });
+
+    expect(planIssues(plan)).toEqual([
+      'suspect must be a kept photo of some chapter',
+      'a suspect must not be a carousel slide',
+    ]);
+  });
+
+  // prd 2.3
+  it('rejects the plan when a suspect repeats', () => {
+    const suspect = { itemId: 'ch1-p1', reason: 'document' } as const;
+    const plan = withChapter(makePlan(), 0, { carousel: makeCarousel(['ch1-p2']) });
+
+    expect(planIssues({ ...plan, suspects: [suspect, suspect] })).toEqual([
+      'suspect itemIds must be unique',
+    ]);
+  });
+});
+
+describe('planOverridesSchema — suspects', () => {
+  // prd 3.11.6
+  it('rejects overrides when a suspect is both cleared and confirmed', () => {
+    const overrides = makeOverrides({ clearedSuspects: ['a'], confirmedSuspects: ['a'] });
+
+    expect(overrideIssues(overrides)).toEqual(['a suspect cannot be both cleared and confirmed']);
+  });
+
+  // prd 3.11.6
+  it('rejects overrides when cleared or confirmed suspects repeat', () => {
+    const overrides = makeOverrides({ clearedSuspects: ['a', 'a'], confirmedSuspects: ['b', 'b'] });
+
+    expect(overrideIssues(overrides)).toEqual([
+      'clearedSuspects ids must be unique',
+      'confirmedSuspects ids must be unique',
+    ]);
   });
 });

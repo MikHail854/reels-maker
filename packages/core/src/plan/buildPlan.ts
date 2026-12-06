@@ -1,0 +1,341 @@
+/**
+ * TripPlan builder (prd 2.3): features → junk → suspects → near-duplicates → chapters →
+ * carousels → summary → zod-validated plan. Pure and synchronous: the same input (incl. seed)
+ * gives a byte-identical plan, so settings changes rebuild it from cached features (prd 3.9.4).
+ */
+import { type ChapterDraft, nameChapters } from '../chapters/naming';
+import type { GeoDataset } from '../chapters/geo';
+import { segmentChapters } from '../chapters/segment';
+import { buildSlide } from '../carousel/framing';
+import { type CarouselCandidate, rankAlternates, selectChapterCarousel } from '../carousel/select';
+import {
+  SUMMARY_MIN_CHAPTER_CAROUSELS,
+  type SummaryCandidate,
+  selectSummaryCarousel,
+  summaryAlternates,
+  summaryTitle,
+} from '../carousel/summary';
+import { findNearDuplicates, type NearDuplicate } from '../dedupe/nearDup';
+import { compareCaptureOrder } from '../ingest/limit';
+import { classifyJunk } from '../junk/junkRules';
+import { sharpnessNorm, sharpnessP95 } from '../quality/normalize';
+import { QUALITY_NO_METRICS, qualityScore } from '../quality/quality';
+import { mulberry32, shuffle } from '../rng';
+import type { OffsetResolver } from '../time/localWall';
+import type { MediaItem, PhotoItem } from '../types/media';
+import {
+  type Carousel,
+  type Chapter,
+  type ExcludedItem,
+  type ExcludeReason,
+  parseTripPlan,
+  type PlanOverrides,
+  type SuspectItem,
+  type TripPlan,
+  type TripSummary,
+} from '../types/plan';
+import type { TripSettings } from '../types/request';
+
+/** Input of {@link buildPlan}: everything the plan depends on (prd 3.9.4). */
+export type BuildPlanInput = {
+  /** Analysable items of the trip (photos and videos), any order; ids unique. */
+  readonly items: ReadonlyArray<MediaItem>;
+  /**
+   * Items excluded by ingest (`exact_duplicate` with `duplicateOf`, `out_of_range`,
+   * `unsupported`, `decode_failed`); copied to `excluded` first, never restorable here. An id
+   * that is also in `items` is treated as excluded.
+   */
+  readonly preExcluded: ReadonlyArray<ExcludedItem>;
+  /** Undated item ids from ingest (`capturedAtSource = "fileModified"`), echoed into the plan. */
+  readonly undated: ReadonlyArray<string>;
+  readonly settings: Pick<TripSettings, 'carouselSize' | 'look' | 'seed'>;
+  /** Reverse-geocoding dataset (prd 3.10); `null` → chapters without places. */
+  readonly geo: GeoDataset | null;
+  /** Local-time offset for items without `tzOffsetMin` (prd 3.6.1), see `segmentChapters`. */
+  readonly fallbackOffsetMin: number | OffsetResolver;
+  /**
+   * User overrides; only `restored`, `clearedSuspects` and `confirmedSuspects` are applied here
+   * (they change which items are kept). Carousel edits are applied by `applyOverrides`.
+   */
+  readonly overrides: PlanOverrides;
+};
+
+/** Per-photo analysis state while building. */
+type PhotoState = {
+  readonly photo: PhotoItem;
+  readonly quality: number;
+  /** Exclusion reason, `null` when kept. */
+  excluded: ExcludeReason | null;
+  duplicateOf: string | null;
+  /** Kept only because the user restored it: not a carousel candidate on generation. */
+  restored: boolean;
+  suspect: boolean;
+};
+
+/** Exclusion reasons computed by core that a `restored` override undoes (prd 3.11.3). */
+const RESTORABLE: ReadonlySet<ExcludeReason> = new Set([
+  'near_duplicate',
+  'screenshot',
+  'blurry',
+  'dark',
+  'accidental',
+  'document',
+]);
+
+/** Quality, junk and suspect state of every photo (prd 3.3, 3.5, 3.11.3, 3.11.6). */
+function classifyPhotos(photos: ReadonlyArray<PhotoItem>, o: PlanOverrides): PhotoState[] {
+  const p95 = sharpnessP95(photos.map((p) => p.features?.sharpness ?? null)); // prd 3.3
+  const restored = new Set(o.restored);
+  const cleared = new Set(o.clearedSuspects);
+  const confirmed = new Set(o.confirmedSuspects);
+  return photos.map((photo) => {
+    const norm = sharpnessNorm(photo.features?.sharpness ?? null, p95);
+    const quality =
+      photo.features === null ? QUALITY_NO_METRICS : qualityScore(photo.features, norm);
+    const verdict = classifyJunk(photo, norm);
+    const state: PhotoState = {
+      photo,
+      quality,
+      excluded: null,
+      duplicateOf: null,
+      restored: false,
+      suspect: false,
+    };
+    if (verdict.kind === 'excluded') state.excluded = verdict.reason;
+    else if (verdict.kind === 'suspect' && confirmed.has(photo.id)) state.excluded = verdict.reason;
+    else if (verdict.kind === 'suspect') state.suspect = !cleared.has(photo.id);
+    if (state.excluded !== null && RESTORABLE.has(state.excluded) && restored.has(photo.id)) {
+      state.excluded = null;
+      state.restored = true;
+    }
+    return state;
+  });
+}
+
+/**
+ * Near-duplicates (prd 3.4) over dated, kept photos with features; restored junk is kept
+ * regardless and not compared. A restored near-duplicate stays kept (prd 3.11.3).
+ */
+function markNearDuplicates(states: ReadonlyArray<PhotoState>, restoredIds: ReadonlySet<string>) {
+  const byId = new Map(states.map((s) => [s.photo.id, s]));
+  const candidates = states.flatMap((s) => {
+    const f = s.photo.features;
+    if (s.excluded !== null || s.restored || f === null) return [];
+    if (s.photo.capturedAtSource === 'fileModified') return [];
+    return [
+      {
+        id: s.photo.id,
+        capturedAt: s.photo.capturedAt,
+        dHash: f.dHash,
+        embedding: f.embedding,
+        quality: s.quality,
+      },
+    ];
+  });
+  const { duplicates } = findNearDuplicates(candidates);
+  const result: NearDuplicate[] = [];
+  for (const d of duplicates) {
+    const state = byId.get(d.itemId);
+    if (state === undefined) continue;
+    if (restoredIds.has(d.itemId)) {
+      state.restored = true;
+      continue;
+    }
+    state.excluded = 'near_duplicate';
+    state.duplicateOf = d.duplicateOf;
+    state.suspect = false;
+    result.push(d);
+  }
+  return result;
+}
+
+/** Selection inputs of one photo. */
+function toCandidate(s: PhotoState, order: number, tieRank: number): CarouselCandidate {
+  const f = s.photo.features;
+  return {
+    id: s.photo.id,
+    order,
+    quality: s.quality,
+    aesthetic: f?.aesthetic ?? null,
+    embedding: f?.embedding ?? null,
+    dHash: f?.dHash ?? null,
+    tieRank,
+  };
+}
+
+/** Everything the carousel steps look up by id. */
+type Context = {
+  readonly states: ReadonlyMap<string, PhotoState>;
+  readonly candidates: ReadonlyMap<string, CarouselCandidate>;
+  /** Near-duplicate ids per winner id (prd 3.7.5). */
+  readonly dupsOf: ReadonlyMap<string, ReadonlyArray<string>>;
+  readonly carouselSize: number;
+};
+
+function buildContext(
+  states: ReadonlyArray<PhotoState>,
+  dups: ReadonlyArray<NearDuplicate>,
+  seed: number,
+  carouselSize: number,
+): Context {
+  const sorted = states.map((s) => s.photo).sort(compareCaptureOrder);
+  const tieOrder = shuffle(
+    mulberry32(seed),
+    sorted.map((p) => p.id),
+  ); // prd 2.1 tie-breaks
+  const tieRank = new Map(tieOrder.map((id, i) => [id, i]));
+  const order = new Map(sorted.map((p, i) => [p.id, i]));
+  const byId = new Map(states.map((s) => [s.photo.id, s]));
+  const candidates = new Map(
+    states.map((s) => [
+      s.photo.id,
+      toCandidate(s, order.get(s.photo.id) ?? 0, tieRank.get(s.photo.id) ?? 0),
+    ]),
+  );
+  const dupsOf = new Map<string, string[]>();
+  for (const d of dups) dupsOf.set(d.duplicateOf, [...(dupsOf.get(d.duplicateOf) ?? []), d.itemId]);
+  return { states: byId, candidates, dupsOf, carouselSize };
+}
+
+/** Kept photo ids usable on generation: not an uncleared suspect, not restored (prd 3.7.0). */
+function isGenerationCandidate(ctx: Context, id: string): boolean {
+  const s = ctx.states.get(id);
+  return s !== undefined && !s.suspect && !s.restored;
+}
+
+function candidatesOf(ctx: Context, ids: ReadonlyArray<string>): CarouselCandidate[] {
+  return ids.flatMap((id) => {
+    const c = ctx.candidates.get(id);
+    return c !== undefined && isGenerationCandidate(ctx, id) ? [c] : [];
+  });
+}
+
+function toCarousel(ctx: Context, ids: ReadonlyArray<string>): Carousel | null {
+  const slides = ids.flatMap((id) => {
+    const s = ctx.states.get(id);
+    return s === undefined ? [] : [buildSlide(s.photo)];
+  });
+  const first = slides[0];
+  return first === undefined ? null : { coverId: first.itemId, slides };
+}
+
+/** Chapter with carousel (prd 3.7) and alternates (prd 3.7.5); `< 3` photos → none (prd 3.6.5). */
+function fillChapter(ctx: Context, draft: ChapterDraft): Chapter {
+  const { id, title, place, dateFrom, dateTo, itemIds, videoIds } = draft;
+  const base = { id, title, place, dateFrom, dateTo, itemIds, videoIds };
+  const picked = draft.hasCarousel
+    ? selectChapterCarousel(candidatesOf(ctx, draft.itemIds), ctx.carouselSize)
+    : [];
+  const carousel = toCarousel(
+    ctx,
+    picked.map((c) => c.id),
+  );
+  if (carousel === null) return { ...base, carousel: null, alternates: [] };
+  const slideIds = new Set(carousel.slides.map((s) => s.itemId));
+  const altIds = [
+    ...draft.itemIds.filter((id) => !slideIds.has(id) && ctx.states.get(id)?.suspect !== true),
+    ...draft.itemIds.flatMap((id) => ctx.dupsOf.get(id) ?? []),
+  ];
+  const alternates = rankAlternates(
+    altIds.flatMap((id) => {
+      const c = ctx.candidates.get(id);
+      return c === undefined ? [] : [c];
+    }),
+  );
+  return { ...base, carousel, alternates };
+}
+
+/** Trip summary (prd 3.7b), `null` with fewer than 2 chapter carousels (prd 3.7b.1). */
+function buildSummary(
+  ctx: Context,
+  drafts: ReadonlyArray<ChapterDraft>,
+  chapters: ReadonlyArray<Chapter>,
+): TripSummary | null {
+  if (chapters.filter((c) => c.carousel !== null).length < SUMMARY_MIN_CHAPTER_CAROUSELS)
+    return null;
+  const pool: SummaryCandidate[] = chapters.flatMap((ch, chapterIndex) =>
+    candidatesOf(ctx, ch.itemIds).map((c) => ({ ...c, chapterIndex })),
+  );
+  const carousel = toCarousel(
+    ctx,
+    selectSummaryCarousel(pool, ctx.carouselSize).map((c) => c.id),
+  );
+  if (carousel === null) return null;
+  const kept = chapters.flatMap((ch) =>
+    ch.itemIds.flatMap((id) => {
+      const c = ctx.candidates.get(id);
+      return c !== undefined && ctx.states.get(id)?.suspect !== true ? [c] : [];
+    }),
+  );
+  const slideIds = new Set(carousel.slides.map((s) => s.itemId));
+  return { title: summaryTitle(drafts), carousel, alternates: summaryAlternates(kept, slideIds) };
+}
+
+function unique(ids: ReadonlyArray<string>): string[] {
+  return [...new Set(ids)];
+}
+
+/** Excluded list: ingest exclusions first, then core's in capture order (prd 2.3). */
+function excludedList(
+  pre: ReadonlyArray<ExcludedItem>,
+  states: ReadonlyArray<PhotoState>,
+): ExcludedItem[] {
+  const own = [...states]
+    .sort((a, b) => compareCaptureOrder(a.photo, b.photo))
+    .flatMap((s): ExcludedItem[] => {
+      if (s.excluded === null) return [];
+      if (s.excluded === 'near_duplicate' && s.duplicateOf !== null) {
+        return [{ itemId: s.photo.id, reason: s.excluded, duplicateOf: s.duplicateOf }];
+      }
+      return [{ itemId: s.photo.id, reason: s.excluded } as ExcludedItem];
+    });
+  return [...pre, ...own];
+}
+
+function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
+  return [...states]
+    .filter((s) => s.suspect)
+    .sort((a, b) => compareCaptureOrder(a.photo, b.photo))
+    .map((s) => ({ itemId: s.photo.id, reason: 'document' }));
+}
+
+/**
+ * Builds the TripPlan (prd 2.3) from analysed items: P95 sharpness → quality (prd 3.5) → junk
+ * and suspects (prd 3.3) → near-duplicates over dated kept photos (prd 3.4) → chapters
+ * (prd 3.6) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b).
+ * Overrides applied here: `restored` (prd 3.11.3: the item is kept but is not a carousel
+ * candidate — it lands in its chapter's alternates), `clearedSuspects` (regular kept photo) and
+ * `confirmedSuspects` (→ `excluded` `document`). Videos join chapters, never carousels.
+ * The seed only breaks exact MMR score ties.
+ *
+ * @throws AppError `E_INTERNAL` when the result violates the plan schema (programming error)
+ */
+export function buildPlan(input: BuildPlanInput): TripPlan {
+  const preIds = new Set(input.preExcluded.map((e) => e.itemId));
+  const items = input.items.filter((i) => !preIds.has(i.id));
+  const photos = items.filter((i): i is PhotoItem => i.kind === 'photo');
+  const states = classifyPhotos(photos, input.overrides);
+  const dups = markNearDuplicates(states, new Set(input.overrides.restored));
+  const excludedIds = new Set(states.filter((s) => s.excluded !== null).map((s) => s.photo.id));
+  const kept = items.filter((i) => !excludedIds.has(i.id));
+  const drafts = nameChapters(
+    segmentChapters(kept, { fallbackOffsetMin: input.fallbackOffsetMin }),
+    {
+      geo: input.geo,
+    },
+  );
+  const { carouselSize, look, seed } = input.settings;
+  const ctx = buildContext(states, dups, seed, carouselSize);
+  const chapters = drafts.map((d) => fillChapter(ctx, d));
+  return parseTripPlan({
+    version: 1,
+    seed,
+    look,
+    carouselSize,
+    chapters,
+    summary: buildSummary(ctx, drafts, chapters),
+    excluded: excludedList(input.preExcluded, states),
+    undated: unique(input.undated),
+    suspects: suspectList(states),
+  });
+}

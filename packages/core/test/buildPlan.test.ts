@@ -1,0 +1,345 @@
+// eslint-disable-next-line no-restricted-imports -- micro-benchmark clock
+import { performance } from 'node:perf_hooks';
+
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  buildPlan,
+  type BuildPlanInput,
+  type Chapter,
+  type MediaItem,
+  mulberry32,
+  type PhotoItem,
+  tripPlanSchema,
+  type TripPlan,
+} from '../src/index';
+import {
+  BASE_TIME_MS,
+  makeDistinctPhotos,
+  makeExcluded,
+  makeFeatures,
+  makeOverrides,
+  makePhoto,
+  makeVideo,
+  resetFactories,
+} from './factories';
+
+const DAY_MS = 86_400_000;
+
+function input(
+  items: ReadonlyArray<MediaItem>,
+  patch: Partial<BuildPlanInput> = {},
+): BuildPlanInput {
+  return {
+    items,
+    preExcluded: [],
+    undated: [],
+    settings: { carouselSize: 3, look: 'natural', seed: 7 },
+    geo: null,
+    fallbackOffsetMin: 0,
+    overrides: makeOverrides(),
+    ...patch,
+  };
+}
+
+function withFeatures(photo: PhotoItem, patch: Partial<NonNullable<PhotoItem['features']>>) {
+  return { ...photo, features: { ...makeFeatures(), ...photo.features, ...patch } };
+}
+
+function slideIds(chapter: Chapter | undefined): string[] {
+  return chapter?.carousel?.slides.map((s) => s.itemId) ?? [];
+}
+
+function chapterOf(plan: TripPlan, itemId: string): Chapter | undefined {
+  return plan.chapters.find((c) => c.itemIds.includes(itemId));
+}
+
+/** Two days of 6 distinct photos each: two chapters with carousels (prd 3.6). */
+function twoDays(): [PhotoItem[], PhotoItem[]] {
+  return [makeDistinctPhotos(6, BASE_TIME_MS), makeDistinctPhotos(6, BASE_TIME_MS + DAY_MS)];
+}
+
+beforeEach(() => {
+  resetFactories();
+});
+
+describe('buildPlan — plan structure', () => {
+  // prd 2.3, prd 3.6, prd 3.7, prd 3.7b
+  it('builds a schema-valid plan with chapter carousels and a summary', () => {
+    const [day1, day2] = twoDays();
+    const video = makeVideo({ capturedAt: BASE_TIME_MS + 2 * 60_000 + 30_000 });
+
+    const plan = buildPlan(input([...day1, video, ...day2]));
+
+    expect(tripPlanSchema.safeParse(plan).success).toBe(true);
+    expect(plan.chapters).toHaveLength(2);
+    expect(plan.chapters.map((c) => c.carousel?.slides.length)).toEqual([3, 3]);
+    expect(plan.chapters[0]?.videoIds).toEqual([video.id]);
+    expect(plan.summary?.carousel.slides).toHaveLength(3);
+    expect(plan.summary?.title).toBe('Итоги поездки · 1–2 мая'); // prd 3.7b.8 without places
+  });
+
+  // prd 3.7.2, prd 3.7.4
+  it('puts the best cover first and the other slides in capture order', () => {
+    const photos = makeDistinctPhotos(6, BASE_TIME_MS).map((p, i) =>
+      withFeatures(p, { aesthetic: i === 4 ? 0.95 : 0.5 }),
+    );
+
+    const slides = slideIds(buildPlan(input(photos)).chapters[0]);
+
+    expect(slides[0]).toBe(photos[4]?.id);
+    const rest = slides.slice(1).map((id) => photos.findIndex((p) => p.id === id));
+    expect(rest).toEqual([...rest].sort((a, b) => a - b));
+  });
+
+  // prd 3.6.5, prd 3.7b.1
+  it('gives no carousel to a chapter with fewer than 3 photos and then no summary', () => {
+    const plan = buildPlan(
+      input([
+        ...makeDistinctPhotos(6, BASE_TIME_MS),
+        ...makeDistinctPhotos(2, BASE_TIME_MS + DAY_MS),
+      ]),
+    );
+
+    expect(plan.chapters[1]?.carousel).toBeNull();
+    expect(plan.chapters[1]?.alternates).toEqual([]);
+    expect(plan.summary).toBeNull();
+  });
+
+  // prd 3.7b.1
+  it('returns summary = null when only one chapter has a carousel', () => {
+    const plan = buildPlan(
+      input([
+        ...makeDistinctPhotos(6, BASE_TIME_MS),
+        ...makeDistinctPhotos(2, BASE_TIME_MS + DAY_MS),
+      ]),
+    );
+
+    expect(plan.chapters.filter((c) => c.carousel !== null)).toHaveLength(1);
+    expect(plan.summary).toBeNull();
+  });
+
+  // prd 3.7.5
+  it('lists non-slide photos as alternates by quality desc', () => {
+    const photos = makeDistinctPhotos(6, BASE_TIME_MS).map((p, i) =>
+      withFeatures(p, { colorfulness: i / 10 }),
+    );
+
+    const chapter = buildPlan(input(photos)).chapters[0];
+
+    expect(chapter?.alternates).toHaveLength(3);
+    const quality = chapter?.alternates.map((id) => photos.findIndex((p) => p.id === id)) ?? [];
+    expect(quality).toEqual([...quality].sort((a, b) => b - a));
+  });
+
+  // prd 2.3, prd 3.1
+  it('copies ingest exclusions first and echoes undated ids once', () => {
+    const photos = makeDistinctPhotos(3, BASE_TIME_MS);
+    const pre = [
+      makeExcluded('gone', 'exact_duplicate', photos[0]?.id),
+      makeExcluded('far', 'out_of_range'),
+    ];
+
+    const plan = buildPlan(input(photos, { preExcluded: pre, undated: ['far', 'far'] }));
+
+    expect(plan.excluded).toEqual(pre);
+    expect(plan.undated).toEqual(['far']);
+  });
+});
+
+describe('buildPlan — junk, duplicates and suspects', () => {
+  // prd 3.3.4
+  it('excludes a dark photo with its reason', () => {
+    const photos = makeDistinctPhotos(4, BASE_TIME_MS);
+    const dark = withFeatures(photos[1] as PhotoItem, { exposure: 0.12 });
+
+    const plan = buildPlan(input([photos[0], dark, photos[2], photos[3]] as PhotoItem[]));
+
+    expect(plan.excluded).toEqual([{ itemId: dark.id, reason: 'dark' }]);
+    expect(chapterOf(plan, dark.id)).toBeUndefined();
+  });
+
+  // prd 3.4.4, prd 3.7.5
+  it('excludes a near-duplicate and offers it as an alternate of its chapter', () => {
+    const photos = makeDistinctPhotos(6, BASE_TIME_MS);
+    const [first, second] = photos as [PhotoItem, PhotoItem];
+    const copy = withFeatures(second, {
+      embedding: first.features?.embedding ?? null,
+      aesthetic: 0.1,
+    });
+
+    const plan = buildPlan(input([first, copy, ...photos.slice(2)]));
+
+    expect(plan.excluded).toEqual([
+      { itemId: copy.id, reason: 'near_duplicate', duplicateOf: first.id },
+    ]);
+    expect(plan.chapters[0]?.alternates).toContain(copy.id);
+  });
+
+  // prd 3.3.6, prd 3.7.0
+  it('keeps a document suspect out of slides and alternates', () => {
+    const photos = makeDistinctPhotos(5, BASE_TIME_MS);
+    const suspect = withFeatures(photos[0] as PhotoItem, {
+      zeroShot: { travel: 0.2, screenshot: 0.05, document: 0.7, accidental: 0.05 },
+    });
+
+    const plan = buildPlan(
+      input([suspect, ...photos.slice(1)], {
+        settings: { carouselSize: 10, look: 'natural', seed: 1 },
+      }),
+    );
+
+    expect(plan.suspects).toEqual([{ itemId: suspect.id, reason: 'document' }]);
+    expect(plan.chapters[0]?.itemIds).toContain(suspect.id);
+    expect(slideIds(plan.chapters[0])).not.toContain(suspect.id);
+    expect(plan.chapters[0]?.alternates).not.toContain(suspect.id);
+    expect(plan.summary).toBeNull();
+  });
+
+  // prd 3.11.6
+  it('makes a cleared suspect a regular candidate', () => {
+    const photos = makeDistinctPhotos(4, BASE_TIME_MS);
+    const suspect = withFeatures(photos[0] as PhotoItem, {
+      zeroShot: { travel: 0.2, screenshot: 0.05, document: 0.7, accidental: 0.05 },
+    });
+    const overrides = makeOverrides({ clearedSuspects: [suspect.id] });
+
+    const plan = buildPlan(input([suspect, ...photos.slice(1)], { overrides }));
+
+    expect(plan.suspects).toEqual([]);
+    expect(slideIds(plan.chapters[0])).toContain(suspect.id);
+  });
+
+  // prd 2.3, prd 3.11.6
+  it('excludes a confirmed suspect as document', () => {
+    const photos = makeDistinctPhotos(4, BASE_TIME_MS);
+    const suspect = withFeatures(photos[0] as PhotoItem, {
+      zeroShot: { travel: 0.2, screenshot: 0.05, document: 0.7, accidental: 0.05 },
+    });
+    const overrides = makeOverrides({ confirmedSuspects: [suspect.id] });
+
+    const plan = buildPlan(input([suspect, ...photos.slice(1)], { overrides }));
+
+    expect(plan.excluded).toEqual([{ itemId: suspect.id, reason: 'document' }]);
+    expect(plan.suspects).toEqual([]);
+  });
+});
+
+describe('buildPlan — restore', () => {
+  const settings = { carouselSize: 10, look: 'natural', seed: 1 } as const;
+
+  // prd 3.11.3
+  it('keeps a restored blurry photo in its chapter alternates, not in the slides', () => {
+    const photos = makeDistinctPhotos(5, BASE_TIME_MS);
+    const blurry = withFeatures(photos[2] as PhotoItem, { sharpness: 1 });
+    const items = [photos[0], photos[1], blurry, photos[3], photos[4]] as PhotoItem[];
+
+    const before = buildPlan(input(items, { settings }));
+    const after = buildPlan(
+      input(items, { settings, overrides: makeOverrides({ restored: [blurry.id] }) }),
+    );
+
+    expect(before.excluded).toEqual([{ itemId: blurry.id, reason: 'blurry' }]);
+    expect(after.excluded).toEqual([]);
+    expect(after.chapters[0]?.alternates).toEqual([blurry.id]);
+    expect(slideIds(after.chapters[0])).not.toContain(blurry.id);
+  });
+
+  // prd 3.11.3
+  it('keeps a restored near-duplicate as a kept alternate', () => {
+    const photos = makeDistinctPhotos(4, BASE_TIME_MS);
+    const [first, second] = photos as [PhotoItem, PhotoItem];
+    const copy = withFeatures(second, {
+      embedding: first.features?.embedding ?? null,
+      aesthetic: 0.1,
+    });
+    const overrides = makeOverrides({ restored: [copy.id] });
+
+    const plan = buildPlan(input([first, copy, ...photos.slice(2)], { settings, overrides }));
+
+    expect(plan.excluded).toEqual([]);
+    expect(plan.chapters[0]?.itemIds).toContain(copy.id);
+    expect(plan.chapters[0]?.alternates).toEqual([copy.id]);
+  });
+
+  // prd 3.11.3 (T18 decision: ingest exclusions are not restorable)
+  it('ignores a restore of an ingest exclusion', () => {
+    const photos = makeDistinctPhotos(3, BASE_TIME_MS);
+    const pre = [makeExcluded('copy', 'exact_duplicate', photos[0]?.id)];
+
+    const plan = buildPlan(
+      input(photos, { preExcluded: pre, overrides: makeOverrides({ restored: ['copy'] }) }),
+    );
+
+    expect(plan.excluded).toEqual(pre);
+  });
+});
+
+describe('buildPlan — determinism', () => {
+  /** 8 photos with equal scores and orthogonal embeddings: MMR picks are pure ties. */
+  function tiedPhotos(): PhotoItem[] {
+    return makeDistinctPhotos(8, BASE_TIME_MS).map((p) => withFeatures(p, { aesthetic: 0.5 }));
+  }
+
+  // prd 2.1
+  it('returns an identical plan for the same input and seed', () => {
+    const photos = tiedPhotos();
+
+    expect(JSON.stringify(buildPlan(input(photos)))).toBe(JSON.stringify(buildPlan(input(photos))));
+  });
+
+  // prd 2.1
+  it('breaks exact MMR ties differently for different seeds', () => {
+    const photos = tiedPhotos();
+
+    const selections = new Set(
+      Array.from({ length: 10 }, (_, seed) =>
+        slideIds(
+          buildPlan(input(photos, { settings: { carouselSize: 3, look: 'natural', seed } }))
+            .chapters[0],
+        ).join(),
+      ),
+    );
+
+    expect(selections.size).toBeGreaterThan(1);
+  });
+});
+
+describe('buildPlan — performance', () => {
+  const ITEMS = 3000;
+  const DIM = 512;
+
+  function bigTrip(): MediaItem[] {
+    const rng = mulberry32(99);
+    return Array.from({ length: ITEMS }, (_, i) => {
+      const v = Float32Array.from({ length: DIM }, () => rng() - 0.5);
+      const norm = Math.hypot(...v);
+      return makePhoto({
+        capturedAt: BASE_TIME_MS + i * 3 * 60_000,
+        gps: { lat: 40 + Math.floor(i / 300), lon: 28 },
+        features: makeFeatures({
+          dHash: (BigInt(Math.floor(rng() * 2 ** 32)) << 32n) | BigInt(Math.floor(rng() * 2 ** 32)),
+          embedding: v.map((x) => x / norm),
+          aesthetic: rng(),
+          sharpness: 50 + rng() * 100,
+        }),
+      });
+    });
+  }
+
+  // prd §5 (plan build from cached features), prd 3.9.4
+  it('builds a 3000-item plan in under 2 s', () => {
+    const items = bigTrip();
+    buildPlan(input(items)); // warm-up (JIT)
+
+    const start = performance.now();
+    const plan = buildPlan(
+      input(items, { settings: { carouselSize: 20, look: 'natural', seed: 3 } }),
+    );
+    const elapsedMs = performance.now() - start;
+
+    expect(elapsedMs).toBeLessThan(2000);
+    expect(plan.chapters.length).toBeGreaterThanOrEqual(10);
+    expect(plan.summary?.carousel.slides).toHaveLength(20);
+  });
+});

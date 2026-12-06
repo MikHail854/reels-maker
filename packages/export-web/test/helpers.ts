@@ -95,6 +95,7 @@ export function makePlan(
     summary,
     excluded: (options.excluded ?? []).map((itemId) => ({ itemId, reason: 'blurry' })),
     undated: [],
+    suspects: [],
   });
 }
 

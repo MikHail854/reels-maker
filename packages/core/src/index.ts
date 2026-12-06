@@ -1,3 +1,7 @@
+export * from './carousel/color';
+export * from './carousel/framing';
+export * from './carousel/select';
+export * from './carousel/summary';
 export * from './chapters/geo';
 export * from './chapters/naming';
 export * from './chapters/segment';
@@ -7,6 +11,8 @@ export * from './dedupe/nearDup';
 export * from './ingest/limit';
 export * from './junk/junkRules';
 export * from './looks/looks';
+export * from './plan/applyOverrides';
+export * from './plan/buildPlan';
 export * from './quality/normalize';
 export * from './quality/quality';
 export * from './rng';

@@ -207,6 +207,18 @@ export const excludedItemSchema = z.discriminatedUnion('reason', [
   }),
 ]);
 
+/** Suspect reasons (prd 3.3.6): kept photos that look like junk but are not excluded. */
+export const SUSPECT_REASONS = ['document'] as const;
+
+/**
+ * Suspect photo (prd 2.3, prd 3.3.6): stays kept in its chapter, is never a carousel slide, and
+ * the user confirms (→ `excluded` with the same reason) or clears it (prd 3.11.6).
+ */
+export const suspectItemSchema = z.strictObject({
+  itemId: itemIdSchema,
+  reason: z.enum(SUSPECT_REASONS),
+});
+
 const tripPlanObjectSchema = z.object({
   version: z.literal(1),
   seed: seedSchema,
@@ -216,6 +228,7 @@ const tripPlanObjectSchema = z.object({
   summary: summarySchema.nullable(),
   excluded: z.array(excludedItemSchema),
   undated: z.array(itemIdSchema),
+  suspects: z.array(suspectItemSchema),
 });
 
 /**
@@ -223,13 +236,14 @@ const tripPlanObjectSchema = z.object({
  * chapter ids unique and not `"summary"`; chapters chronological; an item belongs to one chapter;
  * slides ≤ `carouselSize`; summary slides and alternates are kept photos of some chapter; a summary exists only
  * with ≥ 2 chapter carousels (prd 3.7b.1); an item is never both kept and excluded; excluded and
- * undated ids are unique.
+ * undated ids are unique; suspects are unique kept photos and never a slide (prd 3.3.6).
  */
 export const tripPlanSchema = tripPlanObjectSchema.superRefine((plan, ctx) => {
   checkChapters(plan.chapters, ctx);
   checkCarouselSizes(plan, ctx);
   checkSummary(plan, ctx);
   checkExcluded(plan, ctx);
+  checkSuspects(plan, ctx);
   addDuplicateIssues(plan.undated, ctx, ['undated'], 'undated itemIds must be unique');
 });
 
@@ -245,6 +259,8 @@ export type Place = DeepReadonly<z.output<typeof placeSchema>>;
 export type Chapter = DeepReadonly<z.output<typeof chapterSchema>>;
 /** Trip summary carousel (prd 3.7b). */
 export type TripSummary = DeepReadonly<z.output<typeof summarySchema>>;
+/** Suspect photo (prd 3.3.6). */
+export type SuspectItem = DeepReadonly<z.output<typeof suspectItemSchema>>;
 /** Excluded item with reason (prd 2.3). */
 export type ExcludedItem = DeepReadonly<z.output<typeof excludedItemSchema>>;
 /** The trip plan (prd 2.3). */
@@ -292,16 +308,41 @@ export const carouselOverrideSchema = z
 /**
  * User overrides of a plan (prd 2.3), persisted per trip (prd 3.9.2).
  * `carousels` is keyed by chapter id or {@link SUMMARY_KEY}; `restored` lists excluded items the
- * user brought back (prd 3.11.3).
+ * user brought back (prd 3.11.3); `clearedSuspects` are suspects the user kept as regular photos,
+ * `confirmedSuspects` are suspects the user excluded (prd 3.11.6) — the two lists are disjoint.
  */
 export const planOverridesSchema = z
   .object({
     version: z.literal(1),
     carousels: z.record(z.string().min(1), carouselOverrideSchema),
     restored: z.array(itemIdSchema),
+    clearedSuspects: z.array(itemIdSchema),
+    confirmedSuspects: z.array(itemIdSchema),
   })
   .superRefine((o, ctx) => {
     addDuplicateIssues(o.restored, ctx, ['restored'], 'restored ids must be unique');
+    addDuplicateIssues(
+      o.clearedSuspects,
+      ctx,
+      ['clearedSuspects'],
+      'clearedSuspects ids must be unique',
+    );
+    addDuplicateIssues(
+      o.confirmedSuspects,
+      ctx,
+      ['confirmedSuspects'],
+      'confirmedSuspects ids must be unique',
+    );
+    const cleared = new Set(o.clearedSuspects);
+    o.confirmedSuspects.forEach((id, i) => {
+      if (cleared.has(id)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'a suspect cannot be both cleared and confirmed',
+          path: ['confirmedSuspects', i],
+        });
+      }
+    });
   });
 
 /** Edits of one carousel (prd 2.3). */
@@ -314,6 +355,8 @@ export const EMPTY_PLAN_OVERRIDES: PlanOverrides = Object.freeze({
   version: 1,
   carousels: Object.freeze({}),
   restored: Object.freeze([]),
+  clearedSuspects: Object.freeze([]),
+  confirmedSuspects: Object.freeze([]),
 });
 
 /**
@@ -479,6 +522,32 @@ function checkExcluded(plan: RawPlan, ctx: Ctx): void {
         code: 'custom',
         message: 'an item cannot be both kept and excluded',
         path: ['excluded', i, 'itemId'],
+      });
+    }
+  });
+}
+
+function checkSuspects(plan: RawPlan, ctx: Ctx): void {
+  const ids = plan.suspects.map((s) => s.itemId);
+  addDuplicateIssues(ids, ctx, ['suspects'], 'suspect itemIds must be unique');
+  addSubsetIssues(
+    ids,
+    new Set(plan.chapters.flatMap((c) => c.itemIds)),
+    ctx,
+    ['suspects'],
+    'suspect must be a kept photo of some chapter', // prd 3.3.6
+  );
+  const slides = new Set(
+    [...plan.chapters.map((c) => c.carousel), plan.summary?.carousel ?? null].flatMap((c) =>
+      c === null ? [] : c.slides.map((s) => s.itemId),
+    ),
+  );
+  ids.forEach((id, i) => {
+    if (slides.has(id)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'a suspect must not be a carousel slide', // prd 3.7.0, prd 3.7b.3
+        path: ['suspects', i],
       });
     }
   });

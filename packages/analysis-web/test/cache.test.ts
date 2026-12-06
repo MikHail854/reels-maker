@@ -86,6 +86,8 @@ const OVERRIDES: PlanOverrides = {
   version: 1,
   carousels: { 'ch-1': { removed: ['a.jpg:1:2'], title: 'Day 1', coverId: 'b.jpg:3:4' } },
   restored: ['c.jpg:5:6'],
+  clearedSuspects: [],
+  confirmedSuspects: [],
 };
 
 afterEach(() => {

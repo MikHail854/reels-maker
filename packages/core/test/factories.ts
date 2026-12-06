@@ -265,6 +265,7 @@ export function makePlan(overrides: Partial<TripPlan> = {}): TripPlan {
     summary: null,
     excluded: [],
     undated: [],
+    suspects: [],
     ...overrides,
   };
 }
@@ -291,5 +292,38 @@ export function makeExcluded(
 
 /** Plan overrides: version 1, no edits unless given. */
 export function makeOverrides(overrides: Partial<PlanOverrides> = {}): PlanOverrides {
-  return { version: 1, carousels: {}, restored: [], ...overrides };
+  return {
+    version: 1,
+    carousels: {},
+    restored: [],
+    clearedSuspects: [],
+    confirmedSuspects: [],
+    ...overrides,
+  };
+}
+
+/** dHash patterns 64 bits apart, so consecutive generated photos are never near-duplicates. */
+const DISTINCT_HASHES = [0n, 0xffff_ffff_ffff_ffffn] as const;
+
+/**
+ * `count` photos one minute apart from `startMs` that are not near-duplicates of each other
+ * (prd 3.4): alternating opposite dHashes and one-hot embeddings along different axes. Aesthetic
+ * decreases with the index (`0.9 − 0.01·i`), so the first photo is the best cover (prd 3.7.2).
+ */
+export function makeDistinctPhotos(
+  count: number,
+  startMs: number,
+  overrides: Partial<PhotoItem> = {},
+): PhotoItem[] {
+  return Array.from({ length: count }, (_, i) =>
+    makePhoto({
+      capturedAt: startMs + i * ITEM_STEP_MS,
+      features: makeFeatures({
+        dHash: DISTINCT_HASHES[i % 2] ?? 0n,
+        embedding: unitVector(i),
+        aesthetic: 0.9 - 0.01 * i,
+      }),
+      ...overrides,
+    }),
+  );
 }
