@@ -227,7 +227,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Notes for T19–T20 (from T18):** API `buildPlan({ items, preExcluded, undated, settings: { carouselSize, look, seed }, geo, fallbackOffsetMin, overrides }) → TripPlan` (pure, sync, zod-validated; ≈130 ms for 3000 items) → `applyOverrides(plan, overrides, items) → { plan, skipCarousels }` → export with `skipCarousels`. Rebuild (prd 3.9.4, "Пересобрать") = call `buildPlan` again with the same overrides. Overrides now require `clearedSuspects`/`confirmedSuspects`: a stored overrides object that fails to parse → treat as empty. T20: choosing a near-duplicate alternate must write `restored: [id]` + `replaced[from] = id` (else ignored); undo of a confirmed suspect = remove it from `confirmedSuspects`; "Пересобрать" changes the plan only on exact score ties (seed) — don't present it as "shuffle". `tripDateRange` helper (T15 note) still missing: extract from `summaryTitle` (min/max `fromWallMs`/`toWallMs`). Color uses tier-1 `hist` (prd 3.8.6) — optional tier-2 channel means = `ANALYSIS_VERSION` bump. Deferred LOW: `as ExcludedItem` cast in buildPlan.ts; same-name cities of different countries can repeat in the summary title.
 
 ## Task 19: Pipeline orchestration
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 5, Task 8, Task 9, Task 10, Task 12, Task 13, Task 14, Task 16, Task 17, Task 18
 **Files:**
 - NEW: `packages/analysis-web/src/analyzeTrip.ts` — tier-1 for all → early junk → tier-2 for survivors and dup groups; cache reads/writes; progress events; AbortSignal
@@ -263,6 +263,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 
 **Notes from T8:** apps/web needs `worker.format: 'es'` and `optimizeDeps.exclude: ['libheif-js']`; verify the lazy libheif chunk in a production build; copy the libheif LGPL notice (`packages/assets/LICENSES.md`) into the app's licences screen.
 
+**Notes from T19:** API in `apps/web/src/pipeline`: `runTrip(request, deps, { onProgress, onDraft, onWarning, signal }) → TripSession` (no store yet — `store.ts` is T20's); `rebuild(session, settings, overrides) → { kind: 'plan' | 'reingest' | 'invalid' }` — `reingest` = run `runTrip` again (widened date range, or any range change after the 3000 cap dropped files), `invalid` = show a validation message (not an error); `planOf(session)` gives the effective plan; `exportWiring.ts` has `createExportDecoder` (HEIC-capable), `defaultExportName` (core `tripDateRange`, local wall time) and `runExport`; `errors.ts` logs `E_INTERNAL` once with an error id. `session.warnings` carries `E_MODEL_LOAD_FAILED` (embedding and faces separately) and `E_STORAGE_QUOTA` with `details.reason` — UI text per reason is a product decision. Still to do here: verify in dev and in a production build that ORT `.wasm` and the MediaPipe loader resolve inside module workers (pass `wasmPaths` if not); About screen (CLIP B/32 MIT + caveat, LAION head, GeoNames CC-BY, libheif LGPL); `plan.undated` can list items core excluded later (e.g. screenshots) — filter by excluded ids when rendering; add a browser test of `createExportDecoder` when the export dialog is wired. Open: a run cancelled before its first 50-item cache flush resumes with nothing cached (flush on cancel is possible if wanted).
+
 ## Task 21: QA — E2E, performance, degradation
 **Status:** TODO
 **Depends on:** Task 20
@@ -272,6 +274,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** E2E green; §5 met or deviations documented with a plan.
 
 **Notes from T15:** measure export speed (10 carousels × 10 slides ≤ 60 s) and peak memory with real HEIC sources on real hardware.
+
+**Notes from T19:** measure peak memory with tier 2 (metrics + faces pools, up to 8 workers) — consider faces ≤ 2 workers on 4–8 GB devices; lower `MAX_LANDMARKED_FACES` if tier 2 is slow; photos with `faces = null` from bad input or one permanently degraded faces worker are not cached and re-run tier 2 on every open (review M2) — check the cost on the real set; add cache eviction (`lastUsedAt`, old trips, other model tags; ≈ 9 MB per 3000-item trip) as a sub-task if storage grows. Deferred test gaps: browser cancel only at one point (add during ingest / plan build); circuit-breaker K−1 vs K boundary in `pool.test.ts`; no 3000-item pipeline case; loose drafts count; shared `FakeWorker` helper (pool.test.ts, faceHelpers.ts).
 
 **Notes from T8:** re-measure peak memory with 2 libheif workers recycled after 20 decodes (tune `LIBHEIF_RECYCLE_AFTER`); measure native vs libheif HEIC thumbnails on Safari/iOS; test real hardware HEVC WebCodecs path.
 
@@ -310,8 +314,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 16 | core: quality + junk | MVP-1 | 6 | DONE | 100% |
 | 17 | core: near-duplicates | MVP-1 | 7 | DONE | 100% |
 | 18 | core: carousels + summary + plan + overrides | MVP-1 | 8 | DONE | 100% |
-| 19 | Pipeline orchestration | MVP-1 | 9 | TODO | 0% |
+| 19 | Pipeline orchestration | MVP-1 | 9 | DONE | 100% |
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **82%** |
+| | **TOTAL** | | | | **86%** |
