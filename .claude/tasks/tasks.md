@@ -210,7 +210,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Notes for T18–T19 (from T17):** API `findNearDuplicates(NearDupCandidate[]) → { groups, duplicates, keptIds }` (all lists chronological). Caller passes only dated, non-excluded photos with unique ids and finite `quality` (`qualityScore`). T19: re-run after tier 2, since quality changes once tier-2 metrics exist. T18: chapter alternates = `duplicates[].itemId`, sorted by quality desc from T18's own input (quality is not in the result). Embedding dimension mismatch → that pair uses dHash only.
 
 ## Task 18: core — carousels (chapters + trip summary), framing, color, plan build and overrides
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 7, Task 10, Task 16, Task 17
 **Files:**
 - NEW: `packages/core/src/carousel/select.ts` — prd 3.7 (cover, MMR, order, alternates)
@@ -223,6 +223,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** full plan built from factories passes the schema; overrides behave per 2.3/3.11.
 **Notes from T3:** add `TripPlan.suspects` and the `clearedSuspects` / `confirmedSuspects` overrides to `packages/core/src/types/plan.ts` (T4 schema; prd 2.3); suspects are excluded from chapter and summary carousel candidates (prd 3.7.0, 3.7b.3) until cleared; confirmed → `excluded` with reason `document`.
 **Notes from T10:** `nameChapters` returns `ChapterDraft` with `fromWallMs`/`toWallMs` (min/max local wall time) and `itemPlaces` (per geotagged item, capture order, incl. country-only `{ name: null, country }`) — use them for the prd 3.7b.8 summary title; decide (and record in prd 3.7b.8) whether country-only places count, following `chapterPlace` (city beats country-only).
+
+**Notes for T19–T20 (from T18):** API `buildPlan({ items, preExcluded, undated, settings: { carouselSize, look, seed }, geo, fallbackOffsetMin, overrides }) → TripPlan` (pure, sync, zod-validated; ≈130 ms for 3000 items) → `applyOverrides(plan, overrides, items) → { plan, skipCarousels }` → export with `skipCarousels`. Rebuild (prd 3.9.4, "Пересобрать") = call `buildPlan` again with the same overrides. Overrides now require `clearedSuspects`/`confirmedSuspects`: a stored overrides object that fails to parse → treat as empty. T20: choosing a near-duplicate alternate must write `restored: [id]` + `replaced[from] = id` (else ignored); undo of a confirmed suspect = remove it from `confirmedSuspects`; "Пересобрать" changes the plan only on exact score ties (seed) — don't present it as "shuffle". `tripDateRange` helper (T15 note) still missing: extract from `summaryTitle` (min/max `fromWallMs`/`toWallMs`). Color uses tier-1 `hist` (prd 3.8.6) — optional tier-2 channel means = `ANALYSIS_VERSION` bump. Deferred LOW: `as ExcludedItem` cast in buildPlan.ts; same-name cities of different countries can repeat in the summary title.
 
 ## Task 19: Pipeline orchestration
 **Status:** TODO
@@ -307,9 +309,9 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 15 | Export: ZIP, directory, originals | MVP-1 | 5 | DONE | 100% |
 | 16 | core: quality + junk | MVP-1 | 6 | DONE | 100% |
 | 17 | core: near-duplicates | MVP-1 | 7 | DONE | 100% |
-| 18 | core: carousels + summary + plan + overrides | MVP-1 | 8 | TODO | 0% |
+| 18 | core: carousels + summary + plan + overrides | MVP-1 | 8 | DONE | 100% |
 | 19 | Pipeline orchestration | MVP-1 | 9 | TODO | 0% |
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **77%** |
+| | **TOTAL** | | | | **82%** |

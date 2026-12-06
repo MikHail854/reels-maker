@@ -79,6 +79,7 @@ A country-only place (3.10) is `{ name: null, country }`; at least one of `name`
 `ExcludeReason`: `"exact_duplicate" | "near_duplicate" | "screenshot" | "document" | "blurry" | "dark" | "accidental" | "out_of_range" | "unsupported" | "decode_failed"`.
 
 User edits are applied as **overrides** on top of the generated plan: `{ chapterId | "summary" → { slides order, replaced/removed items, cover, mode per slide, title, excludedFromExport } }`, `{ restored itemIds }`, `{ clearedSuspects itemIds }` (→ regular kept photo), `{ confirmedSuspects itemIds }` (→ `excluded` with the suspect's reason). Regeneration keeps overrides when their items still exist.
+Application (T18): `restored`/`clearedSuspects`/`confirmedSuspects` change which items are kept and are applied while building the plan. Restorable reasons: `near_duplicate`, `screenshot`, `blurry`, `dark`, `accidental`, `document` (undo of a confirmed suspect); ingest exclusions (`exact_duplicate`, `out_of_range`, `unsupported`, `decode_failed`) are not restorable. A restored item is a kept photo of its chapter that is not a carousel candidate on generation (it lands in the alternates; the user can replace it in). A restored near-duplicate still takes part in near-duplicate grouping (so groups stay stable) but is never marked `near_duplicate`; restored junk of other reasons is not compared. Chapter alternates include excluded near-duplicates (3.7.5): choosing one as a replacement writes both `restored: [id]` and `replaced[from] = id`, otherwise the replacement is ignored. Carousel edits are applied afterwards, per carousel in the order replaced → removed → slide order → cover → mode → title; a replacement must be a kept photo of that chapter (summary: of any chapter), not already a slide and not an uncleared suspect; a removal that would empty the carousel is ignored; replaced/removed items move to the front of the alternates; chapters without a carousel accept only the title; entries for chapters/items that no longer exist are ignored. `excludedFromExport` does not change the plan: the applier returns the skipped carousel keys (`skipCarousels`) for export.
 
 ### 2.4 Output
 - Carousels: JPEG 1080×1350 (4:5), sRGB, quality 0.90, **all metadata stripped** (no GPS).
@@ -127,7 +128,7 @@ Definition (owner decision 2026-12-04): a duplicate is a **repeat of the same sh
 1. Candidates: photos sorted by `capturedAt`; pairs within 60 s of each other.
 2. Pair is similar if `cosine(embedding) ≥ 0.93` **or** `hamming(dHash) ≤ 16` (if embeddings missing: dHash only).
 3. Groups = connected components (union-find) of similar pairs.
-4. Group winner = max `quality` (3.5); others → `near_duplicate` with `duplicateOf = winner`; they become the chapter's `alternates`.
+4. Group winner = max `quality` (3.5); others → `near_duplicate` with `duplicateOf = winner`; they become the chapter's `alternates`. Undated photos (`capturedAtSource = "fileModified"`) are not compared: their file times are not capture times.
 All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 416 photos, owner labels, OpenAI CLIP B/32 int8): pair precision 0.80, recall 0.73
 (previous 120 s / ≤ 8: 0.71 / 0.72); dHash-only degraded mode at the same values: 0.78 / 0.49. About 1 group in 5 is wrong; wrongly hidden shots are restorable from "Excluded".
 
@@ -169,6 +170,7 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 7. Order: cover first, then chronological (the trip as a story). Framing and color per 3.8, the same look.
 8. Title: `"Итоги поездки · {place1}, {place2}…"` — the up to 3 most frequent places over the trip, in chronological order of first appearance.
    No places: `"Итоги поездки · {dateFrom}–{dateTo}"`.
+   Places are counted like the chapter place (3.6.4), over every resolved item lookup of the trip: city lookups (name + country) beat country-only ones, which count only when no item of the trip resolved to a city (then the country name is shown); frequency ties → earlier first appearance. Dates use local wall time and the chapter-title date format (`"12–14 мая"`, `"30 апреля – 2 мая"`, no year).
 9. Alternates of the summary = the top 30 kept photos of the trip by cover score that are not in it.
 
 ### 3.8 Framing and color (per slide)
@@ -177,7 +179,7 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 3. `0.8 < a < 1.5`: `crop` — full height, width cut, centered on the faces' union center (or image center), clamped. If the faces' union box (+10% margin) does not fit the window → `fit`.
 4. `a ≥ 1.5` (wide/panorama): `fit` unless the faces' union box (+10% margin) fits into a centered crop window → then `crop` centered on faces.
 5. `fit` = the whole image scaled to the output width, centered; background = the same image scaled to cover, Gaussian-blurred (σ = 40 px at 1080 width) and darkened by 30%. A source taller than the output (only via a user override to fit) is scaled to the output height instead, so fit never cuts.
-6. Color normalization: gray-world WB gains clamped to [0.92, 1.08]; exposure gain toward mean luma 0.45 clamped to [0.8, 1.25]; computed from tier-2 data.
+6. Color normalization: gray-world WB gains clamped to [0.92, 1.08]; exposure gain toward mean luma 0.45 clamped to [0.8, 1.25]; estimated from the tier-1 `hist` (4×4×4 RGB, bin centers) — no per-channel means exist in `ItemFeatures`; the narrow clamps bound the error (T18).
 7. Look: `natural` — normalization only; `warm`, `cinematic`, `film` — 3D LUT (33³) at the preset intensity, applied after normalization. Same look for the whole trip.
 
 ### 3.9 Cache and resume
