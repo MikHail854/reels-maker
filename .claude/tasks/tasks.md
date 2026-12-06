@@ -299,6 +299,26 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** CI on every PR; preview deploy works with cross-origin isolation.
 **Done (2026-12-07):** `.github/workflows/ci.yml` (config gate → check → deploy via wrangler-action → verify-deploy), `.github/actions/setup`, `.github/dependabot.yml`; `_headers` generated into dist by `apps/web/build/securityHeaders.ts` (no committed file); CLIP stored as 24 MiB parts (`install_app_models.py`, loader in `analysis-web/src/models.ts`); MediaPipe wasm at `/models/mediapipe/wasm-1.3.0/`; `docs/deploy.md`. **Everyone must re-run `python -I tools/ml/install_app_models.py`.** Not yet run: GitHub Actions and Cloudflare (owner: Pages project `trip-pack`, secrets `CLOUDFLARE_API_TOKEN`/`CLOUDFLARE_ACCOUNT_ID`). Follow-ups: turbo build cache ignores git-ignored `public/models` (add `inputs` or `--force`); `format:check` not in CI (2 fixture files fail it); vite config import `./build/securityHeaders` lacks an extension (future native loader). Deferred test gaps: import `MODEL_PART_BYTES` in deployed.spec; test `staticHostingPlugin` (emit + `this.error`); "no foreign request during analysis" check if workers.spec lacks it.
 
+## Task 23: core — explain plan (per-photo score breakdown)
+**Status:** DONE
+**Depends on:** Task 18
+**Files:**
+- EDIT: `packages/core/src/plan/buildPlan.ts` — extract the per-photo scoring (quality, cover, terms) into one exported function reused by `explainPlan`
+- NEW: `packages/core/src/debug/explain.ts` — `explainPlan`, `DebugRow`, `DebugRole` (prd 3.14.1); export from the package index
+- NEW: `packages/core/test/explain.test.ts`
+**Done when:** `explainPlan` returns one row per photo with role/quality/cover/terms equal to what `buildPlan` used (test: rows of a built plan agree with its slides and covers); `buildPlan` output unchanged (existing tests green); lint/typecheck/test green.
+**Done (2026-12-07):** `photoScorer`/`analysedItems` extracted in `buildPlan.ts` (one scorer for plan + explain), `explainPlan(input, plan)` in `core/src/debug/explain.ts`, 7 tests. Code review APPROVED (iter 1), test review: 1 HIGH (exact cover formula) fixed in the main session. **Deferred:** move `photoScorer`/`PhotoTerms`/`PhotoScore` to `quality/photoScore.ts`; optional guard when `plan` was not built from `input`; tests — excluded beats chapter_slide, `summary.alternates` branch, plan with overrides, P95 boundaries (1 photo / all excluded), `chapterId` null for undated.
+
+## Task 24: web — debug mode and selection eval spec
+**Status:** IN PROGRESS
+**Depends on:** Task 23
+**Files:**
+- NEW: `apps/web/src/debug/debugMode.ts` — `?debug=1` detection, report builder, `window.__tripPackDebug`
+- EDIT: review screen — «Отладочный отчёт (JSON)» button only in debug mode
+- NEW: `apps/web/e2e/eval.spec.ts` — opt-in (`EVAL_TRIP_DIR`, `EVAL_GOLDEN`, `EVAL_OUT`), metrics of prd 3.14.3
+- NEW: `docs/eval.md` — how to build the golden set and run the eval; baseline numbers
+**Done when:** without `?debug=1` nothing is exposed (unit/e2e check); eval spec runs on `fixtures/private/trip/Кемер август 2026` with the Kemer golden set and writes the metrics; baseline recorded in `docs/eval.md` (numbers only, no file names); lint/typecheck/test green.
+
 ---
 
 ## Summary
@@ -327,4 +347,6 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 20 | UI | MVP-1 | 10 | DONE | 100% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | DONE | 100% |
 | 22 | CI and deploy | MVP-1 | 11 | DONE | 100% |
-| | **TOTAL** | | | | **100%** |
+| 23 | core: explain plan | MVP-1.1 | 12 | DONE | 100% |
+| 24 | web: debug mode + eval spec | MVP-1.1 | 13 | IN PROGRESS | 50% |
+| | **TOTAL** | | | | **92%** |

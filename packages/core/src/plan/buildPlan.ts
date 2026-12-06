@@ -7,7 +7,12 @@ import { type ChapterDraft, nameChapters } from '../chapters/naming';
 import type { GeoDataset } from '../chapters/geo';
 import { segmentChapters } from '../chapters/segment';
 import { buildSlide } from '../carousel/framing';
-import { type CarouselCandidate, rankAlternates, selectChapterCarousel } from '../carousel/select';
+import {
+  type CarouselCandidate,
+  coverScore,
+  rankAlternates,
+  selectChapterCarousel,
+} from '../carousel/select';
 import {
   SUMMARY_MIN_CHAPTER_CAROUSELS,
   type SummaryCandidate,
@@ -19,9 +24,10 @@ import { findNearDuplicates, type NearDuplicate } from '../dedupe/nearDup';
 import { compareCaptureOrder } from '../ingest/limit';
 import { classifyJunk } from '../junk/junkRules';
 import { sharpnessNorm, sharpnessP95 } from '../quality/normalize';
-import { QUALITY_NO_METRICS, qualityScore } from '../quality/quality';
+import { faceTerm, QUALITY_NO_METRICS, qualityScore } from '../quality/quality';
 import { mulberry32, shuffle } from '../rng';
 import type { OffsetResolver } from '../time/localWall';
+import type { ZeroShotScores } from '../types/features';
 import type { MediaItem, PhotoItem } from '../types/media';
 import {
   type Carousel,
@@ -82,17 +88,79 @@ const RESTORABLE: ReadonlySet<ExcludeReason> = new Set([
   'document',
 ]);
 
+/** Scoring inputs of one photo (prd 3.5); every value is `null` when unavailable. */
+export type PhotoTerms = {
+  /** `min(1, sharpness / P95)` 0..1 (prd 3.3). */
+  readonly sharpnessNorm: number | null;
+  readonly exposure: number | null;
+  readonly colorfulness: number | null;
+  readonly aesthetic: number | null;
+  /** {@link faceTerm} 0..1. */
+  readonly face: number | null;
+  readonly zeroShot: ZeroShotScores | null;
+  readonly faceCount: number | null;
+  /** 0..1, `null` without faces. */
+  readonly smile: number | null;
+  /** 0..1, `null` without faces. */
+  readonly eyesOpen: number | null;
+};
+
+/** Scores of one photo exactly as {@link buildPlan} uses them. */
+export type PhotoScore = {
+  /** Quality 0..1 (prd 3.5). */
+  readonly quality: number;
+  /** Cover score 0..1 (prd 3.7.2). */
+  readonly cover: number;
+  readonly terms: PhotoTerms;
+};
+
+/**
+ * Scorer of photos against the trip's P95 sharpness (prd 3.3) computed over `photos` —
+ * the photo set {@link buildPlan} analyses (items minus `preExcluded`). The returned function
+ * gives quality (prd 3.5), cover (prd 3.7.2) and the raw terms of any photo.
+ */
+export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem) => PhotoScore {
+  const p95 = sharpnessP95(photos.map((p) => p.features?.sharpness ?? null)); // prd 3.3
+  return (photo) => {
+    const f = photo.features;
+    const norm = sharpnessNorm(f?.sharpness ?? null, p95);
+    const quality = f === null ? QUALITY_NO_METRICS : qualityScore(f, norm);
+    const aesthetic = f?.aesthetic ?? null;
+    const faces = f?.faces ?? null;
+    const hasFace = faces !== null && faces.count > 0;
+    return {
+      quality,
+      cover: coverScore({ quality, aesthetic }),
+      terms: {
+        sharpnessNorm: norm,
+        exposure: f?.exposure ?? null,
+        colorfulness: f?.colorfulness ?? null,
+        aesthetic,
+        face: faceTerm(faces),
+        zeroShot: f?.zeroShot ?? null,
+        faceCount: faces?.count ?? null,
+        smile: hasFace ? faces.smile : null,
+        eyesOpen: hasFace ? faces.eyesOpen : null,
+      },
+    };
+  };
+}
+
+/** Analysable items of the plan input: `items` minus ingest exclusions (prd 2.3). */
+export function analysedItems(input: Pick<BuildPlanInput, 'items' | 'preExcluded'>): MediaItem[] {
+  const preIds = new Set(input.preExcluded.map((e) => e.itemId));
+  return input.items.filter((i) => !preIds.has(i.id));
+}
+
 /** Quality, junk and suspect state of every photo (prd 3.3, 3.5, 3.11.3, 3.11.6). */
 function classifyPhotos(photos: ReadonlyArray<PhotoItem>, o: PlanOverrides): PhotoState[] {
-  const p95 = sharpnessP95(photos.map((p) => p.features?.sharpness ?? null)); // prd 3.3
+  const score = photoScorer(photos);
   const restored = new Set(o.restored);
   const cleared = new Set(o.clearedSuspects);
   const confirmed = new Set(o.confirmedSuspects);
   return photos.map((photo) => {
-    const norm = sharpnessNorm(photo.features?.sharpness ?? null, p95);
-    const quality =
-      photo.features === null ? QUALITY_NO_METRICS : qualityScore(photo.features, norm);
-    const verdict = classifyJunk(photo, norm);
+    const { quality, terms } = score(photo);
+    const verdict = classifyJunk(photo, terms.sharpnessNorm);
     const state: PhotoState = {
       photo,
       quality,
@@ -311,8 +379,7 @@ function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
  * @throws AppError `E_INTERNAL` when the result violates the plan schema (programming error)
  */
 export function buildPlan(input: BuildPlanInput): TripPlan {
-  const preIds = new Set(input.preExcluded.map((e) => e.itemId));
-  const items = input.items.filter((i) => !preIds.has(i.id));
+  const items = analysedItems(input);
   const photos = items.filter((i): i is PhotoItem => i.kind === 'photo');
   const states = classifyPhotos(photos, input.overrides);
   const dups = markNearDuplicates(states, new Set(input.overrides.restored));

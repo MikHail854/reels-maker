@@ -6,6 +6,7 @@ export * from './chapters/geo';
 export * from './chapters/naming';
 export * from './chapters/segment';
 export * from './constants';
+export * from './debug/explain';
 export * from './dedupe/exactDup';
 export * from './dedupe/nearDup';
 export * from './ingest/limit';

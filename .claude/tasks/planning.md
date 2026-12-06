@@ -148,3 +148,22 @@ Wave 11  T21 QA/E2E/perf ◄ T20      T22 CI + deploy ◄ T20
 
 **Gate after wave 2:** show the spike results (speed, quality of duplicate/junk detection on the real trip set, browser support).
 Record the §3 decisions, update thresholds in prd §3.3–3.4 if calibration changed them, and wait for confirmation.
+
+## MVP-1.1 — Selection-quality eval (prd 3.14)
+
+Why: real-trip test (2026-12-06) showed the ranking is wrong (food/signs/hotel rooms, no people). Diagnosis in code: zero-shot knows only
+junk labels (food and hotel room are *inside* the `travel` prompts); LAION V1 aesthetic, Laplacian sharpness and colorfulness favour food
+close-ups and signs; the face term `(0.5 + 0.5·smile)·eyesOpen` lowers photos with people versus photos without faces (term skipped);
+MMR diversity is visual only (no content-type quotas). First measure, then fix (next feature: content categories + ranking rework).
+
+- Reuse: `buildPlan` scoring (`classifyPhotos`, `qualityScore`, `coverScore`, `sharpnessP95`) — export the per-photo scoring as one function
+  used by both `buildPlan` and `explainPlan`, so the debug numbers are the real ones.
+- Golden set: offline `tools/ml/heic_thumbs.mjs` (libheif-js, LGPL, dev-only) + `tools/ml/match_posted.py` (CLIP fp16 + NCC) →
+  `fixtures/private/eval/kemer/posted_matches.json` (25 photos, 4 posts). Data never committed.
+- New files: `packages/core/src/debug/explain.ts` (+ test), `apps/web/src/debug/debugMode.ts`, button in the review screen,
+  `apps/web/e2e/eval.spec.ts`, `docs/eval.md` (how to run, baseline numbers).
+
+| Wave | Tasks |
+|---|---|
+| 12 | T23 core explain |
+| 13 | T24 debug mode + eval spec → **gate: baseline numbers shown to the owner** |

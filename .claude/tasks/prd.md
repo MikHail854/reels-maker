@@ -214,6 +214,31 @@ Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the
 ### 3.13 Resources
 Worker pool = `min(4, hardwareConcurrency − 1)` (≥ 1; iOS: 1). Every `ImageBitmap`/`VideoFrame` closed after use. Never read whole videos; read photos one at a time per worker. On reset/cancel: terminate workers, revoke object URLs.
 
+### 3.14 Selection-quality eval (MVP-1.1, debug only)
+Background (2026-12-06): on two real trips the selection picked mostly food, signs and hotel rooms and no people. Before changing the ranking we
+measure it against the owner's real Instagram posts (golden set, `fixtures/private/eval/<trip>/posted_matches.json`, built offline by
+`tools/ml/match_posted.py`).
+1. **Explain (core, pure):** `explainPlan(input: BuildPlanInput, plan)` (needs `preExcluded` for the same P95 set as `buildPlan`) → `DebugRow[]`, one per photo item, in item order:
+   `{ itemId, relativePath, chapterId | null, role, excludeReason | null, duplicateOf | null, quality, cover, terms }` where
+   `role` ∈ `summary_cover | summary_slide | chapter_cover | chapter_slide | alternate | kept | suspect | excluded | undated`
+   (first match wins: excluded > summary_cover > summary_slide > chapter_cover > chapter_slide > suspect > undated > alternate > kept;
+   excluded near-duplicates are listed among chapter alternates, hence excluded first; `*_cover` = slide 0), `quality`/`cover` are the exact values `buildPlan` used (prd 3.5, 3.7.2),
+   and `terms` = `{ sharpnessNorm, exposure, colorfulness, aesthetic, face, zeroShot, faceCount, smile, eyesOpen }` (null when unavailable).
+   Implemented by reusing the scoring code of `buildPlan` (no second copy of the formulas).
+2. **Debug mode (web):** active only when the URL has `?debug=1`. Then the review screen shows a button «Отладочный отчёт (JSON)» that
+   downloads `trip-pack-debug.json` = `{ version: 1, appAnalysisVersion, settings, stats, warnings: codes, rows: DebugRow[] }`, and
+   `window.__tripPackDebug()` returns the same object (for Playwright). Without the flag nothing is exposed or rendered.
+   The file is created locally by the user's own click (it contains file names; nothing is sent anywhere — privacy rule holds).
+3. **Eval spec (opt-in):** `apps/web/e2e/eval.spec.ts`, skipped unless `EVAL_TRIP_DIR` and `EVAL_GOLDEN` are set. Opens `/?debug=1`, picks
+   the folder, waits for review, reads `window.__tripPackDebug()`, and computes for the golden photos (matched by file name = basename of
+   `relativePath`; a golden photo also counts as hit when its matched `runnerUp` is selected and the golden entry is flagged `ambiguous`,
+   or when the selected item is its `duplicateOf` partner):
+   - `summaryRecall` = golden photos among summary slides / golden count; `carouselRecall` = among any carousel slide;
+   - `keptRecall` = golden photos not excluded; `excludedGolden` = list with reasons;
+   - `goldenRank` = rank of each golden photo by `cover` among kept photos (1 = best), median and per photo;
+   - `summarySlides` = the summary slides with `terms` (to see what beat the golden photos).
+   Writes the result JSON to `EVAL_OUT` (default `test-results/eval.json`) and prints a short table. Records only; no assertions on scores.
+
 ## 4. Error table
 
 | Code | When | Severity | Message (RU UI) |
