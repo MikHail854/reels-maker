@@ -124,6 +124,17 @@ describe('openAnalysisCache features', () => {
     expect(read).toEqual(features);
   });
 
+  it('marks a video as posterless without returning it as features (prd 3.2.3)', async () => {
+    const cache = await open({ dbName: uniqueDbName() });
+    await cache.putPosterless(['v.mov:1:1']);
+
+    const posterless = await cache.getPosterless(['v.mov:1:1', 'w.mov:1:1']);
+    const features = await cache.getFeatures(['v.mov:1:1']);
+
+    expect([...posterless]).toEqual(['v.mov:1:1']);
+    expect(features.size).toBe(0);
+  });
+
   it('replaces the tier-1 record when tier-2 features are written later for the same item', async () => {
     // prd 3.9.1
     const cache = await open({ dbName: uniqueDbName() });

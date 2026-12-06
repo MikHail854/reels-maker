@@ -4,6 +4,7 @@
  */
 import { SUMMARY_ALTERNATES_MAX } from '../constants';
 import { formatRuDateRange } from '../chapters/naming';
+import { spanWallRange } from '../plan/tripDateRange';
 import type { Place } from '../types/plan';
 import { type CarouselCandidate, compareCover, mmrSelect, pickCover, storyOrder } from './select';
 
@@ -148,7 +149,7 @@ export function summaryPlaces(places: ReadonlyArray<Place>): string[] {
 export function summaryTitle(chapters: ReadonlyArray<SummaryTitleChapter>): string {
   const places = summaryPlaces(chapters.flatMap((c) => c.itemPlaces));
   if (places.length > 0) return `${SUMMARY_TITLE_PREFIX} · ${places.join(', ')}`;
-  const from = chapters.reduce((m, c) => Math.min(m, c.fromWallMs), Number.POSITIVE_INFINITY);
-  const to = chapters.reduce((m, c) => Math.max(m, c.toWallMs), Number.NEGATIVE_INFINITY);
-  return `${SUMMARY_TITLE_PREFIX} · ${formatRuDateRange(from, to)}`;
+  const range = spanWallRange(chapters);
+  if (range === null) return SUMMARY_TITLE_PREFIX;
+  return `${SUMMARY_TITLE_PREFIX} · ${formatRuDateRange(range.fromWallMs, range.toWallMs)}`;
 }

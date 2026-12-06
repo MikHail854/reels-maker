@@ -10,6 +10,10 @@
  * - A worker crash (`error` / `messageerror` event) terminates that worker and rejects its task with
  *   `crashError` (default `E_INTERNAL`). A task rejection that carries a serialized AppError (see
  *   {@link rethrowForTransfer}) is rebuilt; any other rejection becomes `E_INTERNAL`.
+ * - Circuit breaker (T12 review): {@link MAX_CONSECUTIVE_FRESH_CRASHES} crashes in a row of fresh
+ *   workers (workers that never completed a task) with no success in between mean the workers
+ *   cannot run at all (script/wasm fails to load, OOM at start). The pool then fails: queued and
+ *   later tasks reject with `E_INTERNAL` (`details.reason = 'pool_failed'`), see {@link WorkerPool.failed}.
  */
 import {
   AppError,
@@ -24,6 +28,8 @@ import * as Comlink from 'comlink';
 export const MAX_POOL_WORKERS = 4; // prd 3.13
 /** Pool size on iOS, where a tab is killed at ~1–2 GB (prd 3.13). */
 export const IOS_POOL_WORKERS = 1; // prd 3.13
+/** Consecutive crashes of fresh workers (no success in between) that fail the pool (T12 review). */
+export const MAX_CONSECUTIVE_FRESH_CRASHES = 3;
 
 /** Inputs of {@link poolSize}; injectable for tests. */
 export type PoolSizeEnv = {
@@ -73,6 +79,8 @@ export type WorkerPoolOptions = {
   readonly crashError?: (() => AppError) | undefined;
   /** Name used in diagnostic messages. */
   readonly name?: string | undefined;
+  /** Circuit breaker threshold; default {@link MAX_CONSECUTIVE_FRESH_CRASHES}. */
+  readonly maxFreshCrashes?: number | undefined;
 };
 
 /** Options of {@link WorkerPool.run}. */
@@ -98,6 +106,8 @@ type Slot = {
   worker: Worker | null;
   remote: Comlink.Remote<unknown> | null;
   job: Job | null;
+  /** The current worker completed at least one task. */
+  proven: boolean;
 };
 
 /**
@@ -123,6 +133,9 @@ export class WorkerPool<Api> {
   private readonly createWorker: () => Worker;
   private readonly crashError: () => AppError;
   private readonly name: string;
+  private readonly maxFreshCrashes: number;
+  private freshCrashes = 0;
+  private failure: AppError | null = null;
   private disposed = false;
 
   constructor(options: WorkerPoolOptions) {
@@ -130,11 +143,28 @@ export class WorkerPool<Api> {
       options.size === undefined
         ? poolSize(options.env ?? detectPoolEnv())
         : Math.max(1, Math.min(MAX_POOL_WORKERS, Math.floor(options.size)));
-    this.slots = Array.from({ length: n }, () => ({ worker: null, remote: null, job: null }));
+    this.slots = Array.from({ length: n }, () => ({
+      worker: null,
+      remote: null,
+      job: null,
+      proven: false,
+    }));
     this.createWorker = options.createWorker;
     this.name = options.name ?? 'worker';
     this.crashError =
       options.crashError ?? (() => new AppError('E_INTERNAL', `${this.name} crashed`));
+    this.maxFreshCrashes = Math.max(
+      1,
+      Math.floor(options.maxFreshCrashes ?? MAX_CONSECUTIVE_FRESH_CRASHES),
+    );
+  }
+
+  /**
+   * The pool failure once the circuit breaker opened (`E_INTERNAL`, `details.reason =
+   * 'pool_failed'`); null while the pool works. Every later {@link run} rejects with it.
+   */
+  get failed(): AppError | null {
+    return this.failure;
   }
 
   /** Max concurrent workers. */
@@ -161,6 +191,7 @@ export class WorkerPool<Api> {
   run<T>(task: PoolTask<Api, T>, options: RunOptions<T> = {}): Promise<T> {
     const { signal } = options;
     if (this.disposed) return Promise.reject(this.cancelled('pool disposed'));
+    if (this.failure !== null) return Promise.reject(this.failure);
     if (signal?.aborted === true) return Promise.reject(this.cancelled('task cancelled'));
     return new Promise<T>((resolve, reject) => {
       const job: Job = {
@@ -218,6 +249,7 @@ export class WorkerPool<Api> {
     // unreachable once the slot drops the worker and is garbage-collected with it.
     slot.job = null;
     slot.remote = null;
+    slot.proven = false;
     slot.worker?.terminate();
     slot.worker = null;
   }
@@ -225,9 +257,28 @@ export class WorkerPool<Api> {
   private crash(slot: Slot, worker: Worker): void {
     if (slot.worker !== worker) return;
     const running = slot.job;
+    const fresh = !slot.proven;
     this.kill(slot);
     if (running) this.settle(running, this.crashError());
-    this.dispatch();
+    if (fresh) this.freshCrashes += 1;
+    if (this.freshCrashes >= this.maxFreshCrashes) this.fail();
+    else this.dispatch();
+  }
+
+  /** Opens the circuit breaker: queued tasks reject, workers are terminated. */
+  private fail(): void {
+    const failure = new AppError(
+      'E_INTERNAL',
+      `${this.name}: ${String(this.freshCrashes)} fresh workers crashed in a row`,
+      { details: { reason: 'pool_failed', pool: this.name } },
+    );
+    this.failure = failure;
+    for (const job of this.queue.splice(0)) this.settle(job, failure);
+    for (const slot of this.slots) {
+      const running = slot.job;
+      this.kill(slot);
+      if (running) this.settle(running, failure);
+    }
   }
 
   private spawn(slot: Slot): Comlink.Remote<unknown> {
@@ -277,6 +328,9 @@ export class WorkerPool<Api> {
       return;
     }
     slot.job = null;
+    // The worker answered (a result or its own error): it runs, so the breaker resets.
+    slot.proven = true;
+    this.freshCrashes = 0;
     this.settle(job, result);
     this.dispatch();
   }

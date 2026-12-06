@@ -23,3 +23,6 @@ export type { Blendshapes } from './faces/expression';
 export type { PixelBox } from './faces/geometry';
 export * from './facesWorkerMain';
 export * from './facesClient';
+export * from './analysisDecoder';
+export * from './analysisServices';
+export * from './analyzeTrip';

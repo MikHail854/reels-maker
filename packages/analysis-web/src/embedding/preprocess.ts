@@ -4,14 +4,11 @@
  * `size` (long side truncated), center crop `size`×`size` at `(W − size) // 2`, then
  * `(x / 255 − mean) / std` per channel.
  */
+import type { RgbaImage } from '../metrics';
 import { resizeBicubic } from './resample';
 
-/** Upright RGBA pixels (row-major, 4 bytes per pixel), e.g. `ImageData`. */
-export type RgbaPixels = {
-  readonly data: Uint8ClampedArray;
-  readonly width: number;
-  readonly height: number;
-};
+/** Upright RGBA pixels (row-major, 4 bytes per pixel), e.g. `ImageData`; same as `RgbaImage`. */
+export type RgbaPixels = RgbaImage;
 
 /** Model preprocessing parameters (from the model registry, `spikes/ml/models.json`). */
 export type PreprocessConfig = {

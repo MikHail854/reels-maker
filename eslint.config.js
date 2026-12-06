@@ -120,6 +120,8 @@ export default defineConfig(
       'docs/**',
       'tools/**',
       'fixtures/**',
+      // Third-party model/wasm files installed locally by tools/ml (git-ignored).
+      '**/public/models/**',
     ],
   },
 

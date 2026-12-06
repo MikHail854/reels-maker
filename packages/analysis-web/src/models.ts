@@ -12,7 +12,7 @@
  */
 import { AppError, type ErrorDetails, isAppError } from '@trip-pack/core';
 
-import { type MlAssetsInput, parseMlAssets } from './embedding/assets';
+import { type MlAssets, type MlAssetsInput, parseMlAssets } from './embedding/assets';
 import { MODEL_CACHE_NAME } from './embedding/constants';
 import { Embedder, type OrtRuntime } from './embedding/embedder';
 import type { PreprocessConfig } from './embedding/preprocess';
@@ -270,9 +270,41 @@ async function createChecked(
       `degenerate output: ${validity.reasons.join('; ')}`,
     );
   }
-  const { prompts, aestheticHead } = assets;
-  const identity = `${spec.id}:${spec.variant}:${runtime.executionProvider}|${aestheticHead.id}|prompts-v${String(prompts.version)}-${prompts.sha256.slice(0, 8)}`;
+  const identity = embeddingIdentity(spec, runtime.executionProvider, assets);
   return { status: 'ready', embedder, identity, validity };
+}
+
+/**
+ * Model identity of the embedding features for the analysis cache key (planning §3): model id,
+ * variant, execution provider, aesthetic head and prompt set.
+ */
+export function embeddingIdentity(
+  spec: EmbeddingModelSpec,
+  executionProvider: string,
+  assets: Pick<MlAssets, 'prompts' | 'aestheticHead'>,
+): string {
+  const { prompts, aestheticHead } = assets;
+  return `${spec.id}:${spec.variant}:${executionProvider}|${aestheticHead.id}|prompts-v${String(prompts.version)}-${prompts.sha256.slice(0, 8)}`;
+}
+
+/** The only execution provider shipped (planning §3: WASM only). */
+export const EMBEDDING_EXECUTION_PROVIDER = 'wasm';
+
+/**
+ * The identity a successfully loaded embedding model will report (see {@link embeddingIdentity}),
+ * computed from the assets without loading the model: lets the orchestrator read the analysis
+ * cache before (or instead of) starting the embedding worker. Null when the assets are invalid
+ * (the model would degrade anyway).
+ */
+export function expectedEmbeddingIdentity(
+  assets: MlAssetsInput,
+  spec: EmbeddingModelSpec = CLIP_B32_INT8,
+): string | null {
+  try {
+    return embeddingIdentity(spec, EMBEDDING_EXECUTION_PROVIDER, parseMlAssets(assets, spec));
+  } catch {
+    return null;
+  }
 }
 
 /**

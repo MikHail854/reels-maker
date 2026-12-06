@@ -7,6 +7,7 @@ import { l2Normalize } from '../src/embedding/scoring';
 import {
   CLIP_B32_INT8,
   type EmbeddingModelSpec,
+  expectedEmbeddingIdentity,
   loadEmbeddingModel,
   loadModelAsset,
   modelUrl,
@@ -136,6 +137,20 @@ describe('loadModelAsset', () => {
     }).catch((e: unknown) => e);
 
     expect(isAppError(error) && error.code).toBe('E_CANCELLED');
+  });
+});
+
+describe('expectedEmbeddingIdentity', () => {
+  it('equals the identity of the loaded model when the assets are valid (cache key, T19)', async () => {
+    const state = await load();
+
+    expect(state.status === 'ready' && state.identity).toBe(
+      expectedEmbeddingIdentity(assets(), SPEC),
+    );
+  });
+
+  it('returns null when the assets are invalid', () => {
+    expect(expectedEmbeddingIdentity({ ...assets(), prompts: {} }, SPEC)).toBeNull();
   });
 });
 

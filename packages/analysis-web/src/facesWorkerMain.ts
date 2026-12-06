@@ -123,6 +123,8 @@ export function createFacesWorkerApi<Img extends SizedImage>(
         } catch {
           return { faces: null, warning: null }; // bad input: this item only, models stay ready
         }
+        // A closed / zero-size bitmap is bad input too, not a model failure (T14 review).
+        if (!(image.width > 0 && image.height > 0)) return { faces: null, warning: null };
         try {
           return { faces: analyzeFaces(model.runtime, image), warning: null };
         } catch (cause) {

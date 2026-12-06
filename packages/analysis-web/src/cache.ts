@@ -35,8 +35,14 @@ const OVERRIDES_STORE = 'overrides';
 /** `[analysisVersion, modelTag, itemId]`. */
 type FeatureKey = [number, string, string];
 
+/**
+ * Marker of a video analyzed without features: no poster (codec unsupported or decode failed
+ * twice, prd 3.2.3). Stored under the video's feature key so re-runs do not retry it.
+ */
+type PosterlessRecord = { readonly analysisVersion: number; readonly posterless: true };
+
 interface CacheDb extends DBSchema {
-  features: { key: FeatureKey; value: ItemFeatures };
+  features: { key: FeatureKey; value: ItemFeatures | PosterlessRecord };
   overrides: { key: string; value: PlanOverrides };
 }
 
@@ -89,6 +95,10 @@ export type AnalysisCache = {
    * skipped. Typed-array views over larger or shared buffers are compacted before storing.
    */
   putFeatures(entries: ReadonlyArray<CachedFeaturesEntry>): Promise<void>;
+  /** Ids among `itemIds` stored as "video without a poster" (prd 3.2.3) for this version + tag. */
+  getPosterless(itemIds: ReadonlyArray<string>): Promise<ReadonlySet<string>>;
+  /** Marks videos as analyzed without a poster (prd 3.2.3); same batching as `putFeatures`. */
+  putPosterless(itemIds: ReadonlyArray<string>): Promise<void>;
   /** Overrides stored for `tripKey` (prd 3.9.2); `null` when absent or invalid. */
   getOverrides(tripKey: string): Promise<PlanOverrides | null>;
   /** Stores the current overrides of the trip (prd 3.9.2). */
@@ -195,19 +205,54 @@ class IdbAnalysisCache implements AnalysisCache {
   }
 
   async putFeatures(entries: ReadonlyArray<CachedFeaturesEntry>): Promise<void> {
-    const current = entries.filter((e) => e.features.analysisVersion === this.analysisVersion);
-    for (let start = 0; start < current.length; start += CACHE_WRITE_BATCH_SIZE) {
-      const batch = current.slice(start, start + CACHE_WRITE_BATCH_SIZE);
+    const current = entries
+      .filter((e) => e.features.analysisVersion === this.analysisVersion)
+      .map((e) => ({ itemId: e.itemId, value: compactFeatures(e.features) }));
+    await this.putRecords(current);
+  }
+
+  async getPosterless(itemIds: ReadonlyArray<string>): Promise<ReadonlySet<string>> {
+    const empty: ReadonlySet<string> = new Set();
+    if (itemIds.length === 0) return empty;
+    return this.run(empty, async (db) => {
+      const tx = db.transaction(FEATURES_STORE, 'readonly');
+      const [records] = await Promise.all([
+        Promise.all(itemIds.map((id) => tx.store.get(this.key(id)))),
+        tx.done,
+      ]);
+      const result = new Set<string>();
+      records.forEach((record: unknown, i) => {
+        const id = itemIds[i];
+        if (id !== undefined && this.isPosterless(record)) result.add(id);
+      });
+      return result;
+    });
+  }
+
+  async putPosterless(itemIds: ReadonlyArray<string>): Promise<void> {
+    const value: PosterlessRecord = { analysisVersion: this.analysisVersion, posterless: true };
+    await this.putRecords(itemIds.map((itemId) => ({ itemId, value })));
+  }
+
+  private async putRecords(
+    records: ReadonlyArray<{ itemId: string; value: ItemFeatures | PosterlessRecord }>,
+  ): Promise<void> {
+    for (let start = 0; start < records.length; start += CACHE_WRITE_BATCH_SIZE) {
+      const batch = records.slice(start, start + CACHE_WRITE_BATCH_SIZE);
       const ok = await this.run(false, async (db) => {
         const tx = db.transaction(FEATURES_STORE, 'readwrite');
-        const puts = batch.map((e) =>
-          tx.store.put(compactFeatures(e.features), this.key(e.itemId)),
-        );
+        const puts = batch.map((r) => tx.store.put(r.value, this.key(r.itemId)));
         await commitWrites(tx, puts);
         return true;
       });
       if (!ok) return; // degraded: drop the rest (prd 3.9.3)
     }
+  }
+
+  private isPosterless(record: unknown): boolean {
+    if (typeof record !== 'object' || record === null) return false;
+    const r = record as Partial<PosterlessRecord>;
+    return r.posterless === true && r.analysisVersion === this.analysisVersion;
   }
 
   async getOverrides(tripKey: string): Promise<PlanOverrides | null> {

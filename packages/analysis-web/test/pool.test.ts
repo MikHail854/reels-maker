@@ -275,6 +275,50 @@ describe('WorkerPool', () => {
     expect((await rejection(run)).code).toBe('E_DECODE_FAILED');
   });
 
+  /** Starts `hold(key)` on the single worker, crashes that worker and awaits the rejection. */
+  async function crashNext(ctx: ReturnType<typeof makePool>, key: string): Promise<void> {
+    const run = ctx.pool.run((api) => api.hold(key));
+    await until(() => ctx.started.includes(key));
+    ctx.workers[ctx.workers.length - 1]?.crash();
+    await rejection(run);
+  }
+
+  it('fails the pool and rejects queued tasks when 3 fresh workers crash in a row', async () => {
+    const ctx = makePool(1, { crashError: () => new AppError('E_DECODE_FAILED', 'crashed') });
+    await crashNext(ctx, 'a');
+    await crashNext(ctx, 'b');
+    const third = ctx.pool.run((api) => api.hold('c'));
+    const queued = ctx.pool.run((api) => api.double(1));
+    await until(() => ctx.started.includes('c'));
+
+    ctx.workers[2]?.crash();
+
+    expect((await rejection(third)).code).toBe('E_DECODE_FAILED');
+    const error = await rejection(queued);
+    expect(error.code).toBe('E_INTERNAL');
+    expect(error.details?.reason).toBe('pool_failed');
+    expect(ctx.pool.failed).toBe(error);
+    expect((await rejection(ctx.pool.run((api) => api.double(2)))).details?.reason).toBe(
+      'pool_failed',
+    );
+    expect(ctx.workers.every((w) => w.terminated)).toBe(true);
+  });
+
+  it('resets after a success and ignores the crash of a worker that completed a task', async () => {
+    const ctx = makePool(1);
+    await crashNext(ctx, 'a');
+    await crashNext(ctx, 'b');
+    expect(await ctx.pool.run((api) => api.double(2))).toBe(4);
+    await crashNext(ctx, 'c'); // proven worker: not counted
+    await crashNext(ctx, 'd');
+    await crashNext(ctx, 'e');
+    expect(ctx.pool.failed).toBeNull();
+
+    await crashNext(ctx, 'f');
+
+    expect(ctx.pool.failed?.details?.reason).toBe('pool_failed');
+  });
+
   it('rebuilds the AppError a worker rethrows with rethrowForTransfer', async () => {
     const { pool } = makePool(1);
 

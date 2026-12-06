@@ -227,6 +227,27 @@ describe('FacesClient.analyze', () => {
   });
 });
 
+describe('faces worker input checks', () => {
+  it('returns null without degrading when the image has zero size (closed bitmap)', async () => {
+    const deps = await workingDeps();
+    let calls = 0;
+    const client = await start(() => ({
+      ...deps,
+      toImage: (input) => {
+        calls += 1;
+        return calls === 1 ? { ...input, width: 0, height: 0 } : input;
+      },
+    }));
+
+    const bad = await client.analyze(pixels());
+    const good = await client.analyze(pixels());
+
+    expect(bad).toBeNull();
+    expect(good?.count).toBe(1);
+    expect(client.warning).toBeNull();
+  });
+});
+
 /** Faces a clean scripted analysis returns. */
 const CLEAN_FACES = {
   count: 1,

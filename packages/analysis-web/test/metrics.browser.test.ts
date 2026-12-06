@@ -1,0 +1,77 @@
+/**
+ * The real `metrics.worker.ts` in a module worker (T12 review): a transferred `ImageBitmap` in,
+ * dHash / hist / tier-2 metrics out, the bitmap detached from the main thread.
+ */
+import { HIST_BINS } from '@trip-pack/core';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  createMetricsPool,
+  measureTier1,
+  measureTier2,
+  type MetricsPool,
+} from '../src/metricsClient';
+
+const ALL_BITS = (1n << 64n) - 1n;
+
+let pool: MetricsPool | null = null;
+
+afterEach(() => {
+  pool?.dispose();
+  pool = null;
+});
+
+/** Horizontal gradient from white (left) to black (right): every pixel is brighter than its right neighbour. */
+function gradientBitmap(widthPx = 90, heightPx = 80): ImageBitmap {
+  const canvas = new OffscreenCanvas(widthPx, heightPx);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2d context unavailable');
+  const gradient = ctx.createLinearGradient(0, 0, widthPx, 0);
+  gradient.addColorStop(0, '#fff');
+  gradient.addColorStop(1, '#000');
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, widthPx, heightPx);
+  return canvas.transferToImageBitmap();
+}
+
+function solidBitmap(color: string, widthPx = 64, heightPx = 48): ImageBitmap {
+  const canvas = new OffscreenCanvas(widthPx, heightPx);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('2d context unavailable');
+  ctx.fillStyle = color;
+  ctx.fillRect(0, 0, widthPx, heightPx);
+  return canvas.transferToImageBitmap();
+}
+
+describe('metrics worker (browser)', () => {
+  it('returns an all-ones dHash and transfers the bitmap when the image darkens to the right', async () => {
+    pool = createMetricsPool({ size: 1 });
+    const bitmap = gradientBitmap();
+
+    const result = await measureTier1(pool, bitmap);
+
+    expect(result.dHash).toBe(ALL_BITS);
+    expect(result.hist).toHaveLength(HIST_BINS);
+    expect(result.hist.reduce((s, v) => s + v, 0)).toBeCloseTo(1, 5);
+    expect(bitmap.width).toBe(0); // detached: ownership moved to the worker, which closes it
+  });
+
+  it('puts the whole histogram into one bin when the image is a single color', async () => {
+    pool = createMetricsPool({ size: 1 });
+
+    const { hist } = await measureTier1(pool, solidBitmap('#f00'));
+
+    expect(Math.max(...hist)).toBeCloseTo(1, 5);
+    expect(hist.filter((v) => v > 0)).toHaveLength(1);
+  });
+
+  it('measures zero sharpness and low colorfulness when the tier-2 image is flat gray', async () => {
+    pool = createMetricsPool({ size: 1 });
+
+    const result = await measureTier2(pool, solidBitmap('#777', 512, 384));
+
+    expect(result.sharpness).toBe(0);
+    expect(result.colorfulness).toBeCloseTo(0, 5);
+    expect(result.exposure).toBeGreaterThan(0.5);
+  });
+});
