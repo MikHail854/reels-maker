@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+
 import { t } from '../app/i18n/ru';
 import { stageRows } from '../app/progress';
 import { useApp } from '../app/store';
@@ -22,6 +24,11 @@ export function Processing() {
   const draft = useApp((s) => s.draft);
   const cancel = useApp((s) => s.cancel);
   const activeLabel = stageRows(progress).find((row) => row.status === 'active')?.label ?? null;
+  useEffect(() => {
+    // Prefetch the review chunk while the run works: no «Загрузка…» flash at the end, and a
+    // missing chunk fails early. The rejection is swallowed — the real lazy load reports it.
+    import('./Review').catch(() => undefined);
+  }, []);
 
   return (
     <section className="flex flex-col gap-6" data-testid="screen-processing" aria-busy="true">

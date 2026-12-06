@@ -270,6 +270,54 @@ describe('cancel', () => {
   });
 });
 
+describe('reportError', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows the blocking E_INTERNAL error with an id when a screen fails', () => {
+    // prd §4 E_INTERNAL (screen render / chunk load failure, T21 review)
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = makeStore();
+
+    store.getState().reportError(new Error('chunk 404'), 'screen review');
+
+    expect(store.getState().error?.code).toBe('E_INTERNAL');
+    expect(store.getState().error?.details?.errorId).toEqual(expect.any(String));
+  });
+
+  it('aborts the run in flight and releases its resources when a failure is reported', async () => {
+    // prd 3.13: no workers keep running behind the banner; a late result is ignored
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { runTrip, last } = controllableRunTrip();
+    const store = makeStore({ runTrip });
+    const started = store.getState().startTrip(picked(1));
+    const dispose = vi.fn();
+    store.getState().trackResource(dispose);
+
+    store.getState().reportError(new Error('chunk 404'), 'screen review');
+    last().resolve(fakeSession());
+    await started;
+
+    expect(last().options.signal?.aborted).toBe(true);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(store.getState().running).toBe(false);
+    expect(store.getState().screen).toBe('processing');
+    expect(store.getState().error?.code).toBe('E_INTERNAL');
+  });
+
+  it('keeps the first error when another failure is reported while it is shown', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = makeStore();
+    store.getState().reportError(new Error('first'), 'screen review');
+    const first = store.getState().error;
+
+    store.getState().reportError(new Error('second'), 'screen chunk preload');
+
+    expect(store.getState().error).toBe(first);
+  });
+});
+
 describe('warnings', () => {
   it('keeps embedding and faces model warnings apart when both models fail', () => {
     // prd §4 E_MODEL_LOAD_FAILED (faces distinguished)

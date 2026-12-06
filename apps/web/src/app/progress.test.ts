@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { stageRows } from './progress';
+import type { TripProgress } from '../pipeline/runTrip';
+import { PROGRESS_INTERVAL_MS, stageRows, throttleProgress } from './progress';
 
 describe('stageRows', () => {
   it('marks ingest active and the rest waiting when no progress arrived yet', () => {
@@ -27,5 +28,64 @@ describe('stageRows', () => {
 
     expect(rows.map((r) => r.status)).toEqual(['done', 'done', 'done', 'active']);
     expect(rows[3]).toMatchObject({ done: null, total: null });
+  });
+});
+
+describe('throttleProgress', () => {
+  const analysis = (done: number): TripProgress => ({
+    stage: 'analysis',
+    done,
+    total: 100,
+    fromCache: 0,
+  });
+
+  function setup() {
+    vi.useFakeTimers();
+    const applied: TripProgress[] = [];
+    const throttle = throttleProgress(
+      (p) => applied.push(p),
+      PROGRESS_INTERVAL_MS,
+      () => Date.now(),
+    );
+    return { applied, throttle };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('applies the first report at once and coalesces reports within the interval', () => {
+    const { applied, throttle } = setup();
+
+    throttle.push(analysis(1));
+    throttle.push(analysis(2));
+    throttle.push(analysis(3));
+
+    expect(applied).toEqual([analysis(1)]);
+    vi.advanceTimersByTime(PROGRESS_INTERVAL_MS);
+    expect(applied).toEqual([analysis(1), analysis(3)]);
+  });
+
+  it('applies a stage change at once when it arrives within the interval', () => {
+    const { applied, throttle } = setup();
+    throttle.push(analysis(99));
+    throttle.push(analysis(100));
+
+    throttle.push({ stage: 'plan' });
+
+    expect(applied).toEqual([analysis(99), { stage: 'plan' }]);
+    vi.advanceTimersByTime(PROGRESS_INTERVAL_MS);
+    expect(applied).toHaveLength(2);
+  });
+
+  it('drops the pending report when cancelled', () => {
+    const { applied, throttle } = setup();
+    throttle.push(analysis(1));
+    throttle.push(analysis(2));
+
+    throttle.cancel();
+    vi.advanceTimersByTime(PROGRESS_INTERVAL_MS);
+
+    expect(applied).toEqual([analysis(1)]);
   });
 });

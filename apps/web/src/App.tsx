@@ -1,18 +1,26 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ComponentType, Suspense, useEffect } from 'react';
 
 import { t } from './app/i18n/ru';
+import { isChunkLoadError } from './app/errorKinds';
+import { lazyScreen } from './app/lazyScreen';
 import { type Screen, useApp } from './app/store';
 import { ErrorBanner, WarningList } from './components/ErrorBanner';
-import { About } from './screens/About';
-import { Excluded } from './screens/Excluded';
-import { Export } from './screens/Export';
+import { ScreenBoundary } from './components/ScreenBoundary';
 import { Pick } from './screens/Pick';
 import { Processing } from './screens/Processing';
-import { Review } from './screens/Review';
 import { Unsupported } from './screens/Unsupported';
 
-/** Screen components by store screen (T20b/T20c replace Review / Excluded / Export / About). */
-const SCREENS: Readonly<Record<Screen, () => ReactNode>> = {
+// Result screens (render-web previews, export-web, licences) load after the first run (T21:
+// keeps the pick screen's bundle small).
+const Review = lazyScreen(() => import('./screens/Review').then((m) => m.Review));
+const Excluded = lazyScreen(() => import('./screens/Excluded').then((m) => m.Excluded));
+const Export = lazyScreen(() => import('./screens/Export').then((m) => m.Export));
+const About = lazyScreen(() => import('./screens/About').then((m) => m.About));
+
+/** Screen components by store screen. */
+export type ScreenComponents = Readonly<Record<Screen, ComponentType>>;
+
+const SCREENS: ScreenComponents = {
   unsupported: Unsupported,
   pick: Pick,
   processing: Processing,
@@ -67,14 +75,26 @@ function useLeaveGuard(): void {
   }, [busy]);
 }
 
-/** App shell: header, warnings, the blocking error (prd §4) or the current screen. */
-export function App() {
+/** Props of {@link App}; both are replaced in tests only. */
+export type AppProps = {
+  readonly screens?: ScreenComponents;
+  /** Restart after a chunk load failure (default: `location.reload()`). */
+  readonly reload?: () => void;
+};
+
+/**
+ * App shell: header, warnings, the blocking error (prd §4) or the current screen inside an error
+ * boundary. «Начать заново» resets the store, or reloads the page after a chunk load failure
+ * (React.lazy keeps the rejected import).
+ */
+export function App({ screens = SCREENS, reload = () => location.reload() }: AppProps) {
   const screen = useApp((s) => s.screen);
   const error = useApp((s) => s.error);
   const warnings = useApp((s) => s.warnings);
   const dismissWarning = useApp((s) => s.dismissWarning);
   const reset = useApp((s) => s.reset);
-  const Current = SCREENS[screen];
+  const reportError = useApp((s) => s.reportError);
+  const Current = screens[screen];
   useLeaveGuard();
 
   return (
@@ -85,9 +105,22 @@ export function App() {
       <Header />
       {screen !== 'unsupported' && <WarningList warnings={warnings} onDismiss={dismissWarning} />}
       {error !== null ? (
-        <ErrorBanner error={error} variant="blocking" onRestart={reset} />
+        <ErrorBanner
+          error={error}
+          variant="blocking"
+          onRestart={isChunkLoadError(error) ? reload : reset}
+        />
       ) : (
-        <Current />
+        <ScreenBoundary
+          key={screen}
+          onError={(e) => {
+            reportError(e, `screen ${screen}`);
+          }}
+        >
+          <Suspense fallback={<p aria-busy="true">{t('viewer.loading')}</p>}>
+            <Current />
+          </Suspense>
+        </ScreenBoundary>
       )}
     </main>
   );

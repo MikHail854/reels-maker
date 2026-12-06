@@ -20,7 +20,7 @@ import {
 } from '@trip-pack/core';
 
 import { reportRunError } from './errors';
-import { defaultRunTripDeps, OVERRIDES_CACHE_TAG, type RunTripDeps } from './services';
+import type { RunTripDeps } from './services';
 import { planOf, type TripSession } from './session';
 
 /** Settings a rebuild may change (prd 3.9.4). */
@@ -121,6 +121,8 @@ export async function saveOverrides(
     readonly onWarning?: (warning: AppError) => void;
   } = {},
 ): Promise<void> {
+  // Lazy: the services module pulls the analysis stack (T21: main bundle size).
+  const { defaultRunTripDeps, OVERRIDES_CACHE_TAG } = await import('./services');
   const deps = options.deps ?? (await defaultRunTripDeps());
   const cache = await deps.openCache(OVERRIDES_CACHE_TAG, options.onWarning ?? (() => undefined));
   try {

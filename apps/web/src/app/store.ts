@@ -50,14 +50,10 @@ import {
   type SettingsChange,
   withOverrides,
 } from '../pipeline/rebuild';
-import {
-  runTrip,
-  type RunTripOptions,
-  type TripDraft,
-  type TripProgress,
-} from '../pipeline/runTrip';
+import type { RunTripOptions, TripDraft, TripProgress } from '../pipeline/runTrip';
 import type { TripSession } from '../pipeline/session';
 import { warningKey } from './errorKinds';
+import { throttleProgress } from './progress';
 import type { MessageKey } from './i18n/ru';
 
 /** App screens (T20). */
@@ -99,7 +95,9 @@ export type StoreDeps = {
 
 /** Real pipeline dependencies. */
 export const DEFAULT_STORE_DEPS: StoreDeps = {
-  runTrip,
+  // Lazy: ingest + analysis orchestration (exifr, mediabunny, worker clients) load on the first
+  // run, not with the pick screen (T21: main bundle size).
+  runTrip: async (options) => (await import('../pipeline/runTrip')).runTrip(options),
   rebuild,
   withOverrides,
   saveOverrides: (session, onWarning) => saveOverrides(session, { onWarning }),
@@ -156,6 +154,12 @@ export type AppActions = {
   setExporting: (exporting: boolean) => void;
   /** Back to `pick` with nothing selected; everything released (prd 3.13). */
   reset: () => void;
+  /**
+   * Reports an unexpected UI failure (screen render error, failed screen chunk) as the blocking
+   * §4 error (`E_INTERNAL` with an id, logged once); a run in flight is aborted and its resources
+   * released first (prd 3.13). Ignored while an error is already shown.
+   */
+  reportError: (error: unknown, context: string) => void;
 };
 
 /** The whole store. */
@@ -298,14 +302,15 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       const run = new AbortController();
       controller = run;
       set({ ...NO_RUN, picked, screen: 'processing', previousScreen: null, running: true });
+      const progress = throttleProgress((p) => {
+        if (id === runId) set({ progress: p });
+      });
       try {
         const ran = await d.runTrip({
           picked,
           settings: get().settings,
           signal: run.signal,
-          onProgress: (progress) => {
-            if (id === runId) set({ progress });
-          },
+          onProgress: progress.push,
           onDraft: (draft) => {
             if (id === runId) set({ draft });
           },
@@ -313,12 +318,14 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
             if (id === runId) addWarning(warning);
           },
         });
+        progress.cancel();
         if (id !== runId) return;
         controller = null;
         const session = carryOverrides(ran, carried);
         session.warnings.forEach(addWarning);
         set({ ...sessionState(session), running: false, progress: null, screen: 'review' });
       } catch (error) {
+        progress.cancel();
         if (id !== runId) return; // cancelled or superseded: already handled
         controller = null;
         if (isAppError(error) && error.code === 'E_CANCELLED') {
@@ -422,6 +429,11 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       },
       setExporting: (exporting) => {
         if (get().exporting !== exporting) set({ exporting });
+      },
+      reportError: (error, context) => {
+        if (get().error !== null) return;
+        stopRun();
+        fail(error, context);
       },
       reset: () => {
         if (get().screen === 'unsupported') return;

@@ -40,13 +40,7 @@ function paint(canvas: HTMLCanvasElement, bitmap: ImageBitmap): void {
  * nears the viewport, paints into a canvas and closes the bitmap at once (no object
  * URLs to revoke); an unmount aborts a pending decode. Videos and unreadable files get a label.
  */
-export function ExcludedThumb({
-  item,
-  decode,
-  label,
-  size = 'md',
-  onOpen,
-}: ExcludedThumbProps) {
+export function ExcludedThumb({ item, decode, label, size = 'md', onOpen }: ExcludedThumbProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const service = useMediaService();
   const [state, setState] = useState<ThumbState>('idle');

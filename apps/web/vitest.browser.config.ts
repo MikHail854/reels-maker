@@ -15,6 +15,8 @@ export default defineProject({
       '@trip-pack/media-web > exifr',
       '@trip-pack/export-web > client-zip',
       'mediabunny',
+      'react',
+      'react-dom/client',
     ],
     // libheif's wasm bundle is loaded lazily as-is, never pre-bundled (as in media-web).
     exclude: ['libheif-js'],

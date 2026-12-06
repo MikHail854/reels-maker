@@ -55,3 +55,59 @@ export function stageRows(progress: TripProgress | null): StageRow[] {
     return { id, label: LABELS[id], status: 'active', ...counts, fromCache };
   });
 }
+
+/**
+ * Minimum interval between progress store updates (≈ 10/s, prd §5 live progress): the pipeline
+ * reports every item, and re-rendering the processing screen per item costs main-thread time
+ * during a 3000-file run (T21).
+ */
+export const PROGRESS_INTERVAL_MS = 100;
+
+/** Coalesces progress reports; see {@link throttleProgress}. */
+export type ProgressThrottle = {
+  /** Reports a progress value (applied now or at the end of the interval). */
+  readonly push: (progress: TripProgress) => void;
+  /** Drops a pending value and its timer (run finished, failed or was cancelled). */
+  readonly cancel: () => void;
+};
+
+/**
+ * Throttles progress updates to one per `intervalMs`: the first report and every stage change
+ * (ingest metadata → hash → analysis → plan) are applied at once; reports in between are
+ * coalesced and the latest one is applied when the interval ends (trailing edge).
+ */
+export function throttleProgress(
+  apply: (progress: TripProgress) => void,
+  intervalMs: number = PROGRESS_INTERVAL_MS,
+  now: () => number = () => performance.now(),
+): ProgressThrottle {
+  let lastAt = Number.NEGATIVE_INFINITY;
+  let lastStage: StageId | null = null;
+  let pending: TripProgress | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const cancel = (): void => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    pending = null;
+  };
+  const emit = (progress: TripProgress): void => {
+    cancel();
+    lastAt = now();
+    lastStage = activeStage(progress);
+    apply(progress);
+  };
+  const push = (progress: TripProgress): void => {
+    const elapsed = now() - lastAt;
+    if (activeStage(progress) !== lastStage || elapsed >= intervalMs) {
+      emit(progress);
+      return;
+    }
+    pending = progress;
+    timer ??= setTimeout(() => {
+      timer = null;
+      if (pending !== null) emit(pending);
+    }, intervalMs - elapsed);
+  };
+  return { push, cancel };
+}

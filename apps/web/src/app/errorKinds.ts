@@ -3,7 +3,7 @@
  * about, and a dedupe key per warning kind (the same warning may arrive more than once, e.g. a
  * storage warning from every cache open).
  */
-import type { AppError } from '@trip-pack/core';
+import { AppError } from '@trip-pack/core';
 
 /**
  * `details.asset` of face-model warnings (analysis-web: `'faces'`, the detector
@@ -27,4 +27,21 @@ export function warningKey(error: AppError): string {
     default:
       return error.code;
   }
+}
+
+/**
+ * A lazy screen chunk that failed to load (e.g. old hashed files gone after a redeploy) as
+ * `E_INTERNAL` with `details.kind = 'chunk'`. React.lazy caches the rejection, so only a page
+ * reload recovers (overrides are persisted and the analysis cache resumes the run).
+ */
+export function chunkLoadError(cause: unknown): AppError {
+  return new AppError('E_INTERNAL', 'Screen chunk failed to load', {
+    cause,
+    details: { kind: 'chunk' },
+  });
+}
+
+/** True for {@link chunkLoadError} errors (also after the error id was attached). */
+export function isChunkLoadError(error: AppError): boolean {
+  return error.code === 'E_INTERNAL' && error.details?.['kind'] === 'chunk';
 }
