@@ -65,10 +65,11 @@ Details and raw numbers: `docs/spikes/images.md`, `docs/spikes/ml.md`; result fi
 | Export speed (≤ 60 s for 10×10) | 23–33 s with HEIC via libheif | T2 real run | T15 |
 | OS sidecar files | Skip `._*`, `.DS_Store`, `Thumbs.db`, `desktop.ini` at picking (prd 3.1.2) | real set | T5 |
 | Embedding backend | **WASM only** (4 threads). ORT Web 1.31.1 WebGPU EP: int8 output wrong on every GPU (cos to reference 0.23–0.49), fp16 drifts (0.73–0.97). Re-test `spikes/ml/scripts/bench.ts --verify-eps webgpu` on every ORT upgrade. Speed WASM: int8 48 ms, fp16 122 ms per photo. Ship an embedding validity self-check (degenerate → degraded mode, prd 3.13). Cache key includes model, variant, EP | T3 fix run | T13 |
-| Embedding model | **Pending labelling.** Preliminary: OpenAI CLIP ViT-B/32, one precision variant on all backends (int8 vs fp16 decided by calibration); MobileCLIP rejected (licence). Product owner to confirm the CLIP "deployed use" caveat | T3 | T13 |
-| Duplicate/junk thresholds (3.3, 3.4) | **Pending labelling** on the real set | T3 | T16, T17 |
-| Tier-1 size (prd 3.2.1 "≤ 256 px") | **Pending:** compare "short side 224" in calibration | T3 | T8, T13 |
-| Face Landmarker vs Face Detector | Similar speed (≈10 ms/img at 512 px); Landmarker gives smile/eyes → **Landmarker** (re-check cost on real faces in calibration) | T3 | T14 |
+| Embedding model | **OpenAI CLIP ViT-B/32, int8 (`quantized`), WASM.** Beats fp16 on owner labels (pair AP 0.66 vs 0.59, PRD-setting F1 0.71 vs 0.62) and is faster (real originals, 4 threads: 11 vs 7.3 img/s). Burst cos 0.946, AUC 0.93. Aesthetic head (LAION V1) spreads 1.5–7.7 — works. MobileCLIP rejected (licence). Licence: MIT; the model card's "deployed use out of scope" is non-binding — owner decision 2026-12-06: ship in MVP, review before public launch / fundraising (`docs/roadmap.md`, SigLIP Apache-2.0 is the fallback) | T3 calibration 2026-12-06 | T13 |
+| Duplicate thresholds (3.4) | **60 s, cos ≥ 0.93, dHash ≤ 16** (P 0.80, R 0.73; prd 3.4) | T3 calibration | T17 |
+| Junk rules (3.3) | Zero-shot `screenshot` and `accidental` **removed** (precision 0.29 and 0.00); screenshot = PNG without Make only. `document` zero-shot → **suspect** (kept, out of carousels, user confirms; prd 3.3.6, 3.11.6). `dark`/`blurry` unchanged — too few positives (1 each) | T3 calibration | T16, T18, T20 |
+| Tier-1 size (prd 3.2.1 "≤ 256 px") | **Keep ≤ 256 px long side** (thresholds were calibrated on it). Synthetic check: "short side 224" is closer to the full-resolution embedding on UI/document images (cos 0.95/0.99 vs 0.85/0.96); revisit only if zero-shot quality matters again | T3 | T8, T13 |
+| Face Landmarker vs Face Detector | Same speed on real originals (≈10.5 ms/img). **Landmarker missed all 3 faces the Detector found** on 100 real photos (small faces). → **Detector for count/boxes**, Landmarker on face crops for smile/eyesOpen. Per-face Landmarker cost still unmeasured (only 28 of 416 trip photos have faces) | T3 bench 2026-12-06 | T14 |
 | Not measured yet | Safari, Firefox, Android/iOS | — | T21 |
 
 ## 4. New components

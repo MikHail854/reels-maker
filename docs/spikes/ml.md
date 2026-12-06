@@ -1,11 +1,8 @@
 # Spike T3: ML quality and speed
 
-Status: the tooling is ready, the model and license research is done, and a synthetic headless speed baseline is measured.
-The first real-set calibration (2026-12-04, see "Real-set calibration") is **invalid for every ML threshold**: all three embedding sets in that export were degenerate.
-**Root cause found and fixed (see "Root cause: ORT Web WebGPU EP"):** ONNX Runtime Web 1.31.1's WebGPU EP computes wrong embeddings (int8: degenerate; fp16: drift).
-The spike now blocks WebGPU for embeddings (WASM only), keys the embedding cache by EP, records the EP in the export, and runs an embedding-validity self-check after every Analyze.
-The first export also showed that the duplicate labels describe scenes, not near-identical shots; the Duplicates tab now states the prd 3.4 definition. Thresholds stay at the PRD values; a re-run is needed (see "Owner re-run").
-Preliminary model choice: **OpenAI CLIP ViT-B/32**, with **one** precision variant for both backends (fp16 is preferred, see below). Final choice at the gate.
+Status: **DONE (gate passed 2026-12-06).** The owner re-labelled the real trip (416 photos) on WASM with the Russian UI; see "Final calibration (2026-12-06)" for the decisions.
+Chosen: **OpenAI CLIP ViT-B/32, int8 (`quantized`), WASM only**; duplicates 60 s / cos ≥ 0.93 / dHash ≤ 16; zero-shot screenshot and accidental rules removed, document zero-shot → suspect.
+The sections below "Final calibration" are the history of the spike (the invalid 2026-12-04 run, the WebGPU root cause, the re-run procedure).
 
 ## Purpose
 
@@ -171,43 +168,53 @@ Time needed: about 15–25 min of compute for ~1000 photos and 3 models, plus ab
 
 1. Run the tooling commands above once (models, prompts, reference). Start `dev` and open the page in **desktop Chrome or Edge**.
    The trip folder can live anywhere: the page uses the browser's folder picker. `fixtures/private/trip/` is the suggested location (git-ignored).
-2. **1 · Analyze:** choose the folder and keep limit 1000. Keep tier-1 = "EXIF thumb if ≥160 px (prd)", FaceDetector on, **EP "WASM (validated)"** (default).
-   Defaults tick `clip-b32-openai` `quantized` and `fp16` (the variant is part of the model key; both are calibrated). Click **Analyze**.
-   - WebGPU is blocked for embeddings (wrong numerics, see "Root cause"); "allow WebGPU EP" exists only to re-test that bug.
-   - After the run, check **Embedding validity self-check** under the run table. A red banner = degenerate vectors: do not label or calibrate on that model.
+The page UI is in Russian; button and section names below are quoted as shown on the page. Each labelling tab (1, 3, 4, 5) opens with a
+«Что делать на этой вкладке» box that repeats these steps in plain Russian.
+
+2. **«1 · Анализ»:** in «Фото поездки» choose the folder («Папка») and keep «лимит фото» 1000. Keep «миниатюра (tier-1)» = «EXIF-миниатюра, если ≥160 px (prd)»,
+   the face detector («детектор лиц») on, **«способ запуска (EP)» = «WASM (проверено)»** (default).
+   Defaults tick `clip-b32-openai` `quantized` and `fp16` (the variant is part of the model key; both are calibrated). Click **«Анализировать»** and wait for «Анализ завершён» in the status line.
+   - WebGPU is blocked for embeddings (wrong numerics, see "Root cause"); «разрешить WebGPU EP» exists only to re-test that bug.
+   - After the run, check **«Самопроверка эмбеддингов»** under the run table. A red banner or «DEGENERATE» in the «итог» column = degenerate vectors: do not label or calibrate on that model.
    - HEIC goes through libheif in Chrome/Edge (see "Real-set run").
    - The results are cached in IndexedDB. Re-runs only compute what is missing. Embeddings are cached per model:variant **and EP**.
-     To compare tier-1 modes, run again with "always decode" or "experiment: short side 224": each mode gets its own cache.
-   - "Clear embedding cache" drops embeddings only; "Clear IndexedDB cache" drops features and embeddings. **Labels are in localStorage and survive both**
+     To compare tier-1 modes, run again with «всегда декодировать» or «эксперимент: короткая сторона 224»: each mode gets its own cache.
+   - «Очистить кэш эмбеддингов» drops embeddings only; «Очистить кэш IndexedDB» drops features and embeddings. **Labels are in localStorage and survive both**
      (item ids = hash of relative path + size + mtime, unchanged by re-analysis; verified by `scripts/labels-survive.ts`).
-3. **2 · Speed:** source "picked originals" or "analysed tier-1 images", images 100, all models, WASM + WebGPU, threads `1,4`. Click Run. This gives the real per-face Landmarker cost and real ms/img.
-4. **3 · Duplicates:** the embedding defaults to the first model that passed the validity check (degenerate models are marked "DEGENERATE, do not use").
+3. **«2 · Скорость (для разработчика)»:** «источник» = «выбранные оригиналы» or «проанализированные tier-1», «изображений» 100, all models, WASM + WebGPU, «потоки» `1,4`. Click «Запустить». This gives the real per-face Landmarker cost and real ms/img.
+4. **«3 · Дубликаты»:** **before relabelling, reset the old duplicate labels** on «5 · Экспорт» with **«Сбросить только разметку дубликатов»** (junk labels are kept):
+   the previous duplicate labels were scene-level (Finding 2), and fixing them one by one is slower than starting over.
+   The embedding defaults to the first model that passed the validity check (degenerate models are marked «DEGENERATE (испорчена), не использовать»).
+   The orange box on the tab repeats the definition below with examples.
    - **Definition (prd 3.4): a duplicate is the same shot taken again** — a burst, or a re-shot seconds later with almost the same framing, where you would keep one.
      Photos of the same place or scene with a different framing are **not** duplicates (scenes are handled by chapters 3.6 and carousel selection 3.7).
    - Groups are proposed at the **PRD setting** (window 120 s, cosine ≥ 0.93, dHash ≤ 8), not the loosest one, so they do not anchor the labeller into scene groups.
-     Label every group: **Correct** (all the same shot), **Wrong** (no two are duplicates), or **Should split**.
-     In split mode, clicking a photo cycles through the letters already used, then one new letter (up to Z), then "–" (unique). The same letter means duplicates; then Save.
+     Label every group: **«✓ Все — один и тот же кадр»** (all the same shot), **«✗ Здесь нет повторов»** (no two are duplicates), or **«✂ Разделить на группы»**.
+     In split mode, clicking a photo cycles through the letters already used, then one new letter (up to Z), then «–» (unique). The same letter means the same shot; then **«Сохранить разделение»**.
      A label only changes relations *inside* the group. Earlier links to photos outside the group are kept.
      If a split would contradict them, the page asks before overriding.
-   - **Your labelled clusters** (collapsed section, largest first) shows the existing labelled clusters with the same buttons. Split the old scene clusters
-     into same-shot groups there ("Should split"), or "Wrong" if none of them are repeats.
+   - **«Ваши размеченные группы»** (collapsed section, largest first) shows the existing labelled clusters with the same buttons. If the old labels were not reset,
+     split the old scene clusters into same-shot groups there («✂ Разделить на группы»), or «✗ Здесь нет повторов» if none of them are repeats.
    - Click any thumbnail for a **full-size preview** (original file, HEIC via libheif, EXIF orientation applied): wheel/pinch/double-click zoom to 100 % and beyond,
-     drag to pan, ←/→ neighbours in the same list, Esc closes. In split mode the preview opens from the ⤢ button and shows a "letter" button.
-   - Then use **Find missed duplicates**: page through the time-ordered list, select ("select" button, or in the preview) duplicates that were not grouped, click "Mark selected as one cluster", then "Mark page reviewed". This gives recall.
-   - Open **Threshold grid**: pair precision/recall for every cosine × dHash at each window. Repeat for the other models (the labels are shared).
-5. **4 · Junk:** the labelling view opens at the **loosest thresholds** (zero-shot 0.5, dark exposure < 0.20, blurry sharpNorm < 0.16).
+     drag to pan, ←/→ neighbours in the same list, Esc closes («100%» button = 1 image pixel per screen pixel). In split mode the preview opens from the ⤢ button and shows a «буква: …» button.
+   - Then use **«Найти пропущенные дубликаты»**: page through the time-ordered list, select («выбрать» button, or in the preview) repeats that were not grouped,
+     click **«Выбранные — один и тот же кадр»**, then **«Страница проверена»** (every photo of the page not marked as a repeat then counts as unique). This gives recall.
+   - The collapsed **«Точность и полнота (для разработчика)»** section holds P/R and the threshold grid (every cosine × dHash at each window). Repeat for the other models (the labels are shared).
+5. **«4 · Брак»:** the labelling view opens at the **loosest thresholds** (zero-shot 0.5, dark exposure < 0.20, blurry sharpNorm < 0.16).
+   Rule sections are named «Скриншот» (screenshot), «Документ / фото текста» (document), «Случайный кадр (карман, палец, пол)» (accidental),
+   «Слишком тёмное» (dark), «Размытое» (blurry); stored/exported label values stay the English keys.
    Every stricter setting flags a subset of these photos, so one round of labels covers the whole sweep. Keep it there while labelling.
-   - For each rule, label the flagged photos: ✓ = correct, ✗ = not junk, or pick the true class from the menu.
-     Click a thumbnail for the full-size preview (judge blur at 100 %); the same ✓ / ✗ / class controls are in the preview bar.
-     The list is a seeded random order, so a partial review is still a random sample. "Show more" adds 60 more.
-   - Then label 2–3 random samples of **not flagged** photos: correct the real misses, then click "Another sample".
+   - For each rule, label the flagged photos: **«✓ Да, это брак»** = correct, **«✗ Нормальное фото»** = not junk, or pick the true class from the **«Другой тип брака…»** menu.
+     **Always open the full-size preview** (click the thumbnail) and judge blur at «100%» — not from the thumbnail (Finding 3); the same controls are in the preview bar.
+     The list is a seeded random order, so a partial review is still a random sample. «Показать ещё 60» adds 60 more.
+   - Then label 2–3 random samples of **not flagged** photos («Случайная выборка фото, которые программа НЕ отметила»): mark the real misses via «Это брак, тип…», then click **«Ещё выборка»**.
      That button first marks every still-unlabelled photo of the current sample as `ok` (sampled), so the sample counts both misses and non-misses.
      These labels are stored as `sampled`, and the recall estimate depends on them.
-   - The tables show precision and recall at zero-shot 0.5/0.6/0.7, dark 0.10/0.15/0.20 and blurry 0.08/0.12/0.16.
+   - The collapsed «Точность и полнота правил (для разработчика)» tables show precision and recall at zero-shot 0.5/0.6/0.7, dark 0.10/0.15/0.20 and blurry 0.08/0.12/0.16.
      Each cell shows its coverage ("labelled k of n").
-6. **5 · Export:** "Export calibration JSON" (salted ids, metrics, zero-shot, pair similarities, labels) and "Export benchmark JSON".
-   Hand both files over. They allow every threshold decision to be recomputed offline. Labels survive reloads (localStorage) until "Reset labels"
-   ("Reset duplicate labels only" / "Reset junk labels only" clear one kind, with confirmation).
+6. **«5 · Экспорт»:** **«Скачать файл калибровки (JSON)»** (salted ids, metrics, zero-shot, pair similarities, labels) and **«Скачать замеры скорости (JSON)»**.
+   Hand both files over. They allow every threshold decision to be recomputed offline. Labels survive reloads (localStorage) until «Сбросить всю разметку»
+   («Сбросить только разметку дубликатов» / «Сбросить только разметку брака» clear one kind, with confirmation).
 
 Metrics definitions:
 - Duplicate precision = labelled-duplicate pairs / predicted pairs, counted over pairs where both photos were reviewed. Recall = found / all labelled-duplicate pairs.
@@ -219,6 +226,50 @@ Metrics definitions:
     Here "rest" = the not-flagged photos except that census, and n_sampled = the randomly sampled labelled photos in it.
   - recall ≈ TP_est / (TP_est + FN_est). If every flagged photo is labelled, this reduces to TP_flagged / (TP_flagged + FN_sample · N_nonflagged / n_sampled).
   - Labels carry the `sampled` flag in the export, so the estimate can be recomputed offline.
+
+## Final calibration (2026-12-06)
+
+Inputs (git-ignored): `fixtures/private/results/t3-calibration-2026-12-06.json`, report `t3-calibration-report-2026-12-06.md` (`calibrate.py`, aggregates only),
+speed `t3-bench-real-2026-12-06.json` (source "picked originals", 100 photos, Chrome 158, Ryzen 5 5600H, 12 threads).
+Labels: 416 photos reviewed for duplicates (57 multi-photo clusters, median span 8 s: 46 burst-like ≤ 30 s, 11 longer); junk: 178 labelled, 60 of them random not-flagged samples.
+
+**Validity.** Both variants are valid: burst cos 0.946 (int8) / 0.966 (fp16), pair-cos spread 0.45, 416 distinct zero-shot vectors, AUC vs labels 0.93. Aesthetic head spreads 1.5–7.7.
+
+**Duplicates (prd 3.4), pair P / R over all labels:**
+
+| Setting | int8 | fp16 | dHash only |
+|---|---|---|---|
+| old PRD: 120 s, cos ≥ 0.93, dHash ≤ 8 | 0.71 / 0.72 | 0.54 / 0.72 | 0.75 / 0.26 |
+| **new: 60 s, cos ≥ 0.93, dHash ≤ 16** | **0.80 / 0.73** (0 merged clusters, 21 lost distinct units of 416) | 0.76 / 0.62 at cos ≥ 0.95 | 0.78 / 0.49 |
+| pair AP (≤ 300 s) | 0.66 | 0.59 | — |
+
+No setting reaches P ≥ 0.95 with useful recall (int8 cos ≥ 0.97: P 1.00, R 0.06). The errors are acceptable because hidden photos are restorable ("Excluded").
+Time alone is not enough: "all pairs ≤ 2 s" gives P 0.87 / R 0.28.
+
+**Junk (prd 3.3), int8, PRD thresholds:**
+
+| Rule | Flagged | Precision (reviewed) | Decision |
+|---|---|---|---|
+| screenshot: PNG without Make | 5 | 1.00 (5/5), caught 5 of 6 labelled | keep, the only screenshot rule |
+| screenshot: zero-shot ≥ 0.60 | 17 | 0.29 (5/17) | **remove** |
+| document: zero-shot ≥ 0.60 | 21 | 0.43 (9/21) | **suspect, not excluded** (owner decision) |
+| accidental: zero-shot ≥ 0.60 | 150 | 0.00 (0/46) | **remove** (prompt does not work) |
+| accidental: exposure < 0.10 and colorfulness < 0.05 | 0 | — | keep, uncalibrated |
+| dark: exposure < 0.15 | 1 | — (1 labelled dark in the trip) | keep, uncalibrated |
+| blurry: sharpnessNorm < 0.12 | 17 | 0.12 (1/8) | keep, uncalibrated (1 labelled blurry in the trip; re-check in T21) |
+
+**Speed (real originals, WASM, images/s incl. preprocessing):** int8 5.6 (1 thread) / **11.1 (4 threads)**; fp16 3.1 / 7.3; SigLIP B/16 int8 1.8 / 4.8; LAION B/32 int8 5.3 / 10.8.
+Faces: Detector 10.6 ms/img, Landmarker 10.6 ms/img; **the Landmarker found 0 of the 3 faces the Detector found** (small faces) → Detector for count/boxes, Landmarker on face crops (T14).
+Per-face Landmarker cost is unmeasured: only 28 of 416 trip photos have a detected face.
+
+**Preprocessing (synthetic references, int8, cos to the full-resolution embedding):** tier-1 ≤ 256 px 0.85–0.98, short side 224 0.94–0.99. Tier 1 stays ≤ 256 px (the thresholds above were calibrated on it).
+
+**Decisions (recorded in prd 3.3, 3.4, 3.7, 3.11.6, 2.3 and planning §3):**
+1. Model: OpenAI CLIP B/32 **int8**, WASM; the fp16 recommendation below is superseded (int8 is better on the labels and 1.5× faster).
+2. Licence: MIT; the non-binding card caveat is accepted for the MVP, review before public launch (`docs/roadmap.md` → Open questions).
+3. Duplicates: 60 s, cos ≥ 0.93, dHash ≤ 16 (also for the dHash-only degraded mode).
+4. Junk: screenshot = PNG without Make; accidental = exposure/colorfulness only; document zero-shot → `TripPlan.suspects` (kept, not a carousel candidate, user confirms).
+5. dark/blurry/accidental thresholds unchanged and uncalibrated (too few positives).
 
 ## Real-set run (2026-12-04)
 
@@ -360,8 +411,8 @@ The low blurry precision is consistent with blur missed in the small thumbnails,
 
 1. ~~Spike fixes: EP in the embedding cache key and the export (`embRuns`), refuse WebGPU, validity check.~~ Done (see "Root cause"). `ANALYSIS_VERSION` → 3.
 2. **Owner re-run on WASM** (see "Owner re-run"), then run `calibrate.py` section 1 on the new export before reading anything else.
-3. Re-label duplicates from scratch as **same shot** (prd 3.4; owner confirmed) after "Reset duplicate labels only".
-4. Re-label junk from scratch with the full-size preview (blurry, dark, eyes) after "Reset junk labels only".
+3. Re-label duplicates from scratch as **same shot** (prd 3.4; owner confirmed) after «Сбросить только разметку дубликатов».
+4. Re-label junk from scratch with the full-size preview (blurry, dark, eyes) after «Сбросить только разметку брака».
 
 ## Root cause: ORT Web WebGPU EP (2026-12-04, second pass)
 
@@ -422,19 +473,19 @@ For reference, WebGPU on the AMD GPU would be int8 221 ms (slower than WASM: CPU
 ## Owner re-run
 
 1. `npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml dev`, open the printed URL in Chrome.
-2. **1 · Analyze**: pick the trip folder. Leave the defaults: tier-1 "EXIF thumb if ≥160 px (prd)", FaceDetector on, **EP "WASM (validated)"**, "allow WebGPU" unticked,
-   models `clip-b32-openai` **quantized + fp16** ticked (others unticked). Click **Clear embedding cache** (old WebGPU vectors), then **Analyze** (≈ 3–4 min; features are recomputed once because `ANALYSIS_VERSION` changed).
-3. Check the **Embedding validity self-check** table: both rows "ok", near-identical median ≈ 0.95–0.97, pair cos median ≈ 0.54, no red banner. EP column says `wasm`.
-4. The first labels are unreliable (owner, 2026-12-04), so start both from scratch: **5 · Export** → **Reset duplicate labels only** and **Reset junk labels only**
-   (each asks for confirmation and keeps the other kind; the salt and ids stay, so exports remain comparable). "Reset labels" still deletes everything.
-5. **3 · Duplicates**: read the instruction line (duplicate = repeat of the same shot, prd 3.4). Label the proposed groups (PRD setting: Correct / Should split / Wrong),
-   then the "Find missed duplicates" pass. Use the full-size preview whenever framing is unclear. ("Your labelled clusters" shows existing clusters if you keep old labels instead.)
-6. **4 · Junk**: label the flagged photos using the full-size preview (blur at 100 %); then 2–3 random not-flagged samples.
-7. **5 · Export** → "Export calibration JSON"; then
+2. **«1 · Анализ»**: pick the trip folder. Leave the defaults: «миниатюра (tier-1)» = «EXIF-миниатюра, если ≥160 px (prd)», face detector on, **«WASM (проверено)»**, «разрешить WebGPU EP» unticked,
+   models `clip-b32-openai` **quantized + fp16** ticked (others unticked). Click **«Очистить кэш эмбеддингов»** (old WebGPU vectors), then **«Анализировать»** (≈ 3–4 min; features are recomputed once because `ANALYSIS_VERSION` changed).
+3. Check the **«Самопроверка эмбеддингов»** table: both rows «норма» in «итог», near-identical median ≈ 0.95–0.97, pair cos median ≈ 0.54, no red banner. EP column says `wasm`.
+4. The first labels are unreliable (owner, 2026-12-04), so start both from scratch: **«5 · Экспорт»** → **«Сбросить только разметку дубликатов»** and **«Сбросить только разметку брака»**
+   (each asks for confirmation and keeps the other kind; the salt and ids stay, so exports remain comparable). «Сбросить всю разметку» still deletes everything.
+5. **«3 · Дубликаты»**: read the orange definition box (duplicate = repeat of the same shot, prd 3.4). Label the proposed groups (PRD setting: «✓ Все — один и тот же кадр» / «✂ Разделить на группы» / «✗ Здесь нет повторов»),
+   then the «Найти пропущенные дубликаты» pass. Use the full-size preview whenever framing is unclear. («Ваши размеченные группы» shows existing clusters if you keep old labels instead.)
+6. **«4 · Брак»**: label the flagged photos using the full-size preview (blur at «100%»); then 2–3 random not-flagged samples.
+7. **«5 · Экспорт»** → «Скачать файл калибровки (JSON)»; then
    `tools/ml/.venv/Scripts/python -I tools/ml/calibrate.py <export.json> fixtures/private/results/t3-calibration-report.md` and read section 1 first (EP must be `wasm`).
 Existing labels are kept: they are keyed by the local item id, which re-analysis does not change, and exported with the same salt.
 
-## Recommendation (preliminary)
+## Recommendation (preliminary, superseded by "Final calibration (2026-12-06)")
 
 **OpenAI CLIP ViT-B/32**, using **one** precision variant for every backend, **on WASM only** while ORT Web's WebGPU EP is wrong (see "Root cause"). Preliminary: **fp16 (176 MB)**.
 fp16 is 134 ms/img on 4-thread WASM, about 2.2 min per 1000 photos. Switch to int8 (89 MB, 78 ms/img on WASM) only if the real-set duplicate and junk P/R with int8 is as good: int8 moves embeddings by cos ≈ 0.93–0.96. Reasons:
@@ -446,6 +497,8 @@ fp16 is 134 ms/img on 4-thread WASM, about 2.2 min per 1000 photos. Switch to in
 - The real-set P/R can still change this: if SigLIP's duplicate/junk F1 is clearly better, compare that gain against its speed cost at the gate.
 
 ## Open questions / follow-ups for the gate
+
+Status 2026-12-06: 1–3 decided (see "Final calibration"); 4–9 move to T13/T14/T16/T21.
 
 1. Is the OpenAI/LAION card text "deployed use out of scope" acceptable (product/legal)? If not → SigLIP, and the aesthetic term changes.
 2. Tier-1 size (prd 3.2.1): keep "≤ 256 px long side / EXIF thumb ≥ 160", or move to "short side ≥ 224"? Decide on real-set P/R (both modes are on the page).

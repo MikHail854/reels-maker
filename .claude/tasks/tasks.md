@@ -27,7 +27,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** the decisions in planning §3 (thumbnails, HEIC, directory export, throughput) are recorded with numbers.
 
 ## Task 3: Spike — ML quality and speed
-**Status:** IN_PROGRESS
+**Status:** DONE
 **Depends on:** Task 1
 **Files:**
 - NEW: `spikes/ml/` — page: embeddings for 1000 tier-1 images with 2–3 candidate models (ONNX Runtime Web, WebGPU + WASM); zero-shot with precomputed prompts; aesthetic head; Face Landmarker vs Face Detector speed; **duplicate calibration UI**: shows groups at various thresholds (cosine, dHash, time window) so the product owner can mark right/wrong; junk detection confusion counts
@@ -35,6 +35,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `docs/spikes/ml.md` — speed, model size, license per model; precision/recall of duplicates and junk on the real set; chosen thresholds
 - EDIT: `.claude/tasks/planning.md` §3, `.claude/tasks/prd.md` §3.3–3.4 if thresholds change
 **Done when:** the model is chosen (license verified), thresholds are calibrated and recorded.
+**Result (2026-12-06):** OpenAI CLIP B/32 int8 on WASM; prd 3.3/3.4 updated (dups 60 s / 0.93 / ≤ 16; zero-shot screenshot/accidental removed; document → suspect); licence caveat accepted for the MVP, review in `docs/roadmap.md`. Details: `docs/spikes/ml.md` "Final calibration (2026-12-06)".
 
 ## Task 4: core — domain types, TripPlan, errors, RNG
 **Status:** DONE
@@ -157,6 +158,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `tools/ml/build_prompts.py` (final) → `packages/assets/ml/prompts.json`; `packages/assets/ml/models.md` (sources, licenses, hashes)
 - NEW: tests — known image pairs (similar/dissimilar cosine), zero-shot on screenshot/document fixtures, degraded mode
 **Done when:** embeddings match a reference (Python) within 1e-3 cosine on 5 fixtures; degraded mode works.
+**Notes from T3:** model `clip-b32-openai` variant **int8 (`quantized`, 89 MB)**, WASM 4 threads; keep tier 1 at ≤ 256 px (thresholds calibrated on it); port the PIL-compatible bicubic resize (`spikes/ml/src/resample.ts`) and the validity self-check (`spikes/ml/src/validity.ts`); keep all four zero-shot labels in the softmax although only `document` is used (prd 3.3); record the licence (MIT + card caveat) in `packages/assets/ml/models.md`.
 
 ## Task 14: Analysis — faces
 **Status:** TODO
@@ -166,6 +168,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - EDIT: `packages/analysis-web/src/models.ts` — face model loading, degraded mode
 - NEW: tests — fixtures with 0/1/several faces, smiling/closed eyes
 **Done when:** counts/boxes correct on fixtures; unavailable model → `faces = null`.
+**Notes from T3:** on 100 real photos the Face Landmarker found 0 of the 3 faces the Face Detector found (small faces); both cost ≈ 10.6 ms/img. Use the **Detector for count/boxes** and run the Landmarker on enlarged face crops for smile/eyesOpen; measure per-face cost on a set with people (the owner's trip has only 28 photos with faces).
 
 **Constraint from the T8 review:** one `HeicDecoder` per app, created in the orchestrator thread; posters and HEIC decode run there (HEVC slots ≤ 2 and libheif workers ≤ 2 are per realm/instance). Analysis workers receive decoded bitmaps, they never decode HEIC/video themselves.
 
@@ -191,6 +194,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/core/src/junk/junkRules.ts` — prd 3.3 (order, thresholds, tier split)
 - NEW: `packages/core/test/{quality,junk}.test.ts` — each rule at/below/above threshold; missing embeddings/faces
 **Done when:** every 3.3/3.5 rule has boundary tests.
+**Notes from T3:** prd 3.3 changed — screenshot = PNG without Make only; accidental = exposure/colorfulness only; `zeroShot.document ≥ 0.60` returns a **suspect** (not an `ExcludeReason`), consumed by T18; dark/blurry thresholds unchanged.
 
 ## Task 17: core — near-duplicates and bursts
 **Status:** TODO
@@ -199,6 +203,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/core/src/dedupe/nearDup.ts` — time window, similarity, union-find, winner, alternates (prd 3.4)
 - NEW: `packages/core/test/nearDup.test.ts` — chains (A~B~C), 120 s boundary, dHash-only fallback, 3000-item performance (< 200 ms)
 **Done when:** grouping correct incl. transitive chains; performance target met.
+**Notes from T3:** prd 3.4 thresholds are now **60 s, cos ≥ 0.93, dHash ≤ 16** (boundary tests at 60 s and 16, not 120 s / 8).
 
 ## Task 18: core — carousels (chapters + trip summary), framing, color, plan build and overrides
 **Status:** TODO
@@ -212,6 +217,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `packages/core/src/plan/applyOverrides.ts` — prd 2.3 overrides, survival on regeneration, restore from excluded
 - NEW: tests — selection/MMR, summary (1 chapter → null; more chapters than N − 1; per-chapter cap; coverage order; title with/without places), framing per aspect class with/without faces, overrides incl. `"summary"` (reorder, replace, remove, cover, mode, rename, exclusion from export, restore), determinism by seed, 3000-item build < 2 s
 **Done when:** full plan built from factories passes the schema; overrides behave per 2.3/3.11.
+**Notes from T3:** add `TripPlan.suspects` and the `clearedSuspects` / `confirmedSuspects` overrides to `packages/core/src/types/plan.ts` (T4 schema; prd 2.3); suspects are excluded from chapter and summary carousel candidates (prd 3.7.0, 3.7b.3) until cleared; confirmed → `excluded` with reason `document`.
 **Notes from T10:** `nameChapters` returns `ChapterDraft` with `fromWallMs`/`toWallMs` (min/max local wall time) and `itemPlaces` (per geotagged item, capture order, incl. country-only `{ name: null, country }`) — use them for the prd 3.7b.8 summary title; decide (and record in prd 3.7b.8) whether country-only places count, following `chapterPlace` (city beats country-only).
 
 ## Task 19: Pipeline orchestration
@@ -238,7 +244,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - NEW: `apps/web/src/app/{store.ts,i18n/ru.ts}` — state, all strings incl. error messages (prd §4)
 - NEW: `apps/web/src/screens/{Unsupported,Pick,Processing,Review,Excluded,Export,About}.tsx`
 - NEW: `apps/web/src/components/{ChapterCard,CarouselEditor,SlideThumb,AlternatesDrawer,LookPicker,ProgressStages,ErrorBanner,PhotoViewer}.tsx` — PhotoViewer = full-screen preview with zoom (prd 3.11.5)
-- Behavior: prd 3.11 (all edits, full-screen preview 3.11.5; the "Итоги поездки" card first, with the same editor), date range, look, carousel size, "Пересобрать"; export dialog (ZIP / folder / originals toggle); About with GeoNames attribution and licenses
+- Behavior: prd 3.11 (all edits, full-screen preview 3.11.5, suspects group "Возможно, документы" 3.11.6; the "Итоги поездки" card first, with the same editor), date range, look, carousel size, "Пересобрать"; export dialog (ZIP / folder / originals toggle); About with GeoNames attribution and licenses
 **Done when:** full flow works by hand in Chrome desktop and Android; layout from 360 px; keyboard-accessible.
 
 **Notes from T15:** feature-detect `supportsDirectoryExport()`, call `pickExportDirectory()` from a user gesture; tell the user partially written files stay after cancel (prd 3.12.3); show `ExportFailureReason` via i18n; build LUT URLs with `@trip-pack/assets/luts/<id>.cube?url` and pass `lutUrls`.
@@ -276,7 +282,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 |---|------|-------|------|--------|----------|
 | 1 | Monorepo scaffold | 0 | 1 | DONE | 100% |
 | 2 | Spike: images and I/O | 0 | 2 | DONE | 100% |
-| 3 | Spike: ML quality and speed | 0 | 2 | IN_PROGRESS | 80% |
+| 3 | Spike: ML quality and speed | 0 | 2 | DONE | 100% |
 | 4 | core: types, TripPlan, errors, RNG | MVP-1 | 2 | DONE | 100% |
 | 5 | Ingest: picking, metadata, exact dups | MVP-1 | 3 | DONE | 100% |
 | 6 | Offline reverse geocoding | MVP-1 | 3 | DONE | 100% |
@@ -296,4 +302,4 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **53%** |
+| | **TOTAL** | | | | **55%** |

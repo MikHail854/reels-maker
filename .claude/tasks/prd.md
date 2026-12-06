@@ -70,6 +70,7 @@ saliency-based crop, editing of individual photos beyond crop mode and look.
 | `summary` | `{ title: string, carousel: Carousel, alternates: string[] } \| null` | "Итоги поездки" — the best of the whole trip (3.7b); `null` when the trip has < 2 chapters with carousels |
 | `excluded` | `{ itemId, reason: ExcludeReason, duplicateOf?: itemId }[]` | Everything not used, with a reason (restorable) |
 | `undated` | `itemId[]` | Items with `capturedAtSource = "fileModified"` (shown with a warning) |
+| `suspects` | `{ itemId, reason: "document" }[]` | Kept photos that look like junk but are not excluded automatically (3.3.6): they stay in their chapter, are never carousel candidates, and the user confirms or clears them (3.11.6) |
 
 `Chapter`: `{ id, title, place: { name: string | null, country: string | null } | null, dateFrom, dateTo, itemIds: string[] (kept photos, chronological), videoIds: string[] (kept videos; disjoint from itemIds, never in carousels), carousel: Carousel | null, alternates: string[] }`.
 A country-only place (3.10) is `{ name: null, country }`; at least one of `name`/`country` is non-empty. Dates are epoch ms.
@@ -77,7 +78,7 @@ A country-only place (3.10) is `{ name: null, country }`; at least one of `name`
 `Slide`: `{ itemId, mode: "crop" | "fit", crop: Rect (normalized source coords; for "fit" — full frame), color: { wbGain: [r,g,b], exposureGain } }`.
 `ExcludeReason`: `"exact_duplicate" | "near_duplicate" | "screenshot" | "document" | "blurry" | "dark" | "accidental" | "out_of_range" | "unsupported" | "decode_failed"`.
 
-User edits are applied as **overrides** on top of the generated plan: `{ chapterId | "summary" → { slides order, replaced/removed items, cover, mode per slide, title, excludedFromExport } }`, `{ restored itemIds }`. Regeneration keeps overrides when their items still exist.
+User edits are applied as **overrides** on top of the generated plan: `{ chapterId | "summary" → { slides order, replaced/removed items, cover, mode per slide, title, excludedFromExport } }`, `{ restored itemIds }`, `{ clearedSuspects itemIds }` (→ regular kept photo), `{ confirmedSuspects itemIds }` (→ `excluded` with the suspect's reason). Regeneration keeps overrides when their items still exist.
 
 ### 2.4 Output
 - Carousels: JPEG 1080×1350 (4:5), sRGB, quality 0.90, **all metadata stripped** (no GPS).
@@ -108,22 +109,27 @@ User edits are applied as **overrides** on top of the generated plan: `{ chapter
 
 ### 3.3 Junk detection (excluded with reason; restorable)
 Evaluated in this order; first match wins:
-1. `screenshot`: PNG without camera `Make`, **or** `zeroShot.screenshot ≥ 0.60`.
-2. `document`: `zeroShot.document ≥ 0.60` (documents, receipts, tickets, slides, whiteboards).
-3. `accidental`: `zeroShot.accidental ≥ 0.60` **or** (`exposure < 0.10` and `colorfulness < 0.05`).
+1. `screenshot`: PNG without camera `Make`. No zero-shot term (T3 calibration 2026-12-06: the PNG rule caught 5 of 6 labelled screenshots with no false positive; `zeroShot.screenshot ≥ 0.60` had precision 0.29).
+2. `document`: **not excluded** — see 6.
+3. `accidental`: `exposure < 0.10` and `colorfulness < 0.05`. No zero-shot term (T3: `zeroShot.accidental ≥ 0.60` flagged 150 of 416 photos, 0 of 46 reviewed were junk).
 4. `dark`: `exposure < 0.15`.
 5. `blurry`: `sharpnessNorm < 0.12` and no face with box area ≥ 5% of the frame.
+6. Suspect `document` (owner decision 2026-12-06): `zeroShot.document ≥ 0.60` (documents, receipts, tickets, slides, whiteboards) on a photo that no rule 1–5 excluded → `TripPlan.suspects` with reason `document`.
+   The photo stays kept but is not a carousel candidate (3.7, 3.7b); the user confirms or clears it (3.11.6). T3 precision was ≈ 0.4, too low for automatic exclusion.
 `zeroShot` = softmax over the label prompt set (`packages/assets/ml/prompts.json`; labels: `travel`, `screenshot`, `document`, `accidental`) with logit scale 100. Text embeddings are precomputed offline and shipped as JSON.
+All four labels stay in the softmax (the calibration used this set), even though only `document` is used by a rule.
 `sharpnessNorm = min(1, sharpness / P95(sharpness over all photos of the trip))`.
-Tier-1-only rules (1–2, the zero-shot part of 3) run before tier 2; rules 3–5 after tier 2.
+Rule 1 and the suspect check 6 need only tier 1 and run before tier 2; rules 3–5 run after tier 2.
+`dark`, `accidental` and `blurry` thresholds are not calibrated: the real set had 1 dark and 1 blurry labelled photo (T3); re-check on a larger set (T21).
 
 ### 3.4 Near-duplicates and bursts
 Definition (owner decision 2026-12-04): a duplicate is a **repeat of the same shot** — bursts and re-shots with almost the same framing. Different shots of the same place/scene are NOT duplicates: they stay kept, and carousel selection (3.7) handles variety within a scene.
-1. Candidates: photos sorted by `capturedAt`; pairs within 120 s of each other.
-2. Pair is similar if `cosine(embedding) ≥ 0.93` **or** `hamming(dHash) ≤ 8` (if embeddings missing: dHash only).
+1. Candidates: photos sorted by `capturedAt`; pairs within 60 s of each other.
+2. Pair is similar if `cosine(embedding) ≥ 0.93` **or** `hamming(dHash) ≤ 16` (if embeddings missing: dHash only).
 3. Groups = connected components (union-find) of similar pairs.
 4. Group winner = max `quality` (3.5); others → `near_duplicate` with `duplicateOf = winner`; they become the chapter's `alternates`.
-All thresholds are constants with PRD references; Phase 0 (T3) calibrates them on the real trip set and may update this section.
+All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 416 photos, owner labels, OpenAI CLIP B/32 int8): pair precision 0.80, recall 0.73
+(previous 120 s / ≤ 8: 0.71 / 0.72); dHash-only degraded mode at the same values: 0.78 / 0.49. About 1 group in 5 is wrong; wrongly hidden shots are restorable from "Excluded".
 
 ### 3.5 Quality score (photos, 0..1)
 `quality = Σ w·m / Σ w` over available metrics:
@@ -145,7 +151,8 @@ All thresholds are constants with PRD references; Phase 0 (T3) calibrates them o
 5. Chapters with < 3 kept photos get `carousel = null` (their items are still exported as originals and shown in the UI).
 
 ### 3.7 Carousel per chapter
-1. `N = min(carouselSize, keptPhotos)`.
+0. Candidates = kept photos of the chapter except `suspects` (3.3.6) not cleared by the user.
+1. `N = min(carouselSize, candidates)`.
 2. Cover = `argmax(0.6·aesthetic + 0.4·quality)` (without aesthetic: `quality`); tie → earliest.
 3. Rest: greedy MMR with λ = 0.6: `argmax(λ·quality − (1 − λ)·maxSim(c, selected))`, `sim = cosine(embedding)` (fallback `1 − hamming/64`), until N.
 4. Order: cover first, then the rest chronologically.
@@ -154,7 +161,7 @@ All thresholds are constants with PRD references; Phase 0 (T3) calibrates them o
 ### 3.7b Trip summary carousel ("Итоги поездки")
 1. Built only if the trip has ≥ 2 chapters with a carousel; otherwise `summary = null`.
 2. `N = carouselSize` (same setting as chapters; capped by the number of kept photos).
-3. Candidates: all kept photos of the trip (the same photo may also appear in a chapter carousel — the summary is a "best of").
+3. Candidates: all kept photos of the trip except uncleared `suspects` (the same photo may also appear in a chapter carousel — the summary is a "best of").
 4. Cover = global `argmax(0.6·aesthetic + 0.4·quality)` (tie → earliest).
 5. Coverage pass: sort chapters by their best candidate's cover score desc; take each chapter's best candidate (by the cover score) while
    slides < N and the chapter is not yet represented. With more chapters than N − 1, the weakest chapters are skipped.
@@ -189,6 +196,7 @@ Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the
 3. "Excluded" bin grouped by reason; restore an item → it becomes a regular kept photo of its chapter (not auto-added to the carousel).
 4. Global: look, carousel size, date range, "Пересобрать" (new seed, overrides kept).
 5. Any photo thumbnail (slides, alternates, "Excluded" bin, chapter photos) opens a full-screen preview on tap/click: the original decoded to the screen size (not the tier-2 512 px), EXIF orientation applied, pinch/wheel zoom up to 100 % pixels, swipe/arrow keys to the neighbours of the same list, Esc/back closes; actions of the list (restore, replace, remove) are available in the preview. Reason: blur, closed eyes and small text cannot be judged from thumbnails (owner feedback, T3 labelling).
+6. Suspects (3.3.6): a "Возможно, документы" group (per chapter or one list) with "Это документ — исключить" (→ `confirmedSuspects`) and "Оставить" (→ `clearedSuspects`) per photo, plus "Исключить все". Until the user acts, suspects stay kept and out of carousels.
 
 ### 3.12 Export
 1. Carousels: render each slide at 1080×1350 with the same renderer as preview (3.8), encode JPEG q 0.90, strip metadata; pack into a ZIP (store) streamed into a Blob, or write into a directory if the user chose "в папку" (`showDirectoryPicker`).

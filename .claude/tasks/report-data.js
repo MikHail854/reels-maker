@@ -2,32 +2,21 @@
 // Technical fields (id, name, status, progress, notes, updatedAt) are kept for the workflow;
 // the page shows the Russian fields: title, what, now, stages, userActions, tryNow, glossary.
 window.REPORT_DATA = {
-  lastUpdated: "2026-12-05",
+  lastUpdated: "2026-12-06",
   project: "Trip Pack",
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Основа приложения: загрузка, главы, отрисовка",
-    summary: "Готово и проверено: загрузка поездки (папка, даты, места, точные копии, лимиты), названия мест без интернета, цветовые стили, деление на главы и отрисовка слайдов 4:5. Дальше — чтение фото и HEIC, запоминание анализа и сохранение результата. Задачи анализа нейросетью (13, 14, 16, 17) по-прежнему ждут вашей разметки дублей и брака.",
+    stage: "Контрольная точка пройдена — дальше анализ фото нейросетью",
+    summary: "Контрольная точка пройдена: замеры на ваших фото закончены. Выбрана нейросеть (OpenAI CLIP, сжатая версия — точнее и быстрее), подобраны пороги дублей по вашей разметке, из правил брака убраны две неработающие проверки, а фото, похожие на документы, теперь не прячутся, а показываются вам на подтверждение. Готовы загрузка, места, стили, главы, отрисовка слайдов, чтение HEIC, кэш и сохранение. Дальше — анализ фото нейросетью (задачи 12–14).",
     appStatus: "Самого приложения пока нет. Его можно будет открыть и попробовать после этапа «Сборка приложения» (задачи 19–20)."
   },
 
   userActions: [
     {
-      title: "Разметить дубли и брак (≈1 час) — единственное, что нужно от вас",
+      title: "Сейчас от вас ничего не нужно",
       details: [
-        "Модели уже скачаны, ничего устанавливать не нужно.",
-        "В терминале из папки проекта: npx -y pnpm@10.34.9 --filter @trip-pack/spike-ml dev — откройте в Chrome адрес из консоли.",
-        "Вкладка «1 · Analyze»: выберите папку fixtures\\private\\trip, отметьте только clip-b32-openai (quantized и fp16), нажмите Analyze. Займёт ≈4–5 минут.",
-        "Вкладка «3 · Duplicates»: поставьте 300 s, cosine 0.85, dHash 14. Для каждой группы: Correct — это дубли; Wrong — не дубли; Should split — смешаны разные сцены (кликайте фото, чтобы разложить по буквам A/B/C). Затем «Find missed duplicates» — отметьте пропущенные дубли.",
-        "Вкладка «4 · Junk»: у помеченных фото ✓ (правда брак) или ✗ (нормальное фото). Потом 2–3 раза «Another sample» и отметьте брак среди непомеченных.",
-        "Вкладка «5 · Export»: скачайте оба JSON в D:\\VibeProjects\\reels-maker\\fixtures\\private\\results\\ и напишите мне «готово»."
-      ]
-    },
-    {
-      title: "Ответить на вопрос (можно позже)",
-      details: [
-        "Нейросеть CLIP: лицензия MIT разрешает коммерческое использование, но в описании модели OpenAI пишет, что «развёртывание вне рамок» (оговорка, не запрет). Берём CLIP или более медленный SigLIP без оценки красоты кадра?"
+        "Разметка сделана, решения по порогам, браку и лицензии приняты (6 декабря). Дальше — задачи анализа 12–14."
       ]
     }
   ],
@@ -81,7 +70,7 @@ window.REPORT_DATA = {
       tasks: [
         { id: 1, name: "Monorepo scaffold", title: "Каркас проекта", what: "Структура проекта, сборка и автоматические проверки кода. Пользователю не видно.", status: "done", progress: 100, notes: "Phase 0 · wave 1 · code review APPROVED (iter 1), test review APPROVED (iter 2)", updatedAt: "2026-12-04T20:00:00" },
         { id: 2, name: "Spike: images and I/O throughput", title: "Замер: скорость обработки фото", what: "Успеет ли браузер обработать 1000 фото за 5 минут, открываются ли HEIC с iPhone, как быстро собираются слайды и ZIP.", status: "done", progress: 100, notes: "Phase 0 · wave 2 · real-set fixes code review APPROVED (iter 1); spike has no tests (test review n/a); porting notes for T5/T8 recorded in tasks.md; Safari/Firefox/mobile → T21", updatedAt: "2026-12-05T10:30:00" },
-        { id: 3, name: "Spike: ML quality and speed", title: "Замер: нейросеть — дубли и брак", what: "Выбираем нейросеть и подбираем пороги: что считать дублем, скриншотом, документом, размытым кадром.", now: "Страница калибровки работает на вашей поездке: все 416 фото, включая HEIC, анализируются (≈80–130 мс на фото). Ждём вашей разметки дублей и брака.", waitingForUser: true, status: "in_progress", progress: 80, notes: "Phase 0 · wave 2 · HEIC/libheif added, real-set Analyze verified (416/416); waiting for owner labelling (gate)", updatedAt: "2026-12-05T02:00:00" },
+        { id: 3, name: "Spike: ML quality and speed", title: "Замер: нейросеть — дубли и брак", what: "Выбираем нейросеть и подбираем пороги: что считать дублем, скриншотом, документом, размытым кадром.", now: "Готово. По вашей разметке 416 фото: дубли находятся с точностью 80 % и полнотой 73 %; сжатая CLIP — 11 фото/с. Проверку «случайный кадр» нейросетью убрали (0 верных из 46), скриншоты ловим по формату файла, документы — на подтверждение. Лицензию CLIP пересмотрим перед публичным запуском.", status: "done", progress: 100, notes: "Phase 0 · gate passed 2026-12-06 · CLIP B/32 int8 WASM; dups 60 s/0.93/≤16 (P 0.80 R 0.73); zero-shot screenshot/accidental removed; document → suspect; licence review in roadmap", updatedAt: "2026-12-06T14:00:00" },
         { id: 4, name: "core: types, TripPlan, errors, RNG", title: "Модель данных «плана поездки»", what: "Описание глав, каруселей, слайдов, причин исключения фото и ваших правок. 189 автотестов.", status: "done", progress: 100, notes: "MVP-1 · wave 2 · code review APPROVED (iter 2), test review APPROVED (iter 2); 189 tests", updatedAt: "2026-12-04T22:30:00" },
         { id: 5, name: "Ingest: picking, limits, metadata, exact duplicates", title: "Загрузка поездки", what: "Выбор папки или перетаскивание, чтение даты, места и камеры, отсев точных копий файлов, лимит 3000 файлов.", status: "done", progress: 100, notes: "MVP-1 · wave 3 · code review APPROVED (iter 3; tz bug found by test review fixed), test review APPROVED (iter 2); media-web 153 browser tests, core 388; prd 3.1.7 clarified", updatedAt: "2026-12-05T17:00:00" },
         { id: 6, name: "Offline reverse geocoding", title: "Названия мест без интернета", what: "По GPS определяем город («Стамбул») прямо на устройстве — координаты никуда не отправляются.", status: "done", progress: 100, notes: "MVP-1 · wave 3 · 31,811 cities, 520 KB gz, 1.5 µs/lookup; code review APPROVED (iter 1, brute-force verified), test review APPROVED (iter 3); prd 3.10 extended (300 km country fallback, PPLX excluded)", updatedAt: "2026-12-05T12:20:00" },

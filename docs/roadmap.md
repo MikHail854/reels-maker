@@ -6,7 +6,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 
 | Phase | Name | Status | Details |
 |---|---|---|---|
-| 0 | Spikes: image I/O throughput, ML quality/speed | planned | `.claude/tasks/prd.md`, `tasks.md` (T1–T3) |
+| 0 | Spikes: image I/O throughput, ML quality/speed | done | `.claude/tasks/prd.md`, `tasks.md` (T1–T3) |
 | MVP-1 | Trip culling → chapters → carousels per chapter + "Итоги поездки" (web) | planned | `.claude/tasks/prd.md`, `tasks.md` (T4–T22) |
 | MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
@@ -17,6 +17,9 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 ## Open questions
 
 - **Product name:** not decided; options, criteria and the rename checklist are in `docs/naming.md`.
+- **Embedding model licence (review before public launch or fundraising):** MVP ships OpenAI CLIP ViT-B/32 (MIT licence; the model card calls
+  "deployed use" out of scope — non-binding, accepted by the owner on 2026-12-06). Before launch: get a legal opinion or switch to an
+  Apache-2.0 model (SigLIP B/16: ≈2.3× slower, no aesthetic head → train one, re-label and re-calibrate prd 3.3–3.4; see `docs/spikes/ml.md`).
 
 ## Product decisions (fixed)
 
