@@ -7,8 +7,8 @@ window.REPORT_DATA = {
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Контрольная точка пройдена — дальше анализ фото нейросетью",
-    summary: "Контрольная точка пройдена: замеры на ваших фото закончены. Выбрана нейросеть (OpenAI CLIP, сжатая версия — точнее и быстрее), подобраны пороги дублей по вашей разметке, из правил брака убраны две неработающие проверки, а фото, похожие на документы, теперь не прячутся, а показываются вам на подтверждение. Готовы загрузка, места, стили, главы, отрисовка слайдов, чтение HEIC, кэш и сохранение. Дальше — анализ фото нейросетью (задачи 12–14).",
+    stage: "Анализ фото готов — дальше отбор брака и дублей",
+    summary: "Готов весь анализ одного фото: резкость, экспозиция, насыщенность, «отпечаток» кадра для дублей, нейросеть (смысл кадра, документы, красота) и лица (сколько, где, улыбка, открытые глаза). Если нейросеть или модель лиц не загрузилась или сломалась посреди работы, анализ не останавливается — отбор просто становится проще. Дальше — правила отсева брака и оценка качества (задача 16), затем дубли и карусели.",
     appStatus: "Самого приложения пока нет. Его можно будет открыть и попробовать после этапа «Сборка приложения» (задачи 19–20)."
   },
 
@@ -16,7 +16,7 @@ window.REPORT_DATA = {
     {
       title: "Сейчас от вас ничего не нужно",
       details: [
-        "Разметка сделана, решения по порогам, браку и лицензии приняты (6 декабря). Дальше — задачи анализа 12–14."
+        "Волна 5 закрыта. Модели для разработки ставятся командой python tools/ml/install_app_models.py (≈ 95 МБ, в git не попадают)."
       ]
     }
   ],
@@ -46,6 +46,7 @@ window.REPORT_DATA = {
     { term: "Проверочная страница (спайк)", text: "Одноразовая страница, которая меряет, справится ли браузер с задачей, до того как писать продукт. В приложение не входит." },
     { term: "Калибровка", text: "Подбор порогов по вашим отметкам «верно/неверно»: например, насколько похожими должны быть два фото, чтобы считаться дублем." },
     { term: "Карусель", text: "Пост из 3–20 фото в формате 4:5 с обложкой и единым цветовым стилем." },
+    { term: "Упрощённый режим", text: "Если ИИ-модель не загрузилась или сломалась, приложение продолжает работу без неё: дубли ищутся по «отпечатку» кадра, оценка красоты и лиц не учитывается. Вы увидите предупреждение." },
     { term: "Ревью", text: "Каждую задачу после написания проверяют два автоматических рецензента: код, затем тесты. Задача «готова» только после обоих." }
   ],
 
@@ -79,9 +80,9 @@ window.REPORT_DATA = {
         { id: 9, name: "Analysis cache (IndexedDB)", title: "Запоминание анализа", what: "Повторное открытие той же поездки — без нового анализа; ваши правки сохраняются.", status: "done", progress: 100, notes: "MVP-1 · wave 4 · code review APPROVED (iter 1 + MEDIUM follow-ups), test review APPROVED (iter 2); 38 tests", updatedAt: "2026-12-05T21:30:00" },
         { id: 10, name: "core: chapters", title: "Деление на главы", what: "Разбиваем поездку на дни и места с понятными названиями: «Стамбул, 12 мая».", status: "done", progress: 100, notes: "MVP-1 · wave 4 · code review APPROVED (iter 1 + follow-ups), test review APPROVED (iter 2); 81 tests; prd 3.6.3–3.6.4 clarified", updatedAt: "2026-12-05T16:00:00" },
         { id: 11, name: "Slide renderer (WebGL2, worker)", title: "Отрисовка слайдов", what: "Кадрирование под 4:5, размытый фон для широких фото, выравнивание цвета и стиль.", status: "done", progress: 100, notes: "MVP-1 · wave 4 · code review APPROVED (iter 3), test review APPROVED (iter 2); 111 browser tests, 10 SwiftShader goldens", updatedAt: "2026-12-05T19:00:00" },
-        { id: 12, name: "Analysis: classic metrics", title: "Оценка качества снимка", what: "Резкость, экспозиция и насыщенность каждого фото.", status: "todo", progress: 0, notes: "MVP-1 · wave 5", updatedAt: "2026-12-04T17:00:00" },
-        { id: 13, name: "Analysis: embeddings, zero-shot, aesthetics", title: "Нейросеть: смысл и красота кадра", what: "Похожие кадры, распознавание скриншотов и документов, оценка красоты кадра.", status: "todo", progress: 0, notes: "MVP-1 · wave 5", updatedAt: "2026-12-04T17:00:00" },
-        { id: 14, name: "Analysis: faces", title: "Лица", what: "Находим лица, улыбки и открытые глаза — чтобы не резать людей при кадрировании и выбирать удачные кадры.", status: "todo", progress: 0, notes: "MVP-1 · wave 5", updatedAt: "2026-12-04T17:00:00" },
+        { id: 12, name: "Analysis: classic metrics", title: "Оценка качества снимка", what: "Резкость, экспозиция и насыщенность каждого фото.", status: "done", progress: 100, notes: "MVP-1 · wave 5 · code review APPROVED (iter 1 + LOW/MEDIUM follow-ups), test review APPROVED (iter 1); 64 tests; dHash bit-identical to the T3 spike; worker browser test + pool circuit breaker → T19", updatedAt: "2026-12-06T16:30:00" },
+        { id: 13, name: "Analysis: embeddings, zero-shot, aesthetics", title: "Нейросеть: смысл и красота кадра", what: "Похожие кадры, распознавание скриншотов и документов, оценка красоты кадра.", status: "done", progress: 100, notes: "MVP-1 · wave 5 · code review APPROVED (iter 3: mid-run failure → degrade, tier-1 guard), test review APPROVED (iter 1); int8 cos vs Python 0.990–0.997, fp16 ≤1e-6; 103+29 tests", updatedAt: "2026-12-06T18:00:00" },
+        { id: 14, name: "Analysis: faces", title: "Лица", what: "Находим лица, улыбки и открытые глаза — чтобы не резать людей при кадрировании и выбирать удачные кадры.", status: "done", progress: 100, notes: "MVP-1 · wave 5 · code review APPROVED (iter 2: per-item failure → null, circuit breaker), test review APPROVED (iter 2); BlazeFace full-range 11 ms/img + landmarker 18 ms/face; 259 node + 14 browser tests (real MediaPipe)", updatedAt: "2026-12-06T21:00:00" },
         { id: 15, name: "Export: ZIP, directory, sorted originals", title: "Сохранение результата", what: "ZIP с готовыми каруселями и раскладка лучших оригиналов по папкам глав. Исходные файлы не изменяются.", status: "done", progress: 100, notes: "MVP-1 · wave 5 · code review APPROVED (iter 3), test review APPROVED (iter 2); 126 browser tests; zip read-error mapping bug found by tests and fixed", updatedAt: "2026-12-05T23:00:00" },
         { id: 16, name: "core: quality score and junk rules", title: "Отсев брака", what: "Скриншоты, документы, случайные, тёмные и размытые кадры уходят в «Исключённые» с причиной — их можно вернуть.", status: "todo", progress: 0, notes: "MVP-1 · wave 6", updatedAt: "2026-12-04T17:00:00" },
         { id: 17, name: "core: near-duplicates and bursts", title: "Дубли и серии", what: "Из серии похожих кадров остаётся лучший, остальные — в запасных.", status: "todo", progress: 0, notes: "MVP-1 · wave 7", updatedAt: "2026-12-04T17:00:00" },

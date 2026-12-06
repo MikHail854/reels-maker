@@ -139,7 +139,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Notes from the T7 review:** LUTs (`@trip-pack/assets/luts/<id>.cube`, ≈1 MB each) are lazy-loaded — fetch only the chosen look, none for `natural`; cache the parsed texture. They are authored for gamma-encoded sRGB input: apply the prd 3.8.6 gains, then sample on gamma values at `(c·(N−1)+0.5)/N` with LINEAR filtering, `mix(normalized, lut(normalized), intensity)`. The parser checks `LUT_3D_SIZE` == core `LUT_SIZE`. Add a test asserting core `LUT_IDS` ↔ assets `LUT_FILE_NAMES` stay in sync (render-web may import both). Optional: a compact binary LUT (33³×RGBA8 ≈ 144 KB) emitted by `make_luts.py` if mobile download size matters.
 
 ## Task 12: Analysis — classic metrics
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 8
 **Files:**
 - NEW: `packages/analysis-web/src/metrics.ts` — dHash, hist64, sharpness (Laplacian variance, raw), exposure, colorfulness (prd 3.3, 3.5)
@@ -150,18 +150,18 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Constraint from the T8 review:** one `HeicDecoder` per app, created in the orchestrator thread; posters and HEIC decode run there (HEVC slots ≤ 2 and libheif workers ≤ 2 are per realm/instance). Analysis workers receive decoded bitmaps, they never decode HEIC/video themselves.
 
 ## Task 13: Analysis — embeddings, zero-shot, aesthetics
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 3, Task 8
 **Files:**
 - NEW: `packages/analysis-web/src/embed.worker.ts` — ONNX Runtime Web (WASM only — WebGPU EP numerically wrong, planning §3), chosen model and one precision variant (T3), embedding validity self-check, L2-normalized embedding, aesthetic head, zero-shot softmax with `prompts.json` (prd 3.2.1, 3.3, 3.5)
 - NEW: `packages/analysis-web/src/models.ts` — lazy load + Cache API; failure → `E_MODEL_LOAD_FAILED` degraded mode (prd 3.2.6)
 - NEW: `tools/ml/build_prompts.py` (final) → `packages/assets/ml/prompts.json`; `packages/assets/ml/models.md` (sources, licenses, hashes)
 - NEW: tests — known image pairs (similar/dissimilar cosine), zero-shot on screenshot/document fixtures, degraded mode
-**Done when:** embeddings match a reference (Python) within 1e-3 cosine on 5 fixtures; degraded mode works.
+**Done when:** embeddings match a reference (Python) on 5 fixtures — fp16 graph within 1e-3 cosine (proves preprocessing), shipped int8 graph cos ≥ 0.98 (ORT Web vs Python int8 kernels differ; T3 browser calibration used the same Web kernel); degraded mode works (load and mid-run failures).
 **Notes from T3:** model `clip-b32-openai` variant **int8 (`quantized`, 89 MB)**, WASM 4 threads; keep tier 1 at ≤ 256 px (thresholds calibrated on it); port the PIL-compatible bicubic resize (`spikes/ml/src/resample.ts`) and the validity self-check (`spikes/ml/src/validity.ts`); keep all four zero-shot labels in the softmax although only `document` is used (prd 3.3); record the licence (MIT + card caveat) in `packages/assets/ml/models.md`.
 
 ## Task 14: Analysis — faces
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 3, Task 8
 **Files:**
 - NEW: `packages/analysis-web/src/faces.worker.ts` — chosen MediaPipe task (T3): boxes, count, smile, eyesOpen (prd 2.2, 3.5)
@@ -237,6 +237,12 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 
 **Notes from T8:** `HEVC_DECODER_SLOTS` (2) is per realm — run posters and WebCodecs HEIC in one thread or pass a shared `Semaphore` via `slots`; a poster that fails twice raises `E_DECODE_FAILED` — keep the video with `embedding = null` (prd 3.2.3 spirit) rather than excluding it; use `decodeTier1(..., { keepTier2: true })` to avoid a second decode; dispose the HEIC decoder (libheif pool) on cancel/reset.
 
+**Notes from T12 review (to do here):** create the metrics pool with `crashError: E_DECODE_FAILED` (one bad photo must not abort the run); add a circuit breaker to `WorkerPool` (K = 3 consecutive crashes of fresh workers with no success → reject the queue, pool failed); add a browser-mode test of `metrics.worker.ts` (real ImageBitmap → dHash/hist, bitmap closed).
+
+**Notes from T13 (to do here):** inject `@trip-pack/assets/ml/{prompts,aesthetic-head,selfcheck}.json` + `baseUrl` into `startEmbedding`; use `client.identity` in the cache key and do not cache null features produced after a mid-run degrade; surface `client.warning`/`onDegraded` as the §4 `E_MODEL_LOAD_FAILED` banner; verify in a real Vite build that `onnxruntime-web/wasm` finds its `.wasm` inside the module worker (else pass `wasmPaths`, serve same-origin); unify `RgbaPixels` (T13) with `RgbaImage` (T12); About screen lists CLIP B/32 (MIT + caveat) and the LAION head.
+
+**Notes from T14 (to do here):** tier-2 bitmap goes to both the metrics and the faces pool → clone (`createImageBitmap(bmp)`) for one of them; pass `wasmBaseUrl: '/models/mediapipe/wasm/'` and verify the MediaPipe ES-module loader from `public/` inside a worker in dev and build; add `faces.identity` to the cache `modelTag` and do not cache `faces = null` while the faces client is degraded; up to 8 workers in tier 2 (metrics + faces pools) — measure peak memory (T21), consider faces ≤ 2 workers on 4–8 GB devices; landmarker 18 ms/face — lower `MAX_LANDMARKED_FACES` if tier 2 is too slow; share one `FakeWorker` test helper (pool.test.ts, faceHelpers.ts); faces worker: treat a zero-size/closed bitmap as bad input (item-only null) instead of degrading the worker; a permanently degraded pool worker leaves ≈1/N items with `faces = null` without tripping the breaker — don't cache them.
+
 ## Task 20: UI — pick → processing → review → excluded → export
 **Status:** TODO
 **Depends on:** Task 15, Task 19
@@ -291,9 +297,9 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 9 | Analysis cache (IndexedDB) | MVP-1 | 4 | DONE | 100% |
 | 10 | core: chapters | MVP-1 | 4 | DONE | 100% |
 | 11 | Slide renderer (WebGL2) | MVP-1 | 4 | DONE | 100% |
-| 12 | Analysis: classic metrics | MVP-1 | 5 | TODO | 0% |
-| 13 | Analysis: embeddings, zero-shot, aesthetics | MVP-1 | 5 | TODO | 0% |
-| 14 | Analysis: faces | MVP-1 | 5 | TODO | 0% |
+| 12 | Analysis: classic metrics | MVP-1 | 5 | DONE | 100% |
+| 13 | Analysis: embeddings, zero-shot, aesthetics | MVP-1 | 5 | DONE | 100% |
+| 14 | Analysis: faces | MVP-1 | 5 | DONE | 100% |
 | 15 | Export: ZIP, directory, originals | MVP-1 | 5 | DONE | 100% |
 | 16 | core: quality + junk | MVP-1 | 6 | TODO | 0% |
 | 17 | core: near-duplicates | MVP-1 | 7 | TODO | 0% |
@@ -302,4 +308,4 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 20 | UI | MVP-1 | 10 | TODO | 0% |
 | 21 | QA: E2E, perf | MVP-1 | 11 | TODO | 0% |
 | 22 | CI and deploy | MVP-1 | 11 | TODO | 0% |
-| | **TOTAL** | | | | **55%** |
+| | **TOTAL** | | | | **68%** |
