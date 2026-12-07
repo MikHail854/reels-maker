@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  FACE_TERM_FLOOR,
   faceTerm,
   photoScorer,
   QUALITY_NO_METRICS,
@@ -166,16 +167,27 @@ describe('photoScorer sharpness', () => {
 });
 
 describe('faceTerm', () => {
-  it('computes (0.5 + 0.5·smile) × eyesOpen when faces are found', () => {
-    // prd 3.5 faceTerm
+  it('computes 0.6 + 0.4·(0.5·smile + 0.5·eyesOpen) when faces are found', () => {
+    // prd 3.15.5 faceTerm
     const term = faceTerm(makeFaces({ smile: 0.6, eyesOpen: 0.5 }));
 
-    expect(term).toBeCloseTo((0.5 + 0.5 * 0.6) * 0.5, 12);
+    expect(term).toBeCloseTo(0.6 + 0.4 * (0.5 * 0.6 + 0.5 * 0.5), 12);
   });
 
-  it('returns 0.5 for a neutral face with open eyes', () => {
-    // prd 3.5: faces without landmarks → smile 0, eyesOpen 1
-    expect(faceTerm(makeFaces({ smile: 0, eyesOpen: 1 }))).toBe(0.5);
+  it('returns 0.8 for a neutral face with open eyes', () => {
+    // prd 3.5: faces without landmarks → smile 0, eyesOpen 1; prd 3.15.5 formula
+    expect(faceTerm(makeFaces({ smile: 0, eyesOpen: 1 }))).toBeCloseTo(0.8, 12);
+  });
+
+  it('never drops below the 0.6 floor, even with closed eyes and no smile', () => {
+    // prd 3.15.5: people are a bonus, faceTerm ≥ 0.6
+    expect(FACE_TERM_FLOOR).toBe(0.6);
+    expect(faceTerm(makeFaces({ smile: 0, eyesOpen: 0 }))).toBeCloseTo(0.6, 12);
+  });
+
+  it('reaches 1 for a smiling face with open eyes', () => {
+    // prd 3.15.5 upper bound
+    expect(faceTerm(makeFaces({ smile: 1, eyesOpen: 1 }))).toBeCloseTo(1, 12);
   });
 
   it('returns null when no face was found', () => {
@@ -284,6 +296,7 @@ describe('qualityScore', () => {
     });
 
     expect(qualityScore(best, 1, 1)).toBeCloseTo(1, 12);
-    expect(qualityScore(worst, 0, 0)).toBe(0);
+    // prd 3.15.5: only the face term floor (0.6) survives in the worst case
+    expect(qualityScore(worst, 0, 0)).toBeCloseTo(0.12 / 0.9, 12); // 0.2·0.6 / Σw 0.9
   });
 });

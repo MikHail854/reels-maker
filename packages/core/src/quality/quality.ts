@@ -10,19 +10,23 @@ export const QUALITY_WEIGHT_COLORFULNESS = 0.1; // prd 3.5
 export const QUALITY_WEIGHT_AESTHETIC = 0.2; // prd 3.5, 3.15.4
 /** Quality weight of the face term. */
 export const QUALITY_WEIGHT_FACE = 0.2; // prd 3.5
+/** Floor of the face term: a photo with faces never gets a face term below this (prd 3.15.5). */
+export const FACE_TERM_FLOOR = 0.6; // prd 3.15.5
 
 /** Quality of a photo with no available metric (documented fallback, not a PRD number). */
 export const QUALITY_NO_METRICS = 0;
 
 /**
- * Face term of the quality score (prd 3.5): `(0.5 + 0.5·smile) × eyesOpen` in 0..1.
+ * Face term of the quality score (prd 3.15.5, replaces the 3.5 formula):
+ * `0.6 + 0.4·(0.5·smile + 0.5·eyesOpen)` in 0.6..1 — people are a bonus, a closed-eyes or
+ * neutral face no longer drags the photo down.
  *
  * @returns `null` (term skipped, weight 0) when `faces` is `null` (face model failed or tier 2
  *   not run, prd 3.2.6) or no face was found
  */
 export function faceTerm(faces: Faces | null): number | null {
   if (faces === null || faces.count <= 0) return null;
-  return (0.5 + 0.5 * faces.smile) * faces.eyesOpen;
+  return FACE_TERM_FLOOR + (1 - FACE_TERM_FLOOR) * (0.5 * faces.smile + 0.5 * faces.eyesOpen);
 }
 
 /**

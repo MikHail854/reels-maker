@@ -135,7 +135,7 @@ describe.skipIf(MODEL_BASE === null)('faces with the real MediaPipe models', () 
   });
 
   it('reports a high smile and low eyesOpen when a person smiles with closed eyes', async () => {
-    // prd 3.5 faceTerm = (0.5 + 0.5·smile) × eyesOpen
+    // prd 3.15.5 faceTerm = 0.6 + 0.4·(0.5·smile + 0.5·eyesOpen)
     const faces = await analyze('one_smile_closed.jpg');
 
     expectBoxesMatch(faces, FACE_CENTERS['one_smile_closed.jpg'] ?? []);

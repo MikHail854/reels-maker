@@ -32,6 +32,6 @@ export const LANDMARKER_MIN_FACE_CONFIDENCE = 0.3;
 
 /**
  * smile / eyesOpen when faces were found but the Landmarker gave no blendshapes for any of them
- * (tiny or profile faces): neutral values, so faceTerm = (0.5 + 0.5·0) × 1 = 0.5 (prd 3.5).
+ * (tiny or profile faces): neutral values, so faceTerm = 0.6 + 0.4·(0.5·0 + 0.5·1) = 0.8 (prd 3.15.5).
  */
 export const NEUTRAL_EXPRESSION = { smile: 0, eyesOpen: 1 } as const;

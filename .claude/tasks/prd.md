@@ -140,7 +140,7 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 | `exposure` | 0.15 | `(1 − |meanLuma − 0.45| / 0.55) × (1 − clippedFraction)` |
 | `colorfulness` | 0.10 | Hasler–Süsstrunk, `min(1, M/100)` |
 | `aestheticNorm` | 0.20 | 3.15.4: percentile rank of the raw LAION score among the trip's photos (was 0.30 with `clamp((s − 3) / 4, 0, 1)`); skipped if null |
-| `faceTerm` | 0.20 | only if `faces.count > 0`: `(0.5 + 0.5·smile) × eyesOpen`; skipped otherwise. Per face: `smile = mean(mouthSmileL/R)`, `eyesOpen = 1 − mean(eyeBlinkL/R)`; per photo: box-area-weighted mean over the ≤ 5 largest faces; faces found but none landmarked → `smile = 0, eyesOpen = 1` (term 0.5, neutral) |
+| `faceTerm` | 0.20 | only if `faces.count > 0`: `0.6 + 0.4·(0.5·smile + 0.5·eyesOpen)` (3.15.5; was `(0.5 + 0.5·smile) × eyesOpen`); skipped otherwise. Per face: `smile = mean(mouthSmileL/R)`, `eyesOpen = 1 − mean(eyeBlinkL/R)`; per photo: box-area-weighted mean over the ≤ 5 largest faces; faces found but none landmarked → `smile = 0, eyesOpen = 1` (term 0.8) |
 
 ### 3.6 Chapters
 1. Input: kept photos + videos (not excluded), sorted by `capturedAt` (local wall time for day boundaries).

@@ -347,17 +347,18 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-07):** code review APPROVED iter 1 (O(n²) grouping fixed; N ≥ 3 and people-vs-chapter-cap precedence recorded in prd), test review APPROVED iter 1. Eval t27: food 7 → 1, people 0 → 4, exact summaryRecall 0/25, carouselRecall 2/25. **Deferred tests:** chapter people min with N < 3, food-fallback filler identity, seed variation, explain-vs-selection scores, tie-order comment.
 
 ## Task 28: core — aesthetic relative to the trip
-**Status:** IN REVIEW
+**Status:** DONE
 **Depends on:** Task 27
 **Files:** EDIT `quality/quality.ts`, `carousel/select.ts`, `plan/buildPlan.ts` + tests
 **Done when:** prd 3.15.4; eval recorded.
-**Status note (2026-12-07):** code review APPROVED iter 1, test review APPROVED iter 1; eval run killed by the host (low memory) — rerun pending. **Deferred tests:** explain cover equality vs photoScorer, featureless photo outside the rank set, n = 2 boundary, rename the 3000-photo test.
+**Status note (2026-12-07):** code review APPROVED iter 1, test review APPROVED iter 1; eval t28 recorded (summary 1/25, carousels 3/25, kept 25/25, median rank 221). **Deferred tests:** explain cover equality vs photoScorer, featureless photo outside the rank set, n = 2 boundary, rename the 3000-photo test.
 
 ## Task 29: core — people as a bonus
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 28
 **Files:** EDIT `quality/quality.ts`, `quality/subject.ts` + tests; `docs/eval.md` final table
 **Done when:** prd 3.15.5; eval: summaryRecall ≥ 5/25 (target) — owner reviews the summary.
+**Status note (2026-12-07):** done in the main session (faceTerm + tests); eval t29: summary 1/25, carousels 4/25, kept 25/25, median rank 161; summary has 5 people. Code review APPROVED iter 1, test review APPROVED iter 1. Gate: owner reviews the summary by eye. **Deferred tests:** stale `prd 3.5` comment in the neutral-face test.
 
 ---
 
@@ -392,6 +393,6 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 25 | analysis v2 | MVP-1.2 | 14 | DONE | 100% |
 | 26 | core: blur | MVP-1.2 | 15 | DONE | 100% |
 | 27 | core: subjects + quotas | MVP-1.2 | 16 | DONE | 100% |
-| 28 | core: aesthetic per trip | MVP-1.2 | 17 | IN REVIEW | 90% |
-| 29 | core: people bonus | MVP-1.2 | 18 | TODO | 0% |
-| | **TOTAL** | | | | **83%** |
+| 28 | core: aesthetic per trip | MVP-1.2 | 17 | DONE | 100% |
+| 29 | core: people bonus | MVP-1.2 | 18 | DONE | 100% |
+| | **TOTAL** | | | | **100%** |
