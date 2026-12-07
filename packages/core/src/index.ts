@@ -16,6 +16,7 @@ export * from './plan/applyOverrides';
 export * from './plan/buildPlan';
 export * from './plan/tripDateRange';
 export * from './quality/aesthetic';
+export * from './quality/identity';
 export * from './quality/normalize';
 export * from './quality/quality';
 export * from './quality/subject';

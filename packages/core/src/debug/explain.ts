@@ -5,9 +5,11 @@
 import {
   analysedItems,
   type BuildPlanInput,
+  keptIdentities,
   photoScorer,
   type PhotoTerms,
 } from '../plan/buildPlan';
+import type { PhotoIdentity } from '../quality/identity';
 import type { PhotoItem } from '../types/media';
 import { type Carousel, type ExcludeReason, SUMMARY_KEY, type TripPlan } from '../types/plan';
 
@@ -25,6 +27,19 @@ export type DebugRole =
   | 'suspect'
   | 'excluded'
   | 'undated';
+
+/**
+ * One detected face of a debug row (prd 3.16.3), aligned with `Faces.boxes`. Never carries the
+ * identity vector (biometric data).
+ */
+export type DebugFace = {
+  /** Normalised box `[x, y, w, h]` as stored (0..1). */
+  readonly box: readonly [number, number, number, number];
+  /** Identity cluster id (stable per input), `null` without identity or for excluded photos. */
+  readonly cluster: number | null;
+  /** The cluster is a trip member (prd 3.16.3). */
+  readonly member: boolean;
+};
 
 /** One photo of the explained plan (prd 3.14.1). */
 export type DebugRow = {
@@ -48,6 +63,8 @@ export type DebugRow = {
    * eval (prd 3.16.1). Never face identity vectors.
    */
   readonly embedding: ReadonlyArray<number> | null;
+  /** Detected faces with their identity cluster (prd 3.16.3); `[]` without features/faces. */
+  readonly faces: ReadonlyArray<DebugFace>;
 };
 
 /** One carousel of the plan in slide order (prd 3.16.1: per-carousel eval checks). */
@@ -97,6 +114,14 @@ function roundEmbedding(e: Float32Array | null): number[] | null {
   return Array.from(e, (v) => Math.round(v * scale) / scale || 0);
 }
 
+function debugFaces(photo: PhotoItem, identity: PhotoIdentity | null): DebugFace[] {
+  const boxes = photo.features?.faces?.boxes ?? [];
+  return boxes.map((b, i) => {
+    const f = identity?.faces[i];
+    return { box: [b.x, b.y, b.w, b.h], cluster: f?.cluster ?? null, member: f?.member ?? false };
+  });
+}
+
 /**
  * Carousels of `plan` in slide order (prd 3.16.1): the summary first (when present), then every
  * chapter that has a carousel, in chapter order.
@@ -123,17 +148,21 @@ export function explainCarousels(plan: TripPlan): DebugCarousel[] {
  * exact quality/cover/terms `buildPlan` used. Takes the whole {@link BuildPlanInput} (not just
  * items) so the sharpness references (P50 tile, P95) are computed over the same photo set as `buildPlan`.
  * Ingest-excluded photos are scored against that same reference. Rows also carry the capture time
- * and the rounded CLIP embedding for the scene-recall eval (prd 3.16.1).
+ * and the rounded CLIP embedding for the scene-recall eval (prd 3.16.1), and the faces with their
+ * identity clusters (prd 3.16.3; clustered over the plan's kept photos like `buildPlan`, identity
+ * vectors themselves are never included).
  *
  * @param input the input `plan` was built from
  * @param plan the plan (overrides may have been applied; roles follow the given plan)
  */
 export function explainPlan(input: BuildPlanInput, plan: TripPlan): DebugRow[] {
   const photos = input.items.filter((i): i is PhotoItem => i.kind === 'photo');
-  const score = photoScorer(analysedItems(input).filter((i): i is PhotoItem => i.kind === 'photo'));
+  const analysed = analysedItems(input).filter((i): i is PhotoItem => i.kind === 'photo');
+  const excluded = new Map(plan.excluded.map((e) => [e.itemId, e]));
+  const identities = keptIdentities(analysed, new Set(excluded.keys())); // prd 3.16.3
+  const score = photoScorer(analysed, identities);
   const roles = planRoles(plan);
   const chapterOf = new Map(plan.chapters.flatMap((ch) => ch.itemIds.map((id) => [id, ch.id])));
-  const excluded = new Map(plan.excluded.map((e) => [e.itemId, e]));
   return photos.map((photo) => {
     const e = excluded.get(photo.id);
     return {
@@ -146,6 +175,7 @@ export function explainPlan(input: BuildPlanInput, plan: TripPlan): DebugRow[] {
       ...score(photo),
       capturedAt: photo.capturedAt,
       embedding: roundEmbedding(photo.features?.embedding ?? null),
+      faces: debugFaces(photo, identities.byId.get(photo.id) ?? null),
     };
   });
 }

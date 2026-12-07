@@ -22,6 +22,7 @@ import {
   type DebugRole,
   type DebugRow,
   SLIDE_MAX_SIMILARITY,
+  type SubjectKind,
 } from '@trip-pack/core';
 
 import type { DebugReport, DebugTarget } from '../src/debug/debugMode';
@@ -64,11 +65,8 @@ const CAROUSEL_ROLES: ReadonlySet<DebugRole> = new Set([
 const SCENE_MAX_DT_MS = 10 * 60_000;
 /** ... with `cosine(embedding) ≥ 0.90` (prd 3.16.1). */
 const SCENE_MIN_COSINE = 0.9;
-/**
- * prd 3.16.3 subject kind of a stranger-dominated photo; added to `SubjectKind` by T33. Compared as
- * a string so the spec compiles before T33 (then `strangerSlides` is always 0).
- */
-const STRANGER_KIND = 'stranger';
+/** prd 3.16.3 subject kind of a stranger-dominated photo (never a carousel candidate). */
+const STRANGER_KIND: SubjectKind = 'stranger';
 
 const baseName = (path: string): string => path.split(/[\\/]/).at(-1) ?? path;
 
@@ -158,7 +156,7 @@ function carouselChecks(carousels: ReadonlyArray<DebugCarousel>, index: Index) {
           : [{ a: baseName(a.relativePath), b: baseName(b.relativePath), cosine: round(cos) }];
       }),
     );
-    const kinds: ReadonlyArray<string | null> = slides.map((r) => r.terms.subjectKind);
+    const kinds: ReadonlyArray<SubjectKind | null> = slides.map((r) => r.terms.subjectKind);
     return {
       key: c.key,
       chapterId: c.chapterId,

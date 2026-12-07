@@ -31,7 +31,8 @@ import {
 } from '../quality/normalize';
 import { aestheticRankNorm } from '../quality/aesthetic';
 import { faceTerm, QUALITY_NO_METRICS, qualityScore } from '../quality/quality';
-import { kindFactor, type SubjectKind, subjectKind } from '../quality/subject';
+import { analyzeIdentities, type TripIdentities } from '../quality/identity';
+import { photoKind, type SubjectKind } from '../quality/subject';
 import { mulberry32, shuffle } from '../rng';
 import type { OffsetResolver } from '../time/localWall';
 import type { SubjectScores, ZeroShotScores } from '../types/features';
@@ -125,9 +126,23 @@ export type PhotoTerms = {
   readonly eyesOpen: number | null;
   /** 0..1, `null` without faces (prd 3.16.4); debug/eval only until T34. */
   readonly jawOpen: number | null;
-  /** Subject kind (prd 3.15.3), `null` without subject scores and qualifying faces. */
+  /** Largest trip-member face area 0..1 (prd 3.16.3); `null` without one or without identities. */
+  readonly memberFace: number | null;
+  /** Largest stranger face area 0..1 among faces with identities (prd 3.16.3); `null` without one. */
+  readonly strangerFace: number | null;
+  /** Largest face area without identity 0..1 (prd 3.16.3); `null` without one or without clustering. */
+  readonly unknownFace: number | null;
+  /**
+   * Faceless people (prd 3.16.3): `subject.people ≥ 0.35` without a member or deciding face in a
+   * trip with members — not `people`, kind factor × 0.7.
+   */
+  readonly facelessPeople: boolean;
+  /** Subject kind (prd 3.15.3, 3.16.3), `null` without subject scores and qualifying faces. */
   readonly subjectKind: SubjectKind | null;
-  /** Penalty factor of `subjectKind` applied to cover and MMR quality (prd 3.15.3); 1 for `null`. */
+  /**
+   * Penalty factor applied to cover and MMR quality (prd 3.15.3), incl. the 0.7 stranger-beside-
+   * member factor (prd 3.16.3); 1 for `null`.
+   */
   readonly kindFactor: number;
 };
 
@@ -146,8 +161,14 @@ export type PhotoScore = {
  * used by quality and `blurry`), P95 of `sharpness` (prd 3.3, debug term only) and the aesthetic
  * ranking (prd 3.15.4, used by quality and cover). The returned function gives quality (prd 3.5),
  * cover (prd 3.7.2, prd 3.15.4, kind-weighted per prd 3.15.3) and the raw terms of any photo.
+ * The subject kind uses the trip-member view of the photo from `identities` (prd 3.16.3; see
+ * {@link keptIdentities}); a photo not in it (excluded) or `identities = null` gets the prd 3.15.3
+ * kind. Quality never depends on `identities`.
  */
-export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem) => PhotoScore {
+export function photoScorer(
+  photos: ReadonlyArray<PhotoItem>,
+  identities: TripIdentities | null = null,
+): (photo: PhotoItem) => PhotoScore {
   const p95 = sharpnessP95(photos.map((p) => p.features?.sharpness ?? null)); // prd 3.3
   const p50 = sharpnessTileP50(photos.map((p) => p.features?.sharpnessTileMax ?? null)); // prd 3.15.2
   const aestheticNorm = aestheticRankNorm(photos.map((p) => p.features?.aesthetic ?? null)); // prd 3.15.4
@@ -158,8 +179,8 @@ export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem
     const quality = f === null ? QUALITY_NO_METRICS : qualityScore(f, subjectSharp, aesthetic);
     const faces = f?.faces ?? null;
     const hasFace = faces !== null && faces.count > 0;
-    const kind = subjectKind(f); // prd 3.15.3
-    const factor = kindFactor(kind);
+    const identity = identities?.byId.get(photo.id) ?? null;
+    const { kind, factor, facelessPeople } = photoKind(f, identity); // prd 3.15.3, 3.16.3
     return {
       quality,
       cover: coverScore({ quality, aesthetic, kindFactor: factor }),
@@ -179,11 +200,30 @@ export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem
         smile: hasFace ? faces.smile : null,
         eyesOpen: hasFace ? faces.eyesOpen : null,
         jawOpen: hasFace ? faces.jawOpen : null,
+        memberFace: identity?.memberFace ?? null,
+        strangerFace: identity?.strangerFace ?? null,
+        unknownFace: identity?.unknownFace ?? null,
+        facelessPeople,
         subjectKind: kind,
         kindFactor: factor,
       },
     };
   };
+}
+
+/**
+ * Trip members and strangers (prd 3.16.3) over the kept photos: `photos` (all analysed photos,
+ * in item order) minus `excludedIds`. The full clustering is memoised by
+ * {@link analyzeIdentities}, so `buildPlan` and `explainPlan` over the same features cluster once.
+ */
+export function keptIdentities(
+  photos: ReadonlyArray<PhotoItem>,
+  excludedIds: ReadonlySet<string>,
+): TripIdentities {
+  return analyzeIdentities(
+    photos.map((p) => ({ id: p.id, faces: p.features?.faces ?? null })),
+    excludedIds,
+  );
 }
 
 /** Analysable items of the plan input: `items` minus ingest exclusions (prd 2.3). */
@@ -258,10 +298,15 @@ function markNearDuplicates(states: ReadonlyArray<PhotoState>, restoredIds: Read
   return result;
 }
 
-/** Selection inputs of one photo, incl. its subject kind and factor (prd 3.15.3). */
-function toCandidate(s: PhotoState, order: number, tieRank: number): CarouselCandidate {
+/** Selection inputs of one photo, incl. its subject kind and factor (prd 3.15.3, 3.16.3). */
+function toCandidate(
+  s: PhotoState,
+  order: number,
+  tieRank: number,
+  identities: TripIdentities,
+): CarouselCandidate {
   const f = s.photo.features;
-  const kind = subjectKind(f);
+  const { kind, factor } = photoKind(f, identities.byId.get(s.photo.id) ?? null);
   return {
     id: s.photo.id,
     order,
@@ -271,7 +316,7 @@ function toCandidate(s: PhotoState, order: number, tieRank: number): CarouselCan
     dHash: f?.dHash ?? null,
     tieRank,
     kind,
-    kindFactor: kindFactor(kind),
+    kindFactor: factor,
   };
 }
 
@@ -287,6 +332,7 @@ type Context = {
 function buildContext(
   states: ReadonlyArray<PhotoState>,
   dups: ReadonlyArray<NearDuplicate>,
+  identities: TripIdentities,
   seed: number,
   carouselSize: number,
 ): Context {
@@ -301,7 +347,7 @@ function buildContext(
   const candidates = new Map(
     states.map((s) => [
       s.photo.id,
-      toCandidate(s, order.get(s.photo.id) ?? 0, tieRank.get(s.photo.id) ?? 0),
+      toCandidate(s, order.get(s.photo.id) ?? 0, tieRank.get(s.photo.id) ?? 0, identities),
     ]),
   );
   const dupsOf = new Map<string, string[]>();
@@ -313,10 +359,14 @@ function buildContext(
   return { states: byId, candidates, dupsOf, carouselSize };
 }
 
-/** Kept photo ids usable on generation: not an uncleared suspect, not restored (prd 3.7.0). */
+/**
+ * Kept photo ids usable on generation: not an uncleared suspect, not restored (prd 3.7.0), not a
+ * `stranger` photo (prd 3.16.3: it stays an alternate).
+ */
 function isGenerationCandidate(ctx: Context, id: string): boolean {
   const s = ctx.states.get(id);
-  return s !== undefined && !s.suspect && !s.restored;
+  if (s === undefined || s.suspect || s.restored) return false;
+  return ctx.candidates.get(id)?.kind !== 'stranger';
 }
 
 function candidatesOf(ctx: Context, ids: ReadonlyArray<string>): CarouselCandidate[] {
@@ -335,19 +385,21 @@ function toCarousel(ctx: Context, ids: ReadonlyArray<string>): Carousel | null {
   return first === undefined ? null : { coverId: first.itemId, slides };
 }
 
-/** Chapter with carousel (prd 3.7) and alternates (prd 3.7.5); `< 3` photos → none (prd 3.6.5). */
+/**
+ * Chapter with carousel (prd 3.7) and alternates (prd 3.7.5); `< 3` photos → neither (prd 3.6.5).
+ * A chapter eligible for a carousel whose candidates were all filtered out (e.g. all `stranger`,
+ * prd 3.16.3) gets no carousel but still lists its alternates.
+ */
 function fillChapter(ctx: Context, draft: ChapterDraft): Chapter {
   const { id, title, place, dateFrom, dateTo, itemIds, videoIds } = draft;
   const base = { id, title, place, dateFrom, dateTo, itemIds, videoIds };
-  const picked = draft.hasCarousel
-    ? selectChapterCarousel(candidatesOf(ctx, draft.itemIds), ctx.carouselSize)
-    : [];
+  if (!draft.hasCarousel) return { ...base, carousel: null, alternates: [] }; // prd 3.6.5
+  const picked = selectChapterCarousel(candidatesOf(ctx, draft.itemIds), ctx.carouselSize);
   const carousel = toCarousel(
     ctx,
     picked.map((c) => c.id),
   );
-  if (carousel === null) return { ...base, carousel: null, alternates: [] };
-  const slideIds = new Set(carousel.slides.map((s) => s.itemId));
+  const slideIds = new Set(carousel?.slides.map((s) => s.itemId) ?? []);
   const altIds = [
     ...draft.itemIds.filter((id) => !slideIds.has(id) && ctx.states.get(id)?.suspect !== true),
     ...draft.itemIds.flatMap((id) => ctx.dupsOf.get(id) ?? []),
@@ -418,7 +470,9 @@ function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
 /**
  * Builds the TripPlan (prd 2.3) from analysed items: P50 tile sharpness (prd 3.15.2) → quality (prd 3.5) → junk
  * and suspects (prd 3.3) → near-duplicates over dated kept photos (prd 3.4) → chapters
- * (prd 3.6) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b).
+ * (prd 3.6) → trip members and strangers over the kept photos (prd 3.16.3) → chapter carousels
+ * and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b). `stranger` photos are no carousel
+ * candidates but stay in the chapter and summary alternates.
  * Overrides applied here: `restored` (prd 3.11.3: the item is kept but is not a carousel
  * candidate — it lands in its chapter's alternates), `clearedSuspects` (regular kept photo) and
  * `confirmedSuspects` (→ `excluded` `document`). Videos join chapters, never carousels.
@@ -440,7 +494,8 @@ export function buildPlan(input: BuildPlanInput): TripPlan {
     },
   );
   const { carouselSize, look, seed } = input.settings;
-  const ctx = buildContext(states, dups, seed, carouselSize);
+  const identities = keptIdentities(photos, excludedIds); // prd 3.16.3
+  const ctx = buildContext(states, dups, identities, seed, carouselSize);
   const chapters = drafts.map((d) => fillChapter(ctx, d));
   return parseTripPlan({
     version: 1,

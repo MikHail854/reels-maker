@@ -313,6 +313,18 @@ recognition; carousel length 3–10.
      A photo whose largest face is a stranger (≥ 1 %) and with no member face ≥ 1 % is kind `stranger`: excluded from carousel candidates
      (stays an alternate, not `excluded`). A photo with a member face and a stranger face ≥ 50 % of the largest member face area gets
      `kindFactor` 0.7.
+   - Faceless people (owner decision 2026-12-07, after the trip A face sheet: strangers in picks are mostly shot from behind or far
+     away, no face to recognise). In a trip with ≥ 1 member cluster, a photo with `subject.people ≥ 0.35` but no member face of any
+     size and no unidentified face ≥ 1 % is not `people`: its kind is the argmax of the other subject labels and its `kindFactor`
+     × 0.7. A member face < 1 % (full-body shot of a member) keeps the `people` kind via `subject.people`.
+     The same applies when `subject.people < 0.35` but `people` is still the argmax label (owner decision 2026-12-07), so the rule has
+     no step at 0.35.
+   - An unidentified face (identity `null`) ≥ 1 % that is at least as large as the largest stranger face keeps the 3.15.3 rule for
+     that photo (`people`), so an unaligned large face never makes the photo `stranger`.
+   - No members → no strangers (owner decision 2026-12-07): in a trip without any member cluster (small selection, everyone in
+     1–2 photos) no photo is `stranger`; a stranger face ≥ 1 % counts like an unidentified face (`people`, 3.15.3).
+   - A `stranger` photo has `KIND_FACTOR` 0.5: it only orders alternates and debug covers (never a slide). In a chapter where no
+     candidate is left (all `stranger`), the chapter still lists its alternates.
 4. **Aesthetic v2 (replaces the 3.15.4 input, keeps the rank normalisation).** Analysis v3 adds `aestheticPrompt`: softmax(logit 100) of the
    CLIP image embedding over two prompt sets — good ("a stunning professional travel photograph", "a beautiful well-composed photo",
    "an award-winning landscape photo", "a flattering portrait photo") vs bad ("an awkward unflattering snapshot", "a boring cluttered photo",

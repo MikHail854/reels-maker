@@ -34,6 +34,7 @@ import {
   isAppError,
   type Look,
   type PlanOverrides,
+  resetIdentityMemo,
   type TripPlan,
   tripSettingsSchema,
 } from '@trip-pack/core';
@@ -246,12 +247,16 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       }
     }
 
-    /** Aborts the run in flight (its late result is ignored) and releases resources. */
+    /**
+     * Aborts the run in flight (its late result is ignored), releases resources and drops core's
+     * memoised face clustering of the previous trip.
+     */
     function stopRun(): void {
       runId++;
       controller?.abort();
       controller = null;
       releaseResources();
+      resetIdentityMemo(); // prd 3.16.3: drop the last trip's face clustering (identity vectors)
       dismissed = new Set();
     }
 

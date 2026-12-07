@@ -7,6 +7,7 @@ import {
   buildPlan,
   type BuildPlanInput,
   type Chapter,
+  FACE_IDENTITY_DIM,
   type MediaItem,
   mulberry32,
   type PhotoItem,
@@ -21,11 +22,13 @@ import {
   embeddingWithCosine,
   makeDistinctPhotos,
   makeExcluded,
+  makeFaces,
   makeFeatures,
   makeOverrides,
   makePhoto,
   makeVideo,
   resetFactories,
+  unitVector,
 } from './factories';
 
 const DAY_MS = 86_400_000;
@@ -350,6 +353,73 @@ describe('buildPlan — subject kinds (prd 3.15.3)', () => {
     expect(JSON.stringify(buildPlan(input(photos, { settings })))).toBe(
       JSON.stringify(buildPlan(input(photos, { settings }))),
     );
+  });
+});
+
+/** One 9 % face whose identity is the unit vector along `axis`, or `null` (prd 3.16.3). */
+function faceOf(axis: number | null) {
+  return makeFaces({
+    boxes: [{ x: 0.3, y: 0.2, w: 0.3, h: 0.3 }],
+    identities: [axis === null ? null : Array.from(unitVector(axis, FACE_IDENTITY_DIM))],
+  });
+}
+
+/**
+ * Two days of 6 distinct photos; day 1: photos 1–3 show the trip member (identity axis 1, 3
+ * photos), photo 0 — the best cover — only a one-off face (axis 2 or `null` identity).
+ */
+function strangerTrip(strangerAxis: number | null): [PhotoItem[], PhotoItem[]] {
+  const [day1, day2] = twoDays();
+  const faces = (i: number) => (i === 0 ? faceOf(strangerAxis) : i <= 3 ? faceOf(1) : null);
+  return [day1.map((p, i) => withFeatures(p, { faces: faces(i) })), day2];
+}
+
+describe('buildPlan — trip members and strangers (prd 3.16.3)', () => {
+  // prd 3.16.3: a stranger photo is no carousel candidate but stays an alternate
+  it('keeps a stranger photo out of the slides and lists it among the alternates', () => {
+    const [day1, day2] = strangerTrip(2);
+    const stranger = day1[0]?.id ?? '';
+
+    const plan = buildPlan(input([...day1, ...day2]));
+
+    expect(slideIds(plan.chapters[0])).not.toContain(stranger);
+    expect(plan.chapters[0]?.alternates).toContain(stranger);
+    expect(plan.summary?.carousel.slides.map((s) => s.itemId)).not.toContain(stranger);
+    expect(plan.summary?.alternates).toContain(stranger);
+    expect(plan.excluded.map((e) => e.itemId)).not.toContain(stranger);
+  });
+
+  // prd 3.16.3 per-photo fallback: no identity on the photo → prd 3.15.3 face rule
+  it('keeps the best photo as the cover when its face has no identity', () => {
+    const [day1, day2] = strangerTrip(null);
+
+    const plan = buildPlan(input([...day1, ...day2]));
+
+    expect(plan.chapters[0]?.carousel?.coverId).toBe(day1[0]?.id);
+  });
+
+  // prd 3.16.3: all candidates `stranger` → no carousel, the chapter still lists its alternates
+  it('lists every photo of an all-stranger chapter as an alternate and builds no carousel', () => {
+    const [day1, day2] = twoDays();
+    const strangers = day1.map((p, i) => withFeatures(p, { faces: faceOf(10 + i) }));
+    const members = day2.map((p, i) => withFeatures(p, { faces: i <= 2 ? faceOf(1) : null }));
+
+    const plan = buildPlan(input([...strangers, ...members]));
+
+    const chapter = chapterOf(plan, strangers[0]?.id ?? '');
+    expect(chapter?.carousel).toBeNull();
+    expect([...(chapter?.alternates ?? [])].sort()).toEqual(strangers.map((p) => p.id).sort());
+    expect(plan.excluded).toEqual([]);
+  });
+
+  // prd 3.16.3: no members → no strangers; a one-off face counts like an unidentified face
+  it('keeps a one-off face photo as the cover when the trip has no members', () => {
+    const [day1, day2] = twoDays();
+    const withFace = day1.map((p, i) => (i === 0 ? withFeatures(p, { faces: faceOf(2) }) : p));
+
+    const plan = buildPlan(input([...withFace, ...day2]));
+
+    expect(plan.chapters[0]?.carousel?.coverId).toBe(day1[0]?.id);
   });
 });
 

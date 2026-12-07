@@ -239,6 +239,10 @@ describe('explainPlan', () => {
       smile: null,
       eyesOpen: null,
       jawOpen: null,
+      memberFace: null,
+      strangerFace: null,
+      unknownFace: null,
+      facelessPeople: false,
       subjectKind: null,
       kindFactor: 1,
     });
@@ -354,6 +358,113 @@ describe('explainPlan', () => {
     const row = rowOf(explainPlan(data, buildPlan(data)), photo.id);
 
     expect(row?.embedding).toEqual(Array.from(unitVector(2)));
+  });
+});
+
+/** Identity vector along `axis` (prd 3.16.3). */
+function identityOf(axis: number): number[] {
+  return Array.from(unitVector(axis, FACE_IDENTITY_DIM));
+}
+
+describe('explainPlan — trip members and strangers (prd 3.16.3)', () => {
+  /** 6 photos; photos 0–2 show the member (axis 1); photo 3 the member and a stranger (axis 2). */
+  function memberTrip(strangerBox = { x: 0.6, y: 0.1, w: 0.15, h: 0.2 }) {
+    const member = { x: 0.1, y: 0.1, w: 0.2, h: 0.2 };
+    const photos = makeDistinctPhotos(6, BASE_TIME_MS).map((p, i) => {
+      if (i <= 2)
+        return withFeatures(p, {
+          faces: makeFaces({ boxes: [member], identities: [identityOf(1)] }),
+        });
+      if (i === 3) {
+        const faces = makeFaces({
+          boxes: [member, strangerBox],
+          identities: [identityOf(1), identityOf(2)],
+        });
+        return withFeatures(p, { faces });
+      }
+      return p;
+    });
+    return { photos, data: input(photos) };
+  }
+
+  // prd 3.16.3: debug faces aligned with boxes, cluster ids and membership
+  it('reports each face box with its cluster and membership', () => {
+    const { photos, data } = memberTrip();
+
+    const rows = explainPlan(data, buildPlan(data));
+
+    expect(rowOf(rows, photos[3]?.id)?.faces).toEqual([
+      { box: [0.1, 0.1, 0.2, 0.2], cluster: 0, member: true },
+      { box: [0.6, 0.1, 0.15, 0.2], cluster: 1, member: false },
+    ]);
+    expect(rowOf(rows, photos[5]?.id)?.faces).toEqual([]);
+  });
+
+  // prd 3.16.3: memberFace / strangerFace in terms, 0.7 factor (stranger 0.03 ≥ 50 % of 0.04)
+  it('reports member and stranger face areas and the 0.7 kind factor', () => {
+    const { photos, data } = memberTrip();
+
+    const row = rowOf(explainPlan(data, buildPlan(data)), photos[3]?.id);
+
+    expect(row?.terms.memberFace).toBeCloseTo(0.04, 12);
+    expect(row?.terms.strangerFace).toBeCloseTo(0.03, 12);
+    expect(row?.terms.subjectKind).toBe('people');
+    expect(row?.terms.kindFactor).toBeCloseTo(0.7, 12);
+  });
+
+  // prd 3.16.3: largest face a stranger, no member face → kind `stranger`, still an alternate
+  it('reports a stranger-only photo as kind stranger with role alternate', () => {
+    const { photos } = memberTrip();
+    const strangerOnly = withFeatures(photos[4] as PhotoItem, {
+      faces: makeFaces({ identities: [identityOf(3)] }),
+    });
+    const all = photos.map((p, i) => (i === 4 ? strangerOnly : p));
+    const data = input(all);
+
+    const row = rowOf(explainPlan(data, buildPlan(data)), strangerOnly.id);
+
+    expect(row?.terms.subjectKind).toBe('stranger');
+    expect(row?.role).toBe('alternate');
+  });
+
+  // prd 3.16.3: faceless people in a trip with members — other argmax label, factor 0.7
+  it('reports a faceless people photo with the other argmax kind and factor 0.7', () => {
+    const { photos } = memberTrip();
+    const subject = {
+      people: 0.6,
+      landscape: 0.3,
+      city: 0.1,
+      food: 0,
+      interior: 0,
+      utility: 0,
+      nightlife: 0,
+      animal: 0,
+    };
+    const faceless = withFeatures(photos[5] as PhotoItem, { faces: null, subject });
+    const data = input(photos.map((p, i) => (i === 5 ? faceless : p)));
+
+    const row = rowOf(explainPlan(data, buildPlan(data)), faceless.id);
+
+    expect(row?.terms).toMatchObject({
+      facelessPeople: true,
+      subjectKind: 'landscape',
+      unknownFace: null,
+    });
+    expect(row?.terms.kindFactor).toBeCloseTo(0.7, 12);
+  });
+
+  // prd 3.16.3: excluded photos are not clustered
+  it('reports no cluster for the faces of an excluded photo', () => {
+    const { photos } = memberTrip();
+    const dark = withFeatures(photos[0] as PhotoItem, { exposure: 0.05 });
+    const all = photos.map((p, i) => (i === 0 ? dark : p));
+    const data = input(all);
+
+    const row = rowOf(explainPlan(data, buildPlan(data)), dark.id);
+
+    expect(row?.role).toBe('excluded');
+    expect(row?.faces).toEqual([{ box: [0.1, 0.1, 0.2, 0.2], cluster: null, member: false }]);
+    expect(row?.terms.memberFace).toBeNull();
   });
 });
 

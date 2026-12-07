@@ -109,6 +109,7 @@ The eval also writes the full debug report next to `EVAL_OUT` as `<name>.rows.js
 | 2026-12-07 | T29 re-score (eval v2, T30) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | 0.04 (1/25) | 0.20 (5/25) | 5 of 11 (7 pairs) |
 | 2026-12-07 | T31 (no near-identical slides) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 11 |
 | 2026-12-07 | T32 (analysis v3, cold; features not scored yet) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 11 |
+| 2026-12-07 | T33 (members and strangers, t33b) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 11 (strangerSlides 0) |
 
 Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 395 kept; 102 chapter slides + 10 summary slides):
 - The summary is 7 food photos + 3 landscapes, no people — reproduces the owner's complaint.
@@ -128,3 +129,7 @@ aesthetic flattens the score spread; summary = 3 people, 4 landscape, 1 food, 1 
 After T29 (prd 3.15.5): summary = 5 people (cover is a people shot), 2 landscape, 1 food, 1 cat, 1 night decor; carousels 4/25;
 median rank 221 → 161, 7 golden photos in the top 60. Exact summaryRecall stays 1/25 (target 5/25 not met by exact file) —
 the owner reviews the summary by eye.
+After T33 (prd 3.16.3, t33b): 284 detected faces, 85 clustered (199 without a cluster: excluded photo, < 0.3 % of the frame or unaligned), 4 clusters,
+2 trip members (62 and 20 faces). Contact sheet per cluster: both member clusters pure (the owner; the companion) — accuracy gate
+(purity ≥ 90 %) passed. strangerSlides 0 in all 11 carousels; scene recall unchanged; median rank 161 → 164. Summary = 5 people,
+2 landscape, 1 food, 1 cat, 1 night decor.
