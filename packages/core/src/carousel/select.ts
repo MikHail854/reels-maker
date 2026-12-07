@@ -22,6 +22,13 @@ export const COVER_WEIGHT_QUALITY = 0.65; // prd 3.7.2, 3.15.4
 export const MMR_LAMBDA = 0.6; // prd 3.7.3, prd 3.7b.6
 /** Bits of a dHash (similarity fallback `1 − hamming / 64`). */
 const DHASH_BITS = 64; // prd 3.7.3
+/**
+ * A candidate whose embedding cosine to any chosen slide is at or above this is skipped as a
+ * near-identical slide, whatever the capture-time gap. Initial value; calibrated on trip A.
+ */
+export const SLIDE_MAX_SIMILARITY = 0.88; // prd 3.16.2
+/** Without embeddings: a candidate within this dHash Hamming distance of a slide is skipped. */
+export const SLIDE_MAX_HAMMING = 12; // prd 3.16.2
 
 /** A photo that may become a slide, with everything selection needs. */
 export type CarouselCandidate = {
@@ -80,15 +87,51 @@ function hamming64(a: bigint, b: bigint): number {
  * same dimension, else `1 − hamming(dHash) / 64`, else 0 (nothing to compare).
  */
 export function similarity(a: CarouselCandidate, b: CarouselCandidate): number {
+  return slideSimilarity(a, b).sim;
+}
+
+/**
+ * MMR similarity (prd 3.7.3) and the near-identical verdict (prd 3.16.2) from one comparison, so
+ * selection computes each embedding dot product once.
+ */
+function slideSimilarity(
+  a: CarouselCandidate,
+  b: CarouselCandidate,
+): { readonly sim: number; readonly tooSimilar: boolean } {
+  const cos = embeddingCosine(a, b);
+  if (cos !== null) return { sim: cos, tooSimilar: cos >= SLIDE_MAX_SIMILARITY };
+  if (a.dHash !== null && b.dHash !== null) {
+    const h = hamming64(a.dHash, b.dHash);
+    return { sim: 1 - h / DHASH_BITS, tooSimilar: h <= SLIDE_MAX_HAMMING };
+  }
+  return { sim: 0, tooSimilar: false };
+}
+
+/** Cosine of two L2-normalized embeddings, `null` when either is missing or dimensions differ. */
+function embeddingCosine(a: CarouselCandidate, b: CarouselCandidate): number | null {
   const ea = a.embedding;
   const eb = b.embedding;
-  if (ea !== null && eb !== null && ea.length === eb.length) {
-    let sum = 0;
-    for (let i = 0; i < ea.length; i++) sum += (ea[i] as number) * (eb[i] as number);
-    return sum;
-  }
-  if (a.dHash !== null && b.dHash !== null) return 1 - hamming64(a.dHash, b.dHash) / DHASH_BITS;
-  return 0;
+  if (ea === null || eb === null || ea.length !== eb.length) return null;
+  let sum = 0;
+  for (let i = 0; i < ea.length; i++) sum += (ea[i] as number) * (eb[i] as number);
+  return sum;
+}
+
+/**
+ * Near-identical slides (prd 3.16.2): `cosine(embedding) ≥ SLIDE_MAX_SIMILARITY` when both have
+ * embeddings of the same dimension, else `hamming(dHash) ≤ SLIDE_MAX_HAMMING`, else `false`.
+ * No capture-time window (unlike near-dup grouping, prd 3.4).
+ */
+export function tooSimilarSlides(a: CarouselCandidate, b: CarouselCandidate): boolean {
+  return slideSimilarity(a, b).tooSimilar;
+}
+
+/** `true` when `c` is not near-identical to any of `slides` (prd 3.16.2). */
+export function distinctFromSlides(
+  c: CarouselCandidate,
+  slides: ReadonlyArray<CarouselCandidate>,
+): boolean {
+  return !slides.some((s) => tooSimilarSlides(c, s));
 }
 
 /** Cover order: higher cover score first; tie → earliest. */
@@ -110,9 +153,11 @@ export function pickCover<T extends CarouselCandidate>(
 
 /**
  * Greedy MMR (prd 3.7.3, prd 3.15.3): repeatedly takes
- * `argmax(λ·quality·kindFactor − (1 − λ)·maxSim(c, selected))` from `pool` until `count` more are picked or nothing is takeable. Exact score ties go to the
- * lower `tieRank` (seeded, prd 2.1). `canTake(c, picked)` filters candidates (per-chapter cap of
- * the summary, prd 3.7b.6); `picked` is everything selected so far, seed included.
+ * `argmax(λ·quality·kindFactor − (1 − λ)·maxSim(c, selected))` from `pool` until `count` more are
+ * picked or nothing is takeable. Exact score ties go to the lower `tieRank` (seeded, prd 2.1).
+ * A candidate near-identical to any picked one is never taken (prd 3.16.2, {@link tooSimilarSlides}).
+ * `canTake(c, picked)` filters candidates further (per-chapter cap of the summary, prd 3.7b.6);
+ * `picked` is everything selected so far, seed included.
  *
  * @param selected already selected candidates (at least the cover); not in `pool`
  * @returns the newly picked candidates in pick order
@@ -123,17 +168,25 @@ export function mmrSelect<T extends CarouselCandidate>(
   count: number,
   canTake: CanTake<T> = () => true,
 ): T[] {
-  const maxSim = pool.map((c) =>
-    selected.reduce((m, s) => Math.max(m, similarity(c, s)), -Infinity),
-  );
+  const maxSim = pool.map(() => -Infinity);
+  // taken: 0 = free, 1 = picked, 2 = near-identical to a picked one (prd 3.16.2)
   const taken = new Uint8Array(pool.length);
+  const observe = (pick: CarouselCandidate) => {
+    pool.forEach((c, i) => {
+      if (taken[i] !== 0) return;
+      const { sim, tooSimilar } = slideSimilarity(c, pick);
+      if (tooSimilar) taken[i] = 2;
+      else maxSim[i] = Math.max(maxSim[i] ?? -Infinity, sim);
+    });
+  };
+  selected.forEach(observe);
   const picked = [...selected];
   const result: T[] = [];
   while (result.length < count) {
     let best = -1;
     let bestScore = -Infinity;
     pool.forEach((c, i) => {
-      if (taken[i] === 1 || !canTake(c, picked)) return;
+      if (taken[i] !== 0 || !canTake(c, picked)) return;
       const score = MMR_LAMBDA * c.quality * c.kindFactor - (1 - MMR_LAMBDA) * (maxSim[i] ?? 0);
       const tie = best >= 0 && score === bestScore && c.tieRank < (pool[best] as T).tieRank;
       if (score > bestScore || tie) {
@@ -146,9 +199,7 @@ export function mmrSelect<T extends CarouselCandidate>(
     taken[best] = 1;
     picked.push(pick);
     result.push(pick);
-    pool.forEach((c, i) => {
-      if (taken[i] === 0) maxSim[i] = Math.max(maxSim[i] ?? -Infinity, similarity(c, pick));
-    });
+    observe(pick);
   }
   return result;
 }
@@ -194,6 +245,7 @@ function weakestFirst(a: CarouselCandidate, b: CarouselCandidate): number {
  * replaces the non-cover, non-people slide with the lowest cover score (tie → latest) by the best
  * not-yet-selected `people` candidate by cover score (tie → earliest) that passes `canTake`
  * against the remaining slides; when `canTake` blocks them all, the best one is used anyway.
+ * A `people` candidate near-identical to a remaining slide is never used (prd 3.16.2).
  * Stops when there is nothing left to swap.
  *
  * @returns the new non-cover slides (unordered)
@@ -209,12 +261,13 @@ export function ensurePeople<T extends CarouselCandidate>(
   const count = () => [cover, ...slides].filter((c) => c.kind === 'people').length;
   while (count() < min) {
     const victim = slides.filter((c) => c.kind !== 'people').sort(weakestFirst)[0];
+    if (victim === undefined) break;
     const inSlides = new Set<T>([cover, ...slides]);
-    const people = candidates
-      .filter((c) => c.kind === 'people' && !inSlides.has(c))
-      .sort(compareCover);
-    if (victim === undefined || people[0] === undefined) break;
     const others = [cover, ...slides.filter((c) => c !== victim)];
+    const people = candidates
+      .filter((c) => c.kind === 'people' && !inSlides.has(c) && distinctFromSlides(c, others))
+      .sort(compareCover);
+    if (people[0] === undefined) break;
     const pick = people.find((c) => canTake(c, others)) ?? people[0];
     slides[slides.indexOf(victim)] = pick;
   }
@@ -225,7 +278,9 @@ export function ensurePeople<T extends CarouselCandidate>(
  * Chapter carousel (prd 3.7.1–3.7.4, prd 3.15.3): `N = min(carouselSize, candidates)`; cover by
  * the kind-weighted cover score (tie → earliest); the rest by greedy MMR with kind caps (food
  * `ceil(N / 4)`, utility 1; filled ignoring the caps when short); at least 2 `people` slides when
- * the chapter has ≥ 2 `people` candidates and N ≥ 3; cover first, then chronological.
+ * the chapter has ≥ 2 `people` candidates and N ≥ 3; no slide near-identical to another
+ * (prd 3.16.2: the carousel is shorter than N when too few distinct candidates remain); cover
+ * first, then chronological.
  *
  * @param candidates the chapter's candidates (kept photos minus uncleared suspects, prd 3.7.0)
  * @returns the slides in order (empty when there are no candidates)

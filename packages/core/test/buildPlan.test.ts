@@ -18,6 +18,7 @@ import {
 } from '../src/index';
 import {
   BASE_TIME_MS,
+  embeddingWithCosine,
   makeDistinctPhotos,
   makeExcluded,
   makeFeatures,
@@ -161,6 +162,26 @@ describe('buildPlan — junk, duplicates and suspects', () => {
 
     expect(plan.excluded).toEqual([{ itemId: dark.id, reason: 'dark' }]);
     expect(chapterOf(plan, dark.id)).toBeUndefined();
+  });
+
+  // prd 3.16.2, prd 3.7.5
+  it('offers a near-identical photo minutes after a slide as an alternate, not a slide', () => {
+    const photos = makeDistinctPhotos(6, BASE_TIME_MS);
+    const first = photos[0] as PhotoItem;
+    // 3 min after the cover: outside the 60 s near-dup window (prd 3.4.1), cosine 0.9 < 0.93
+    const similar = withFeatures(photos[3] as PhotoItem, {
+      embedding: embeddingWithCosine(first.features?.embedding ?? new Float32Array(8), 0.9, 7),
+    });
+    const items = [...photos.slice(0, 3), similar, ...photos.slice(4)];
+
+    const plan = buildPlan(
+      input(items, { settings: { carouselSize: 6, look: 'natural', seed: 7 } }),
+    );
+
+    expect(plan.excluded).toEqual([]);
+    expect(slideIds(plan.chapters[0])).toHaveLength(5);
+    expect(slideIds(plan.chapters[0])).not.toContain(similar.id);
+    expect(plan.chapters[0]?.alternates).toEqual([similar.id]);
   });
 
   // prd 3.4.4, prd 3.7.5

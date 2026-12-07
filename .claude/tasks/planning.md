@@ -227,6 +227,17 @@ so the following core steps re-run on the cache.
 - **Aesthetic probe (T34):** offline on the v3 rows dump (Python in the scratchpad, no user data in the repo): LAION rank vs prompt rank vs
   mean, ± awkward-face penalty; metric = golden scene-aware median rank and golden count in the top 50.
 - **Floors (T35)** and **slide similarity (T31)** calibrated on trip A dumps; numbers recorded here.
+- **Slide similarity calibration (T31, trip A, t29v2 dump):** slide-vs-candidate pairs with Δt > 1 min, contact sheets of 8 random
+  pairs per band. `SLIDE_MAX_SIMILARITY = 0.88` kept.
+
+  | Cosine band | Pairs | Verdict |
+  |---|---|---|
+  | 0.82–0.85 | 75 | different shots (other subject/framing); keep both |
+  | 0.85–0.88 | 28 | same place, different shot (pier vs umbrella, sunset vs boat); keep both |
+  | 0.88–0.91 | 14 | near-identical: same pose 1–5 min apart, same selfie, same dish, same lagoon view; skip |
+  | 0.91–0.94 | 2 | near-identical; skip |
+
+  Eval: similar slide pairs 7 (5 of 11 carousels) → 0; scene recall unchanged (summary 1/25, carousels 5/25).
 - Files: `apps/web/e2e/eval.spec.ts`, `packages/core/src/debug/explain.ts`; `packages/core/src/carousel/{select,summary,order}.ts` (new
   `order.ts`); `packages/core/src/quality/{subject,aesthetic,quality,identity}.ts` (new `identity.ts`); `packages/core/src/types/features.ts`;
   `packages/analysis-web/src/faces/*`, `packages/analysis-web/src/embedding/*`; `tools/ml/{prompts_src.json,build_prompts.py,

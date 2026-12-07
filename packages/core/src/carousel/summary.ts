@@ -18,6 +18,7 @@ import {
 import {
   type CarouselCandidate,
   compareCover,
+  distinctFromSlides,
   ensurePeople,
   mmrSelectCapped,
   pickCover,
@@ -51,8 +52,9 @@ function byChapter<T extends SummaryCandidate>(candidates: ReadonlyArray<T>): T[
 /**
  * Coverage pass (prd 3.7b.5, prd 3.15.3): chapters sorted by their best candidate's cover score
  * desc (tie → earlier best); each not yet represented chapter contributes its best candidate that
- * fits the kind `caps` (the slides so far, cover included, count toward them) while there are
- * fewer than `n` slides; a chapter with no fitting candidate is skipped. The cover's chapter is
+ * fits the kind `caps` (the slides so far, cover included, count toward them) and is not
+ * near-identical to a slide so far (prd 3.16.2) while there are fewer than `n` slides; a chapter
+ * with no fitting candidate is skipped. The cover's chapter is
  * already represented.
  */
 function coveragePass<T extends SummaryCandidate>(
@@ -66,7 +68,9 @@ function coveragePass<T extends SummaryCandidate>(
   for (const group of ranked) {
     if (picked.length >= n) break;
     if (group[0]?.chapterIndex === cover.chapterIndex) continue;
-    const fit = group.find((c) => fitsKindCaps(c.kind, picked, caps));
+    const fit = group.find(
+      (c) => fitsKindCaps(c.kind, picked, caps) && distinctFromSlides(c, picked), // prd 3.16.2
+    );
     if (fit !== undefined) picked.push(fit);
   }
   return picked;
@@ -88,8 +92,9 @@ function summaryPeopleMin(candidates: ReadonlyArray<CarouselCandidate>, n: numbe
  * chapters that have candidates; when the kind caps leave the summary short, the rest is filled
  * ignoring them (per-chapter cap still honoured). When the per-chapter cap leaves too few takeable
  * candidates the summary has fewer than `N` slides. With ≥ 3 `people` candidates, at least
- * `min(3, floor(N / 3))` people slides are swapped in (see `ensurePeople`). Order: cover first,
- * then chronological.
+ * `min(3, floor(N / 3))` people slides are swapped in (see `ensurePeople`). No slide is
+ * near-identical to another (prd 3.16.2) in any pass; the summary is shorter than `N` when too few
+ * distinct candidates remain. Order: cover first, then chronological.
  *
  * The ≥ 2 chapter-carousels condition (prd 3.7b.1) is checked by the caller.
  *

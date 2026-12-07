@@ -15,12 +15,15 @@ import {
   selectChapterCarousel,
   selectSummaryCarousel,
   similarity,
+  SLIDE_MAX_HAMMING,
+  SLIDE_MAX_SIMILARITY,
   type SubjectKind,
   SUMMARY_ALTERNATES_MAX,
   type SummaryCandidate,
   summaryAlternates,
   summaryPlaces,
   summaryTitle,
+  tooSimilarSlides,
 } from '../src/index';
 import { embeddingWithCosine, unitVector } from './factories';
 
@@ -290,6 +293,149 @@ describe('ensurePeople', () => {
     const people = cand(1, { quality: 0.2, ...kind('people') });
 
     expect(ensurePeople(cover, [], [cover, people], 2)).toEqual([]);
+  });
+});
+
+describe('tooSimilarSlides', () => {
+  // prd 3.16.2
+  it('uses the initial thresholds cosine 0.88 and hamming 12', () => {
+    expect([SLIDE_MAX_SIMILARITY, SLIDE_MAX_HAMMING]).toEqual([0.88, 12]);
+  });
+
+  // prd 3.16.2
+  it('is true when the embedding cosine is at or above SLIDE_MAX_SIMILARITY', () => {
+    const a = cand(0, { embedding: unitVector(0) });
+    const b = cand(1, { embedding: embeddingWithCosine(unitVector(0), 0.881) });
+
+    expect(tooSimilarSlides(a, b)).toBe(true);
+  });
+
+  // prd 3.16.2
+  it('is false when the embedding cosine is just below SLIDE_MAX_SIMILARITY', () => {
+    const a = cand(0, { embedding: unitVector(0), dHash: 0n });
+    const b = cand(1, { embedding: embeddingWithCosine(unitVector(0), 0.879), dHash: 0n });
+
+    expect(tooSimilarSlides(a, b)).toBe(false);
+  });
+
+  // prd 3.16.2: fallback without embeddings
+  it('falls back to hamming(dHash) ≤ 12 when an embedding is missing', () => {
+    const a = cand(0, { dHash: 0n, embedding: unitVector(0) });
+
+    expect(tooSimilarSlides(a, cand(1, { dHash: 0xfffn }))).toBe(true); // 12 bits
+    expect(tooSimilarSlides(a, cand(2, { dHash: 0x1fffn }))).toBe(false); // 13 bits
+  });
+
+  // prd 3.16.2
+  it('is false when there is nothing to compare', () => {
+    expect(tooSimilarSlides(cand(0), cand(1, { dHash: 0n }))).toBe(false);
+  });
+});
+
+describe('no near-identical slides (prd 3.16.2)', () => {
+  /** Near-identical to the cover's `unitVector(0)` (selection has no capture-time window). */
+  const nearCover = () => embeddingWithCosine(unitVector(0), 0.9, 7);
+
+  // prd 3.16.2
+  it('keeps only one of two near-identical photos in a chapter carousel', () => {
+    const cover = cand(0, { quality: 1, embedding: unitVector(0) });
+    const copy = cand(5, { quality: 0.95, embedding: nearCover() }); // minutes later
+    const others = [cand(1, { quality: 0.3, embedding: unitVector(2) })];
+
+    const slides = selectChapterCarousel([cover, copy, ...others], 3);
+
+    expect(ids(slides)).toEqual(['p0', 'p1']);
+  });
+
+  // prd 3.16.2
+  it('keeps both photos when their cosine is just below SLIDE_MAX_SIMILARITY', () => {
+    const cover = cand(0, { quality: 1, embedding: unitVector(0) });
+    const close = cand(1, { quality: 0.9, embedding: embeddingWithCosine(unitVector(0), 0.879) });
+
+    expect(ids(selectChapterCarousel([cover, close], 2))).toEqual(['p0', 'p1']);
+  });
+
+  // prd 3.16.2: fallback without embeddings
+  it('skips a candidate within hamming 12 of a slide when embeddings are missing', () => {
+    const cover = cand(0, { quality: 1, dHash: 0n });
+    const copy = cand(1, { quality: 0.9, dHash: 0xfffn });
+    const other = cand(2, { quality: 0.2, dHash: 0xffff_ffffn });
+
+    expect(ids(selectChapterCarousel([cover, copy, other], 3))).toEqual(['p0', 'p2']);
+  });
+
+  // prd 3.16.2, prd 3.15.3
+  it('never swaps in a people photo near-identical to a remaining slide', () => {
+    const cover = cand(0, { quality: 0.9, embedding: unitVector(0) });
+    const rest = [cand(1, { quality: 0.5, embedding: unitVector(1) })];
+    const person = cand(2, { quality: 0.2, embedding: nearCover(), ...kind('people') });
+
+    expect(ids(ensurePeople(cover, rest, [cover, ...rest, person], 1))).toEqual(['p1']);
+  });
+
+  // prd 3.16.2, prd 3.15.3: chapter people minimum
+  it('takes the next people candidate when the best one is near-identical to a slide', () => {
+    const cover = cand(0, { quality: 0.9, embedding: unitVector(0) });
+    const city = [0.8, 0.79].map((q, i) =>
+      cand(1 + i, { quality: q, embedding: unitVector(1 + i) }),
+    );
+    const people = [
+      cand(6, { quality: 0.4, embedding: nearCover(), ...kind('people') }),
+      cand(7, { quality: 0.3, embedding: unitVector(4), ...kind('people') }),
+      cand(8, { quality: 0.2, embedding: unitVector(5), ...kind('people') }),
+    ];
+
+    const slides = selectChapterCarousel([cover, ...city, ...people], 3);
+
+    expect(ids(slides)).toEqual(['p0', 'p7', 'p8']);
+  });
+
+  // prd 3.16.2, prd 3.7b.6
+  it('skips a near-identical photo in the summary fill pass', () => {
+    const pool = [
+      inChapter(0, 0, { quality: 0.9, embedding: unitVector(0) }),
+      inChapter(0, 5, { quality: 0.85, embedding: nearCover() }),
+      inChapter(1, 10, { quality: 0.5, embedding: unitVector(2) }),
+      inChapter(1, 11, { quality: 0.4, embedding: unitVector(3) }),
+    ];
+
+    expect(ids(selectSummaryCarousel(pool, 4))).toEqual(['p0', 'p10', 'p11']);
+  });
+
+  // prd 3.16.2, prd 3.7b.5
+  it('represents a chapter by its best photo that is not near-identical to a slide', () => {
+    const pool = [
+      inChapter(0, 0, { quality: 0.9, embedding: unitVector(0) }),
+      inChapter(1, 10, { quality: 0.8, embedding: nearCover() }),
+      inChapter(1, 11, { quality: 0.3, embedding: unitVector(3) }),
+    ];
+
+    expect(ids(selectSummaryCarousel(pool, 2))).toEqual(['p0', 'p11']);
+  });
+
+  // prd 3.16.2, prd 3.15.3: summary people minimum
+  it('swaps in a distinct people photo in the summary', () => {
+    const pool = [
+      inChapter(0, 0, { quality: 0.9, embedding: unitVector(0), ...kind('landscape') }),
+      inChapter(0, 1, { quality: 0.8, embedding: unitVector(1) }),
+      inChapter(1, 10, { quality: 0.7, embedding: unitVector(2) }),
+      inChapter(1, 20, { quality: 0.5, embedding: nearCover(), ...kind('people') }),
+      inChapter(1, 21, { quality: 0.4, embedding: unitVector(4), ...kind('people') }),
+      inChapter(1, 22, { quality: 0.3, embedding: unitVector(5), ...kind('people') }),
+    ];
+
+    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p1', 'p21']);
+  });
+
+  // prd 2.1
+  it('returns the same slides for the same inputs', () => {
+    const pool = [
+      cand(0, { quality: 1, embedding: unitVector(0) }),
+      cand(1, { quality: 0.9, embedding: nearCover() }),
+      cand(2, { quality: 0.5, embedding: unitVector(2) }),
+    ];
+
+    expect(ids(selectChapterCarousel(pool, 3))).toEqual(ids(selectChapterCarousel(pool, 3)));
   });
 });
 
