@@ -1,12 +1,23 @@
 /**
- * Chapter carousel selection (prd 3.7): cover, greedy MMR for variety, story order and alternates.
+ * Chapter carousel selection (prd 3.7): cover, greedy MMR for variety, story order and alternates,
+ * with subject-kind penalties and quotas (prd 3.15.3).
  * Works on ids + scores only; slides (framing, color) are built by the caller.
  */
+import {
+  allOf,
+  type CanTake,
+  CHAPTER_PEOPLE_MIN,
+  CHAPTER_PEOPLE_MIN_POOL,
+  chapterKindCaps,
+  type KindCaps,
+  kindCapFilter,
+  type SubjectKind,
+} from '../quality/subject';
 
-/** Weight of `aesthetic` in the cover score. */
-export const COVER_WEIGHT_AESTHETIC = 0.6; // prd 3.7.2
+/** Weight of the per-trip `aestheticNorm` in the cover score. */
+export const COVER_WEIGHT_AESTHETIC = 0.35; // prd 3.7.2, 3.15.4
 /** Weight of `quality` in the cover score. */
-export const COVER_WEIGHT_QUALITY = 0.4; // prd 3.7.2
+export const COVER_WEIGHT_QUALITY = 0.65; // prd 3.7.2, 3.15.4
 /** MMR trade-off λ between quality and novelty: `λ·quality − (1 − λ)·maxSim`. */
 export const MMR_LAMBDA = 0.6; // prd 3.7.3, prd 3.7b.6
 /** Bits of a dHash (similarity fallback `1 − hamming / 64`). */
@@ -19,7 +30,10 @@ export type CarouselCandidate = {
   readonly order: number;
   /** Quality 0..1 (prd 3.5). */
   readonly quality: number;
-  /** Aesthetic 0..1 or `null` when the model was unavailable (prd 3.2.6). */
+  /**
+   * `aestheticNorm` 0..1 — percentile rank of the raw score within the trip (prd 3.15.4) — or
+   * `null` when the model was unavailable (prd 3.2.6).
+   */
   readonly aesthetic: number | null;
   /** L2-normalized embedding or `null`. */
   readonly embedding: Float32Array | null;
@@ -27,15 +41,27 @@ export type CarouselCandidate = {
   readonly dHash: bigint | null;
   /** Seeded tie-break rank (lower wins exact MMR score ties); unique per candidate. */
   readonly tieRank: number;
+  /** Subject kind (prd 3.15.3), `null` when unknown. */
+  readonly kind: SubjectKind | null;
+  /** Penalty factor of `kind` (prd 3.15.3), 0..1; 1 when `kind` is `null`. */
+  readonly kindFactor: number;
+};
+
+/** Inputs of {@link coverScore}; `kindFactor` defaults to 1 (no penalty). */
+export type CoverInput = Pick<CarouselCandidate, 'quality' | 'aesthetic'> & {
+  readonly kindFactor?: number;
 };
 
 /**
- * Cover score (prd 3.7.2): `0.6·aesthetic + 0.4·quality`; without aesthetic just `quality`.
+ * Cover score 0..1 (prd 3.7.2, prd 3.15.3, prd 3.15.4):
+ * `(0.35·aestheticNorm + 0.65·quality) · kindFactor`; without aesthetic `quality · kindFactor`.
  */
-export function coverScore(c: Pick<CarouselCandidate, 'quality' | 'aesthetic'>): number {
-  return c.aesthetic === null
-    ? c.quality
-    : COVER_WEIGHT_AESTHETIC * c.aesthetic + COVER_WEIGHT_QUALITY * c.quality;
+export function coverScore(c: CoverInput): number {
+  const base =
+    c.aesthetic === null
+      ? c.quality
+      : COVER_WEIGHT_AESTHETIC * c.aesthetic + COVER_WEIGHT_QUALITY * c.quality;
+  return base * (c.kindFactor ?? 1);
 }
 
 function popcount32(x: number): number {
@@ -70,7 +96,10 @@ export function compareCover(a: CarouselCandidate, b: CarouselCandidate): number
   return coverScore(b) - coverScore(a) || a.order - b.order;
 }
 
-/** Best cover of a non-empty list (prd 3.7.2), or `undefined` for an empty one. */
+/**
+ * Best cover of a non-empty list by the kind-weighted cover score (prd 3.7.2, prd 3.15.3), or
+ * `undefined` for an empty one.
+ */
 export function pickCover<T extends CarouselCandidate>(
   candidates: ReadonlyArray<T>,
 ): T | undefined {
@@ -80,8 +109,8 @@ export function pickCover<T extends CarouselCandidate>(
 }
 
 /**
- * Greedy MMR (prd 3.7.3): repeatedly takes `argmax(λ·quality − (1 − λ)·maxSim(c, selected))`
- * from `pool` until `count` more are picked or nothing is takeable. Exact score ties go to the
+ * Greedy MMR (prd 3.7.3, prd 3.15.3): repeatedly takes
+ * `argmax(λ·quality·kindFactor − (1 − λ)·maxSim(c, selected))` from `pool` until `count` more are picked or nothing is takeable. Exact score ties go to the
  * lower `tieRank` (seeded, prd 2.1). `canTake(c, picked)` filters candidates (per-chapter cap of
  * the summary, prd 3.7b.6); `picked` is everything selected so far, seed included.
  *
@@ -92,7 +121,7 @@ export function mmrSelect<T extends CarouselCandidate>(
   selected: ReadonlyArray<T>,
   pool: ReadonlyArray<T>,
   count: number,
-  canTake: (c: T, picked: ReadonlyArray<T>) => boolean = () => true,
+  canTake: CanTake<T> = () => true,
 ): T[] {
   const maxSim = pool.map((c) =>
     selected.reduce((m, s) => Math.max(m, similarity(c, s)), -Infinity),
@@ -105,7 +134,7 @@ export function mmrSelect<T extends CarouselCandidate>(
     let bestScore = -Infinity;
     pool.forEach((c, i) => {
       if (taken[i] === 1 || !canTake(c, picked)) return;
-      const score = MMR_LAMBDA * c.quality - (1 - MMR_LAMBDA) * (maxSim[i] ?? 0);
+      const score = MMR_LAMBDA * c.quality * c.kindFactor - (1 - MMR_LAMBDA) * (maxSim[i] ?? 0);
       const tie = best >= 0 && score === bestScore && c.tieRank < (pool[best] as T).tieRank;
       if (score > bestScore || tie) {
         best = i;
@@ -130,8 +159,73 @@ export function storyOrder<T extends CarouselCandidate>(cover: T, rest: Readonly
 }
 
 /**
- * Chapter carousel (prd 3.7.1–3.7.4): `N = min(carouselSize, candidates)`; cover by cover score
- * (tie → earliest); the rest by greedy MMR; cover first, then chronological.
+ * MMR with kind caps and fallback (prd 3.15.3): picks up to `count` from `pool` honouring both
+ * `canTake` and `caps` (`selected` counts toward the caps); when that leaves the result short and
+ * over-cap candidates remain, the rest is filled by MMR honouring `canTake` only.
+ *
+ * @returns the newly picked candidates in pick order
+ */
+export function mmrSelectCapped<T extends CarouselCandidate>(
+  selected: ReadonlyArray<T>,
+  pool: ReadonlyArray<T>,
+  count: number,
+  caps: KindCaps,
+  canTake: CanTake<T> = () => true,
+): T[] {
+  const capped = mmrSelect(selected, pool, count, allOf(canTake, kindCapFilter<T>(caps)));
+  if (capped.length >= count) return capped;
+  const taken = new Set<T>(capped);
+  const extra = mmrSelect(
+    [...selected, ...capped],
+    pool.filter((c) => !taken.has(c)),
+    count - capped.length,
+    canTake,
+  );
+  return [...capped, ...extra];
+}
+
+/** Lowest cover score first; tie → latest (reverse of {@link compareCover}). */
+function weakestFirst(a: CarouselCandidate, b: CarouselCandidate): number {
+  return compareCover(b, a);
+}
+
+/**
+ * People minimum (prd 3.15.3): while `[cover, ...rest]` has fewer than `min` `people` slides,
+ * replaces the non-cover, non-people slide with the lowest cover score (tie → latest) by the best
+ * not-yet-selected `people` candidate by cover score (tie → earliest) that passes `canTake`
+ * against the remaining slides; when `canTake` blocks them all, the best one is used anyway.
+ * Stops when there is nothing left to swap.
+ *
+ * @returns the new non-cover slides (unordered)
+ */
+export function ensurePeople<T extends CarouselCandidate>(
+  cover: T,
+  rest: ReadonlyArray<T>,
+  candidates: ReadonlyArray<T>,
+  min: number,
+  canTake: CanTake<T> = () => true,
+): T[] {
+  const slides = [...rest];
+  const count = () => [cover, ...slides].filter((c) => c.kind === 'people').length;
+  while (count() < min) {
+    const victim = slides.filter((c) => c.kind !== 'people').sort(weakestFirst)[0];
+    const inSlides = new Set<T>([cover, ...slides]);
+    const people = candidates
+      .filter((c) => c.kind === 'people' && !inSlides.has(c))
+      .sort(compareCover);
+    if (victim === undefined || people[0] === undefined) break;
+    const others = [cover, ...slides.filter((c) => c !== victim)];
+    const pick = people.find((c) => canTake(c, others)) ?? people[0];
+    slides[slides.indexOf(victim)] = pick;
+  }
+  return slides;
+}
+
+/**
+ * Chapter carousel (prd 3.7.1–3.7.4, prd 3.15.3): `N = min(carouselSize, candidates)`; cover by
+ * the kind-weighted cover score (tie → earliest); the rest by greedy MMR with kind caps (food
+ * `ceil(N / 4)`, utility 1; filled ignoring the caps when short); at least 2 `people` slides when
+ * the chapter has ≥ 2 `people` candidates and N ≥ 3; cover first, then chronological.
  *
  * @param candidates the chapter's candidates (kept photos minus uncleared suspects, prd 3.7.0)
  * @returns the slides in order (empty when there are no candidates)
@@ -143,12 +237,15 @@ export function selectChapterCarousel<T extends CarouselCandidate>(
   const cover = pickCover(candidates);
   if (cover === undefined) return [];
   const n = Math.min(carouselSize, candidates.length);
-  const rest = mmrSelect(
+  const rest = mmrSelectCapped(
     [cover],
     candidates.filter((c) => c !== cover),
     n - 1,
+    chapterKindCaps(n),
   );
-  return storyOrder(cover, rest);
+  const people = candidates.filter((c) => c.kind === 'people').length;
+  const min = people >= CHAPTER_PEOPLE_MIN_POOL && n >= 3 ? CHAPTER_PEOPLE_MIN : 0; // prd 3.15.3
+  return storyOrder(cover, ensurePeople(cover, rest, candidates, min));
 }
 
 /** An alternate: id, quality and capture order (tie-break). */

@@ -139,7 +139,7 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 | `subjectSharpNorm` | 0.25 | 3.15.2 (replaced `sharpnessNorm`, which stays a debug term) |
 | `exposure` | 0.15 | `(1 − |meanLuma − 0.45| / 0.55) × (1 − clippedFraction)` |
 | `colorfulness` | 0.10 | Hasler–Süsstrunk, `min(1, M/100)` |
-| `aesthetic` | 0.30 | LAION-style head on the embedding, score s∈[1,10] → `clamp((s − 3) / 4, 0, 1)`; skipped if null |
+| `aestheticNorm` | 0.20 | 3.15.4: percentile rank of the raw LAION score among the trip's photos (was 0.30 with `clamp((s − 3) / 4, 0, 1)`); skipped if null |
 | `faceTerm` | 0.20 | only if `faces.count > 0`: `(0.5 + 0.5·smile) × eyesOpen`; skipped otherwise. Per face: `smile = mean(mouthSmileL/R)`, `eyesOpen = 1 − mean(eyeBlinkL/R)`; per photo: box-area-weighted mean over the ≤ 5 largest faces; faces found but none landmarked → `smile = 0, eyesOpen = 1` (term 0.5, neutral) |
 
 ### 3.6 Chapters
@@ -154,8 +154,9 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 ### 3.7 Carousel per chapter
 0. Candidates = kept photos of the chapter except `suspects` (3.3.6) not cleared by the user.
 1. `N = min(carouselSize, candidates)`.
-2. Cover = `argmax(0.6·aesthetic + 0.4·quality)` (without aesthetic: `quality`); tie → earliest.
+2. Cover = `argmax(0.35·aestheticNorm + 0.65·quality)` (3.15.4; without aesthetic: `quality`); tie → earliest. Multiplied by the subject `kindFactor` (3.15.3).
 3. Rest: greedy MMR with λ = 0.6: `argmax(λ·quality − (1 − λ)·maxSim(c, selected))`, `sim = cosine(embedding)` (fallback `1 − hamming/64`), until N.
+   The quality term is `quality · kindFactor`; food/utility caps and the people minimum per 3.15.3.
 4. Order: cover first, then the rest chronologically.
 5. Chapter `alternates` = all kept photos not in the carousel + its near-duplicates, sorted by quality desc.
 
@@ -163,10 +164,11 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 1. Built only if the trip has ≥ 2 chapters with a carousel; otherwise `summary = null`.
 2. `N = carouselSize` (same setting as chapters; capped by the number of kept photos).
 3. Candidates: all kept photos of the trip except uncleared `suspects` (the same photo may also appear in a chapter carousel — the summary is a "best of").
-4. Cover = global `argmax(0.6·aesthetic + 0.4·quality)` (tie → earliest).
+4. Cover = global argmax of the cover score of 3.7.2 (3.15.4 weights, kind-weighted per 3.15.3; tie → earliest).
 5. Coverage pass: sort chapters by their best candidate's cover score desc; take each chapter's best candidate (by the cover score) while
    slides < N and the chapter is not yet represented. With more chapters than N − 1, the weakest chapters are skipped.
 6. Fill pass: greedy MMR (λ = 0.6, `sim` as in 3.7.3) over the remaining candidates until N, with a per-chapter cap `ceil(N / chapterCount) + 1`.
+   Kind factor, food/utility/interior caps (coverage and fill passes) and the people minimum per 3.15.3.
 7. Order: cover first, then chronological (the trip as a story). Framing and color per 3.8, the same look.
 8. Title: `"Итоги поездки · {place1}, {place2}…"` — the up to 3 most frequent places over the trip, in chronological order of first appearance.
    No places: `"Итоги поездки · {dateFrom}–{dateTo}"`.
@@ -270,11 +272,13 @@ final judgement by the owner's eyes.
      a chapter whose candidates are all over-quota uses its best anyway only when nothing else is left). Chapter carousels: at most
      `ceil(N / 4)` `food` slides and at most 1 `utility` slide.
    - If the trip has ≥ 3 `people` candidates, the summary contains at least `min(3, ⌊N/3⌋)` `people` slides (swap the lowest-scoring
-     non-people, non-cover slides). Chapter carousel with ≥ 2 people candidates: at least 2 people slides.
+     non-people, non-cover slides). Chapter carousel (N ≥ 3) with ≥ 2 people candidates: at least 2 people slides.
+     The people minimum wins over the per-chapter cap of 3.7b.6 when that cap blocks every people candidate.
 4. **Aesthetic (replaces the 3.5 mapping and the 3.7.2 weights):** `aestheticNorm = percentile rank of s among the trip's photos with s`
    (0..1, ties = mean rank; single photo → 0.5). Quality weight of aesthetic 0.30 → 0.20; cover = `0.35·aestheticNorm + 0.65·quality`.
 5. **People bonus (replaces faceTerm in 3.5):** `faceTerm = 0.6 + 0.4·(0.5·smile + 0.5·eyesOpen)` when faces are present (≥ 0.6, so
-   faces never lower quality below the skip case); weight 0.20 unchanged; additionally `kindFactor` of `people` = 1.15 (cover capped at 1).
+   faces never lower quality below the skip case); weight 0.20 unchanged. (A `people` kindFactor of 1.15 was dropped after the offline probe: it filled the top 20 with people only and
+   lowered the golden median rank 85 → 108; people presence in the summary is ensured by the 3.15.3 quota instead.)
 
 Each step changes only its own constants/functions; earlier steps stay. If a step lowers summaryRecall or keptRecall versus the previous run,
 stop and show the numbers to the owner before continuing.

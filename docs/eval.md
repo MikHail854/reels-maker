@@ -84,6 +84,7 @@ The eval also writes the full debug report next to `EVAL_OUT` as `<name>.rows.js
 | 2026-12-07 | 80aee4e (+T24) | trip A: 832 / 172 | 25 (4 posts) | 0.00 (0/25) | 0.12 (3/25) | 0.60 (15/25) | 13 (blurry 9, near-dup 3, exact-dup 1) | 67 of 395 |
 | 2026-12-07 | T25 (analysis v2) | trip A | 25 | 0.00 (0/25) | 0.12 (3/25) | 0.60 (15/25) | same as baseline | 67 of 395 |
 | 2026-12-07 | T26 (blur by sharpest region) | trip A | 25 | 0.00 (0/25) | 0.04 (1/25) | 1.00 (25/25) | 9 (near-dup 8, exact-dup 1; partners kept) | 271.5 of 530 |
+| 2026-12-07 | T27 (subject kind, quotas) | trip A | 25 | 0.00 (0/25) | 0.08 (2/25) | 1.00 (25/25) | same as T26 | 192.5 of 530 |
 
 Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 395 kept; 102 chapter slides + 10 summary slides):
 - The summary is 7 food photos + 3 landscapes, no people — reproduces the owner's complaint.
@@ -95,3 +96,6 @@ Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 
 
 After T26 (prd 3.15.2): `blurry` 204 → 8 photos, all golden kept; 530 photos kept. Ranking unchanged, so the summary is still 7 food + 2 landscape +
 1 night shot and golden photos rank lower among the larger kept set — addressed by T27–T29.
+After T27 (prd 3.15.3): summary = 4 people (owner against sea/mountains, couple selfies), 3 landscape (incl. canyon lake), 1 sunset,
+1 food, 1 cat, 1 night decor — food 7 → 1, people 0 → 4. No exact golden photo yet: the owner's posts are near-identical shots of the same
+scenes, and exact-file recall does not count a sibling frame.

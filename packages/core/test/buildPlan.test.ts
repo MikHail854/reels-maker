@@ -10,6 +10,9 @@ import {
   type MediaItem,
   mulberry32,
   type PhotoItem,
+  type SubjectKind,
+  SUBJECT_LABELS,
+  type SubjectScores,
   tripPlanSchema,
   type TripPlan,
 } from '../src/index';
@@ -121,8 +124,9 @@ describe('buildPlan — plan structure', () => {
 
   // prd 3.7.5
   it('lists non-slide photos as alternates by quality desc', () => {
+    // equal aesthetic (prd 3.15.4 rank ties) so quality rises with colorfulness, i.e. with i
     const photos = makeDistinctPhotos(6, BASE_TIME_MS).map((p, i) =>
-      withFeatures(p, { colorfulness: i / 10 }),
+      withFeatures(p, { colorfulness: i / 10, aesthetic: 5 }),
     );
 
     const chapter = buildPlan(input(photos)).chapters[0];
@@ -272,6 +276,59 @@ describe('buildPlan — restore', () => {
     );
 
     expect(plan.excluded).toEqual(pre);
+  });
+});
+
+/** Subject scores dominated by `label` (prd 3.15.1). */
+function subjectOf(label: SubjectKind): SubjectScores {
+  return Object.fromEntries(
+    SUBJECT_LABELS.map((l) => [l, l === label ? 0.72 : 0.04]),
+  ) as unknown as SubjectScores;
+}
+
+/** Two days: each day 4 strong food photos and 3 weaker landscapes (prd 3.15.3). */
+function foodTrip(): PhotoItem[] {
+  return [0, 1].flatMap((day) =>
+    makeDistinctPhotos(7, BASE_TIME_MS + day * DAY_MS).map((p, i) =>
+      withFeatures(p, {
+        subject: subjectOf(i < 4 ? 'food' : 'landscape'),
+        aesthetic: i < 4 ? 6.6 : 5,
+      }),
+    ),
+  );
+}
+
+function kindsOf(ids: ReadonlyArray<string>, photos: ReadonlyArray<PhotoItem>): string[] {
+  return ids.map((id) => {
+    const s = photos.find((p) => p.id === id)?.features?.subject;
+    return s !== undefined && s !== null && s.food > 0.5 ? 'food' : 'other';
+  });
+}
+
+describe('buildPlan — subject kinds (prd 3.15.3)', () => {
+  const settings = { carouselSize: 4, look: 'natural', seed: 5 } as const;
+
+  // prd 3.15.3: chapter food cap ceil(4/4) = 1, summary food cap 1
+  it('caps food slides in chapter carousels and the summary', () => {
+    const photos = foodTrip();
+
+    const plan = buildPlan(input(photos, { settings }));
+
+    for (const ch of plan.chapters) {
+      expect(kindsOf(slideIds(ch), photos).filter((k) => k === 'food')).toHaveLength(1);
+    }
+    const summary = plan.summary?.carousel.slides.map((s) => s.itemId) ?? [];
+    expect(summary).toHaveLength(4);
+    expect(kindsOf(summary, photos).filter((k) => k === 'food')).toHaveLength(1);
+  });
+
+  // prd 2.1, prd 3.15.3
+  it('returns an identical plan for the same input with subject kinds', () => {
+    const photos = foodTrip();
+
+    expect(JSON.stringify(buildPlan(input(photos, { settings })))).toBe(
+      JSON.stringify(buildPlan(input(photos, { settings }))),
+    );
   });
 });
 

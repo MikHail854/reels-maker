@@ -29,12 +29,9 @@ import {
   sharpnessTileP50,
   subjectSharpNorm,
 } from '../quality/normalize';
-import {
-  aestheticLegacyNorm,
-  faceTerm,
-  QUALITY_NO_METRICS,
-  qualityScore,
-} from '../quality/quality';
+import { aestheticRankNorm } from '../quality/aesthetic';
+import { faceTerm, QUALITY_NO_METRICS, qualityScore } from '../quality/quality';
+import { kindFactor, type SubjectKind, subjectKind } from '../quality/subject';
 import { mulberry32, shuffle } from '../rng';
 import type { OffsetResolver } from '../time/localWall';
 import type { SubjectScores, ZeroShotScores } from '../types/features';
@@ -80,6 +77,8 @@ export type BuildPlanInput = {
 type PhotoState = {
   readonly photo: PhotoItem;
   readonly quality: number;
+  /** `aestheticNorm` 0..1 (per-trip rank, prd 3.15.4), `null` without aesthetic. */
+  readonly aesthetic: number | null;
   /** Exclusion reason, `null` when kept. */
   excluded: ExcludeReason | null;
   duplicateOf: string | null;
@@ -106,7 +105,7 @@ export type PhotoTerms = {
   readonly subjectSharpNorm: number | null;
   readonly exposure: number | null;
   readonly colorfulness: number | null;
-  /** Aesthetic 0..1 actually used by quality/cover ({@link aestheticLegacyNorm}, prd 3.5). */
+  /** `aestheticNorm` 0..1 used by quality/cover: per-trip percentile rank of the raw score (prd 3.15.4). */
   readonly aesthetic: number | null;
   /** Raw LAION score as stored in the features (prd 3.15.1). */
   readonly aestheticRaw: number | null;
@@ -122,36 +121,44 @@ export type PhotoTerms = {
   readonly smile: number | null;
   /** 0..1, `null` without faces. */
   readonly eyesOpen: number | null;
+  /** Subject kind (prd 3.15.3), `null` without subject scores and qualifying faces. */
+  readonly subjectKind: SubjectKind | null;
+  /** Penalty factor of `subjectKind` applied to cover and MMR quality (prd 3.15.3); 1 for `null`. */
+  readonly kindFactor: number;
 };
 
 /** Scores of one photo exactly as {@link buildPlan} uses them. */
 export type PhotoScore = {
   /** Quality 0..1 (prd 3.5). */
   readonly quality: number;
-  /** Cover score 0..1 (prd 3.7.2). */
+  /** Cover score 0..1 including the subject-kind factor (prd 3.7.2, prd 3.15.3). */
   readonly cover: number;
   readonly terms: PhotoTerms;
 };
 
 /**
- * Scorer of photos against the trip's sharpness references computed over `photos` — the photo
- * set {@link buildPlan} analyses (items minus `preExcluded`): P50 of `sharpnessTileMax`
- * (prd 3.15.2, used by quality and `blurry`) and P95 of `sharpness` (prd 3.3, debug term only).
- * The returned function gives quality (prd 3.5), cover (prd 3.7.2) and the raw terms of any photo.
+ * Scorer of photos against the trip's references computed over `photos` — the photo set
+ * {@link buildPlan} analyses (items minus `preExcluded`): P50 of `sharpnessTileMax` (prd 3.15.2,
+ * used by quality and `blurry`), P95 of `sharpness` (prd 3.3, debug term only) and the aesthetic
+ * ranking (prd 3.15.4, used by quality and cover). The returned function gives quality (prd 3.5),
+ * cover (prd 3.7.2, prd 3.15.4, kind-weighted per prd 3.15.3) and the raw terms of any photo.
  */
 export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem) => PhotoScore {
   const p95 = sharpnessP95(photos.map((p) => p.features?.sharpness ?? null)); // prd 3.3
   const p50 = sharpnessTileP50(photos.map((p) => p.features?.sharpnessTileMax ?? null)); // prd 3.15.2
+  const aestheticNorm = aestheticRankNorm(photos.map((p) => p.features?.aesthetic ?? null)); // prd 3.15.4
   return (photo) => {
     const f = photo.features;
     const subjectSharp = subjectSharpNorm(f?.sharpnessTileMax ?? null, p50);
-    const quality = f === null ? QUALITY_NO_METRICS : qualityScore(f, subjectSharp);
-    const aesthetic = aestheticLegacyNorm(f?.aesthetic ?? null);
+    const aesthetic = aestheticNorm(f?.aesthetic ?? null);
+    const quality = f === null ? QUALITY_NO_METRICS : qualityScore(f, subjectSharp, aesthetic);
     const faces = f?.faces ?? null;
     const hasFace = faces !== null && faces.count > 0;
+    const kind = subjectKind(f); // prd 3.15.3
+    const factor = kindFactor(kind);
     return {
       quality,
-      cover: coverScore({ quality, aesthetic }),
+      cover: coverScore({ quality, aesthetic, kindFactor: factor }),
       terms: {
         sharpnessNorm: sharpnessNorm(f?.sharpness ?? null, p95),
         subjectSharpNorm: subjectSharp,
@@ -166,6 +173,8 @@ export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem
         faceCount: faces?.count ?? null,
         smile: hasFace ? faces.smile : null,
         eyesOpen: hasFace ? faces.eyesOpen : null,
+        subjectKind: kind,
+        kindFactor: factor,
       },
     };
   };
@@ -177,7 +186,7 @@ export function analysedItems(input: Pick<BuildPlanInput, 'items' | 'preExcluded
   return input.items.filter((i) => !preIds.has(i.id));
 }
 
-/** Quality, junk and suspect state of every photo (prd 3.3, 3.5, 3.11.3, 3.11.6). */
+/** Quality, aesthetic rank, junk and suspect state of every photo (prd 3.3, 3.5, 3.11.3, 3.11.6, 3.15.4). */
 function classifyPhotos(photos: ReadonlyArray<PhotoItem>, o: PlanOverrides): PhotoState[] {
   const score = photoScorer(photos);
   const restored = new Set(o.restored);
@@ -189,6 +198,7 @@ function classifyPhotos(photos: ReadonlyArray<PhotoItem>, o: PlanOverrides): Pho
     const state: PhotoState = {
       photo,
       quality,
+      aesthetic: terms.aesthetic,
       excluded: null,
       duplicateOf: null,
       restored: false,
@@ -242,17 +252,20 @@ function markNearDuplicates(states: ReadonlyArray<PhotoState>, restoredIds: Read
   return result;
 }
 
-/** Selection inputs of one photo. */
+/** Selection inputs of one photo, incl. its subject kind and factor (prd 3.15.3). */
 function toCandidate(s: PhotoState, order: number, tieRank: number): CarouselCandidate {
   const f = s.photo.features;
+  const kind = subjectKind(f);
   return {
     id: s.photo.id,
     order,
     quality: s.quality,
-    aesthetic: aestheticLegacyNorm(f?.aesthetic ?? null),
+    aesthetic: s.aesthetic, // prd 3.15.4
     embedding: f?.embedding ?? null,
     dHash: f?.dHash ?? null,
     tieRank,
+    kind,
+    kindFactor: kindFactor(kind),
   };
 }
 
@@ -286,7 +299,11 @@ function buildContext(
     ]),
   );
   const dupsOf = new Map<string, string[]>();
-  for (const d of dups) dupsOf.set(d.duplicateOf, [...(dupsOf.get(d.duplicateOf) ?? []), d.itemId]);
+  for (const d of dups) {
+    const list = dupsOf.get(d.duplicateOf);
+    if (list === undefined) dupsOf.set(d.duplicateOf, [d.itemId]);
+    else list.push(d.itemId);
+  }
   return { states: byId, candidates, dupsOf, carouselSize };
 }
 

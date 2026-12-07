@@ -2,13 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type CarouselCandidate,
+  COVER_WEIGHT_AESTHETIC,
+  COVER_WEIGHT_QUALITY,
   coverScore,
+  ensurePeople,
+  kindFactor,
   mmrSelect,
+  mmrSelectCapped,
+  pickCover,
   type Place,
   rankAlternates,
   selectChapterCarousel,
   selectSummaryCarousel,
   similarity,
+  type SubjectKind,
   SUMMARY_ALTERNATES_MAX,
   type SummaryCandidate,
   summaryAlternates,
@@ -27,6 +34,8 @@ function cand(order: number, overrides: Partial<CarouselCandidate> = {}): Carous
     embedding: null,
     dHash: null,
     tieRank: order,
+    kind: null,
+    kindFactor: 1,
     ...overrides,
   };
 }
@@ -39,6 +48,15 @@ function inChapter(
   return { ...cand(order, overrides), chapterIndex };
 }
 
+/** Kind fields of a candidate (prd 3.15.3). */
+function kind(k: SubjectKind): Pick<CarouselCandidate, 'kind' | 'kindFactor'> {
+  return { kind: k, kindFactor: kindFactor(k) };
+}
+
+function countKind(list: ReadonlyArray<CarouselCandidate>, k: SubjectKind): number {
+  return list.filter((c) => c.kind === k).length;
+}
+
 function ids(list: ReadonlyArray<{ readonly id: string }>): string[] {
   return list.map((c) => c.id);
 }
@@ -47,14 +65,43 @@ const city = (name: string): Place => ({ name, country: 'Турция' });
 const countryOnly = (country: string): Place => ({ name: null, country });
 
 describe('coverScore', () => {
-  // prd 3.7.2
-  it('weighs aesthetic 0.6 and quality 0.4 when aesthetic is known', () => {
-    expect(coverScore({ aesthetic: 1, quality: 0 })).toBeCloseTo(0.6);
+  // prd 3.7.2, prd 3.15.4
+  it('uses the weights 0.35 for aesthetic and 0.65 for quality', () => {
+    expect([COVER_WEIGHT_AESTHETIC, COVER_WEIGHT_QUALITY]).toEqual([0.35, 0.65]);
+  });
+
+  // prd 3.7.2, prd 3.15.4
+  it('weighs aestheticNorm 0.35 and quality 0.65 when aesthetic is known', () => {
+    expect(coverScore({ aesthetic: 0.4, quality: 0.8 })).toBeCloseTo(0.35 * 0.4 + 0.65 * 0.8, 12);
   });
 
   // prd 3.7.2
   it('equals quality when aesthetic is missing', () => {
     expect(coverScore({ aesthetic: null, quality: 0.3 })).toBe(0.3);
+  });
+
+  // prd 3.15.3
+  it('multiplies the score by the kind factor', () => {
+    expect(coverScore({ aesthetic: 1, quality: 0, kindFactor: 0.75 })).toBeCloseTo(0.35 * 0.75, 12);
+    expect(coverScore({ aesthetic: null, quality: 0.5, kindFactor: 0.6 })).toBeCloseTo(0.3);
+  });
+});
+
+describe('pickCover', () => {
+  // prd 3.15.3: a food cover must beat the others by more than 1 / 0.75
+  it('prefers a city photo over a better food photo within the food factor', () => {
+    const food = cand(0, { quality: 0.9, ...kind('food') }); // 0.675
+    const city = cand(1, { quality: 0.7, ...kind('city') });
+
+    expect(pickCover([food, city])?.id).toBe('p1');
+  });
+
+  // prd 3.15.3
+  it('keeps a food cover that beats the others by more than 1 / 0.75', () => {
+    const food = cand(0, { quality: 1, ...kind('food') }); // 0.75
+    const city = cand(1, { quality: 0.7, ...kind('city') });
+
+    expect(pickCover([food, city])?.id).toBe('p0');
   });
 });
 
@@ -84,7 +131,7 @@ describe('selectChapterCarousel', () => {
   // prd 3.7.2
   it('picks the cover by cover score over raw quality', () => {
     const slides = selectChapterCarousel(
-      [cand(0, { quality: 0.9, aesthetic: 0.2 }), cand(1, { quality: 0.5, aesthetic: 0.9 })],
+      [cand(0, { quality: 0.6, aesthetic: 0.1 }), cand(1, { quality: 0.5, aesthetic: 0.9 })],
       3,
     );
 
@@ -122,6 +169,67 @@ describe('selectChapterCarousel', () => {
 
     expect(ids(slides)).toEqual(['p2', 'p0', 'p1']);
   });
+
+  // prd 3.15.3: chapter food cap ceil(N / 4)
+  it('takes at most ceil(N / 4) food slides when others are available', () => {
+    const food = Array.from({ length: 8 }, (_, i) => cand(i, { quality: 0.9, ...kind('food') }));
+    const city = Array.from({ length: 8 }, (_, i) => cand(10 + i, { quality: 0.3 }));
+
+    const slides = selectChapterCarousel([...food, ...city], 8);
+
+    expect(slides).toHaveLength(8);
+    expect(countKind(slides, 'food')).toBe(2);
+  });
+
+  // prd 3.15.3: chapter utility cap 1
+  it('takes at most 1 utility slide when others are available', () => {
+    const utility = Array.from({ length: 5 }, (_, i) =>
+      cand(i, { quality: 0.9, ...kind('utility') }),
+    );
+    const city = Array.from({ length: 5 }, (_, i) => cand(10 + i, { quality: 0.2 }));
+
+    const slides = selectChapterCarousel([...utility, ...city], 5);
+
+    expect(countKind(slides, 'utility')).toBe(1);
+    expect(slides).toHaveLength(5);
+  });
+
+  // prd 3.15.3: fallback when only over-cap candidates remain
+  it('fills the carousel with food when nothing else is left', () => {
+    const food = Array.from({ length: 4 }, (_, i) => cand(i, kind('food')));
+
+    const slides = selectChapterCarousel([...food, cand(9)], 5);
+
+    expect(slides).toHaveLength(5);
+  });
+
+  // prd 3.15.3: chapter people minimum 2
+  it('swaps the weakest non-people slides for people when the chapter has ≥ 2 people', () => {
+    const cover = cand(0, { quality: 0.9, ...kind('landscape') });
+    const city = [0.8, 0.79, 0.78, 0.77, 0.76].map((q, i) => cand(1 + i, { quality: q }));
+    const people = [
+      cand(6, { quality: 0.3, ...kind('people') }),
+      cand(7, { quality: 0.2, ...kind('people') }),
+    ];
+
+    const slides = selectChapterCarousel([cover, ...city, ...people], 4);
+
+    expect(ids(slides)).toEqual(['p0', 'p1', 'p6', 'p7']);
+  });
+
+  // prd 3.15.3
+  it('does not force people when the chapter has only 1 people candidate', () => {
+    const cover = cand(0, { quality: 0.9 });
+    const city = [0.8, 0.79, 0.78].map((q, i) => cand(1 + i, { quality: q }));
+    const person = cand(6, { quality: 0.3, ...kind('people') });
+
+    expect(ids(selectChapterCarousel([cover, ...city, person], 4))).toEqual([
+      'p0',
+      'p1',
+      'p2',
+      'p3',
+    ]);
+  });
 });
 
 describe('mmrSelect', () => {
@@ -134,6 +242,54 @@ describe('mmrSelect', () => {
 
   it('stops when no candidate passes canTake', () => {
     expect(mmrSelect([cand(0)], [cand(1), cand(2)], 2, () => false)).toEqual([]);
+  });
+
+  // prd 3.15.3: MMR quality term = quality · kindFactor
+  it('weighs quality by the kind factor', () => {
+    const pool = [cand(1, { quality: 0.9, ...kind('food') }), cand(2, { quality: 0.7 })];
+
+    expect(ids(mmrSelect([cand(0)], pool, 1))).toEqual(['p2']);
+  });
+});
+
+describe('mmrSelectCapped', () => {
+  // prd 3.15.3: the seed counts toward the caps
+  it('skips over-cap kinds while others are takeable', () => {
+    const pool = [cand(1, { quality: 0.9, ...kind('food') }), cand(2, { quality: 0.1 })];
+
+    const picked = mmrSelectCapped([cand(0, kind('food'))], pool, 1, { food: 1 });
+
+    expect(ids(picked)).toEqual(['p2']);
+  });
+
+  // prd 3.15.3: fallback ignores the kind caps but keeps canTake
+  it('fills with over-cap candidates when the result would be short', () => {
+    const pool = [cand(1, kind('food')), cand(2, kind('food')), cand(3, kind('food'))];
+
+    const picked = mmrSelectCapped([cand(0)], pool, 3, { food: 1 }, (c) => c.id !== 'p3');
+
+    expect(ids(picked).sort()).toEqual(['p1', 'p2']);
+  });
+});
+
+describe('ensurePeople', () => {
+  // prd 3.15.3
+  it('uses the best people candidate even when canTake blocks every one', () => {
+    const cover = cand(0, { quality: 0.9 });
+    const rest = [cand(1, { quality: 0.5 })];
+    const people = [cand(2, { quality: 0.2, ...kind('people') })];
+
+    const out = ensurePeople(cover, rest, [cover, ...rest, ...people], 1, () => false);
+
+    expect(ids(out)).toEqual(['p2']);
+  });
+
+  // prd 3.15.3: the cover is never swapped out
+  it('stops when only the cover is left to swap', () => {
+    const cover = cand(0, { quality: 0.9 });
+    const people = cand(1, { quality: 0.2, ...kind('people') });
+
+    expect(ensurePeople(cover, [], [cover, people], 2)).toEqual([]);
   });
 });
 
@@ -199,6 +355,107 @@ describe('selectSummaryCarousel', () => {
     ];
 
     expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p10', 'p0', 'p11']);
+  });
+});
+
+describe('selectSummaryCarousel — subject quotas (prd 3.15.3)', () => {
+  /** `count` candidates of `k` in `chapter` from capture order `start`. */
+  function many(chapter: number, start: number, count: number, k: SubjectKind, quality: number) {
+    return Array.from({ length: count }, (_, i) =>
+      inChapter(chapter, start + i, { quality, ...kind(k) }),
+    );
+  }
+
+  // prd 3.15.3
+  it('takes at most 1 food, 1 utility and 1 interior slide from a food-heavy pool', () => {
+    const pool = [0, 1].flatMap((ch) => [
+      ...many(ch, ch * 100, 4, 'food', 0.9),
+      ...many(ch, ch * 100 + 10, 2, 'interior', 0.9),
+      ...many(ch, ch * 100 + 20, 2, 'utility', 0.9),
+      ...many(ch, ch * 100 + 30, 4, 'city', 0.3),
+    ]);
+
+    const slides = selectSummaryCarousel(pool, 6);
+
+    expect(slides).toHaveLength(6);
+    expect(countKind(slides, 'food')).toBe(1);
+    expect(countKind(slides, 'utility')).toBe(1);
+    expect(countKind(slides, 'interior')).toBe(1);
+  });
+
+  // prd 3.15.3: coverage representative = best candidate that fits the caps
+  it('represents a chapter by its best candidate that fits the caps', () => {
+    const pool = [
+      inChapter(0, 0, { quality: 1, ...kind('food') }),
+      inChapter(0, 1, { quality: 0.2 }),
+      inChapter(0, 2, { quality: 0.2 }),
+      inChapter(1, 10, { quality: 0.95, ...kind('food') }),
+      inChapter(1, 11, { quality: 0.5 }),
+    ];
+
+    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p1', 'p11']);
+  });
+
+  // prd 3.15.3
+  it('skips a chapter in the coverage pass when none of its candidates fits the caps', () => {
+    const pool = [
+      inChapter(0, 0, { quality: 1, ...kind('food') }),
+      ...many(0, 1, 4, 'city', 0.5),
+      ...many(1, 10, 3, 'food', 0.95),
+    ];
+
+    const slides = selectSummaryCarousel(pool, 3);
+
+    expect(slides.filter((s) => s.chapterIndex === 1)).toEqual([]);
+    expect(slides).toHaveLength(3);
+  });
+
+  // prd 3.15.3: fallback ignoring kind caps, per-chapter cap kept
+  it('fills with food when only food remains', () => {
+    const pool = [...many(0, 0, 3, 'food', 0.5), ...many(1, 10, 3, 'food', 0.5)];
+
+    const slides = selectSummaryCarousel(pool, 4);
+
+    expect(slides).toHaveLength(4);
+    expect(countKind(slides, 'food')).toBe(4);
+  });
+
+  /** Two chapters of strong landscapes with `people` weak people photos in chapter 0. */
+  function landscapesAndPeople(people: number) {
+    return [
+      ...many(0, 0, 6, 'landscape', 0.9),
+      ...many(0, 50, people, 'people', 0.2),
+      ...many(1, 100, 6, 'landscape', 0.85),
+    ];
+  }
+
+  // prd 3.15.3: min(3, floor(N / 3)) people when the pool has ≥ 3
+  it('swaps in min(3, floor(N / 3)) people slides when the pool has ≥ 3 people', () => {
+    const slides9 = selectSummaryCarousel(landscapesAndPeople(3), 9);
+    const slides5 = selectSummaryCarousel(landscapesAndPeople(3), 5);
+
+    expect(countKind(slides9, 'people')).toBe(3);
+    expect(slides9).toHaveLength(9);
+    expect(slides9[0]?.id).toBe('p0');
+    expect(countKind(slides5, 'people')).toBe(1);
+  });
+
+  // prd 3.15.3
+  it('does not force people when the pool has fewer than 3 people', () => {
+    expect(countKind(selectSummaryCarousel(landscapesAndPeople(2), 9), 'people')).toBe(0);
+  });
+
+  // prd 3.15.3: the swapped-out slide is the weakest non-people, non-cover slide
+  it('replaces the lowest-cover non-people slide', () => {
+    const pool = [
+      inChapter(0, 0, { quality: 0.9 }),
+      inChapter(0, 1, { quality: 0.4 }),
+      inChapter(1, 10, { quality: 0.8 }),
+      inChapter(1, 11, { quality: 0.7 }),
+      ...many(1, 20, 3, 'people', 0.1),
+    ];
+
+    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p10', 'p20']);
   });
 });
 

@@ -201,3 +201,12 @@ Order = the owner's plan: blur → subjects/quotas → aesthetic → people, eva
   cats (some really soft); 1000–4000 → sharp portraits, sunsets, food, plane-window shots: **not blurry**. Laplacian variance on denoised
   phone HEIC is low for smooth/hazy content, so the rule must only catch "no sharp region at all".
 - Decision: `BLUR_TILE_MAX_ABS = 500`, `BLUR_TILE_MAX_REL = 0.05` (both must hold) → ≈ 8 photos excluded, 4.5× below the softest golden photo.
+
+### Offline ranking probe (t26 rows dump, 530 kept, golden rank incl. near-dup partner)
+| Variant | median rank | golden in top 20 / 50 / 100 | top-20 kinds |
+|---|---|---|---|
+| T27 kindFactor only (legacy aesthetic) | 82 | 4 / 9 / 14 | landscape 11, people 9 (food 0) |
+| + T28 percentile aesthetic, weights .20/.35 | 75 | 2 / 10 / 14 | landscape 13, people 7 |
+| + T29 new faceTerm, people factor 1.0 | 85 | 2 / 11 / 14 | people 9, landscape 11 |
+| + people factor 1.15 | 108 | 3 / 7 / 12 | people 20 → **dropped** |
+Before T27 (t26 eval) the top of the ranking was food; kindFactor alone removes food from the top 20.

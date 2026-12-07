@@ -81,7 +81,7 @@ export type ItemFeatures = {
   readonly embedding: Float32Array | null;
   /**
    * Raw LAION aesthetic predictor V1 score `s` (finite, typically ≈ 1..10; prd 3.15.1). Core maps
-   * it to 0..1 itself (`aestheticLegacyNorm`, prd 3.5).
+   * it to 0..1 itself as the per-trip percentile rank (`aestheticRankNorm`, prd 3.15.4).
    */
   readonly aesthetic: number | null;
   readonly zeroShot: ZeroShotScores | null;

@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   buildPlan,
   type BuildPlanInput,
+  COVER_WEIGHT_AESTHETIC,
+  COVER_WEIGHT_QUALITY,
   type DebugRow,
   explainPlan,
   faceTerm,
@@ -132,8 +134,8 @@ describe('explainPlan', () => {
     }
   });
 
-  // prd 3.7.2, prd 3.14.1
-  it('reports cover as 0.6·aesthetic + 0.4·quality, and quality alone without aesthetic', () => {
+  // prd 3.7.2, prd 3.15.4, prd 3.14.1
+  it('reports cover as 0.35·aestheticNorm + 0.65·quality, and quality alone without aesthetic', () => {
     const [a, b] = makeDistinctPhotos(2, BASE_TIME_MS) as [PhotoItem, PhotoItem];
     const data = input([withFeatures(a, { aesthetic: 6.2 }), withFeatures(b, { aesthetic: null })]);
 
@@ -141,8 +143,11 @@ describe('explainPlan', () => {
 
     const ra = rowOf(rows, a.id);
     const rb = rowOf(rows, b.id);
-    expect(ra?.terms.aesthetic).toBeCloseTo(0.8, 12); // legacy (6.2 − 3) / 4
-    expect(ra?.cover).toBeCloseTo(0.6 * 0.8 + 0.4 * (ra?.quality ?? NaN), 10);
+    expect(ra?.terms.aesthetic).toBe(0.5); // the only scored photo of the trip
+    expect(ra?.cover).toBeCloseTo(
+      COVER_WEIGHT_AESTHETIC * 0.5 + COVER_WEIGHT_QUALITY * (ra?.quality ?? NaN),
+      10,
+    );
     expect(rb?.terms.aesthetic).toBeNull();
     expect(rb?.cover).toBeCloseTo(rb?.quality ?? NaN, 10);
   });
@@ -191,7 +196,9 @@ describe('explainPlan', () => {
     const row = rowOf(rows, p.id);
     expect(row?.terms.sharpnessNorm).toBe(0.25); // 100 / P95 400, debug only
     expect(row?.terms.subjectSharpNorm).toBe(0.5); // 100 / P50 200 (with sharp: P50 300)
-    expect(row?.quality).toBe(qualityScore(p.features ?? makeFeatures(), 0.5));
+    expect(row?.quality).toBe(
+      qualityScore(p.features ?? makeFeatures(), 0.5, row?.terms.aesthetic ?? null),
+    );
   });
 
   // prd 3.5, prd 3.14.1
@@ -223,9 +230,52 @@ describe('explainPlan', () => {
       faceCount: null,
       smile: null,
       eyesOpen: null,
+      subjectKind: null,
+      kindFactor: 1,
     });
     expect(rowOf(rows, bare.id)?.quality).toBe(0);
     expect(rows.map((r) => r.role)).toEqual(['kept', 'kept']); // < 3 photos: no carousel
+  });
+
+  // prd 3.15.3, prd 3.14.1
+  it('reports the subject kind and applies its factor to the cover score', () => {
+    const subject = {
+      people: 0.02,
+      landscape: 0.1,
+      city: 0.05,
+      food: 0.7,
+      interior: 0.05,
+      utility: 0.04,
+      nightlife: 0.02,
+      animal: 0.02,
+    };
+    const photo = makePhoto({ features: makeFeatures({ aesthetic: 6.2, subject }) });
+    const data = input([photo]);
+
+    const row = rowOf(explainPlan(data, buildPlan(data)), photo.id);
+
+    expect(row?.terms).toMatchObject({ subjectKind: 'food', kindFactor: 0.75 });
+    const base = COVER_WEIGHT_AESTHETIC * 0.5 + COVER_WEIGHT_QUALITY * (row?.quality ?? NaN);
+    expect(row?.cover).toBeCloseTo(base * 0.75, 10); // single scored photo → aestheticNorm 0.5
+  });
+
+  // prd 3.15.3, prd 3.14.1: explain covers equal the scores the plan selected by
+  it('reports kind-weighted covers under which the summary cover is the global best', () => {
+    const t = trip();
+    const items = t.input.items.map((i, n) =>
+      i.kind === 'photo' && i.features !== null && n % 2 === 0
+        ? { ...i, features: { ...i.features, faces: makeFaces() } }
+        : i,
+    );
+    const data = { ...t.input, items };
+    const plan = buildPlan(data);
+
+    const rows = explainPlan(data, plan);
+
+    const cover = rowOf(rows, plan.summary?.carousel.coverId);
+    const pool = rows.filter((r) => r.chapterId !== null && r.role !== 'suspect');
+    for (const r of pool) expect(cover?.cover ?? -1).toBeGreaterThanOrEqual(r.cover);
+    expect(rows.some((r) => r.terms.subjectKind === 'people')).toBe(true);
   });
 
   // prd 3.15.1
@@ -248,7 +298,7 @@ describe('explainPlan', () => {
     const rows = explainPlan(data, buildPlan(data));
 
     expect(rowOf(rows, photo.id)?.terms).toMatchObject({
-      aesthetic: 1, // legacy clamp((7.3 − 3) / 4, 0, 1)
+      aesthetic: 0.5, // prd 3.15.4: rank norm of the only scored photo
       aestheticRaw: 7.3,
       subject,
       sharpnessTileMax: 987,

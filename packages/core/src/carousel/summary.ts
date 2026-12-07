@@ -6,7 +6,23 @@ import { SUMMARY_ALTERNATES_MAX } from '../constants';
 import { formatRuDateRange } from '../chapters/naming';
 import { spanWallRange } from '../plan/tripDateRange';
 import type { Place } from '../types/plan';
-import { type CarouselCandidate, compareCover, mmrSelect, pickCover, storyOrder } from './select';
+import {
+  type CanTake,
+  fitsKindCaps,
+  type KindCaps,
+  SUMMARY_KIND_CAPS,
+  SUMMARY_PEOPLE_MIN,
+  SUMMARY_PEOPLE_MIN_DIVISOR,
+  SUMMARY_PEOPLE_MIN_POOL,
+} from '../quality/subject';
+import {
+  type CarouselCandidate,
+  compareCover,
+  ensurePeople,
+  mmrSelectCapped,
+  pickCover,
+  storyOrder,
+} from './select';
 
 /** Prefix of the summary title. */
 export const SUMMARY_TITLE_PREFIX = 'Итоги поездки'; // prd 3.7b.8
@@ -21,37 +37,59 @@ export type SummaryCandidate = CarouselCandidate & {
   readonly chapterIndex: number;
 };
 
+/** Candidates grouped by chapter, each group sorted by cover score (best first). */
+function byChapter<T extends SummaryCandidate>(candidates: ReadonlyArray<T>): T[][] {
+  const groups = new Map<number, T[]>();
+  for (const c of candidates) {
+    const group = groups.get(c.chapterIndex);
+    if (group === undefined) groups.set(c.chapterIndex, [c]);
+    else group.push(c);
+  }
+  return [...groups.values()].map((g) => g.sort(compareCover));
+}
+
 /**
- * Coverage pass (prd 3.7b.5): chapters sorted by their best candidate's cover score desc (tie →
- * earlier best); each not yet represented chapter contributes its best candidate while there
- * are fewer than `n` slides. The cover's chapter is already represented.
+ * Coverage pass (prd 3.7b.5, prd 3.15.3): chapters sorted by their best candidate's cover score
+ * desc (tie → earlier best); each not yet represented chapter contributes its best candidate that
+ * fits the kind `caps` (the slides so far, cover included, count toward them) while there are
+ * fewer than `n` slides; a chapter with no fitting candidate is skipped. The cover's chapter is
+ * already represented.
  */
 function coveragePass<T extends SummaryCandidate>(
   cover: T,
   candidates: ReadonlyArray<T>,
   n: number,
+  caps: KindCaps,
 ): T[] {
-  const bestByChapter = new Map<number, T>();
-  for (const c of candidates) {
-    const best = bestByChapter.get(c.chapterIndex);
-    if (best === undefined || compareCover(c, best) < 0) bestByChapter.set(c.chapterIndex, c);
-  }
   const picked = [cover];
-  const ranked = [...bestByChapter.values()].sort(compareCover);
-  for (const best of ranked) {
+  const ranked = byChapter(candidates).sort((a, b) => compareCover(a[0] as T, b[0] as T));
+  for (const group of ranked) {
     if (picked.length >= n) break;
-    if (best.chapterIndex !== cover.chapterIndex) picked.push(best);
+    if (group[0]?.chapterIndex === cover.chapterIndex) continue;
+    const fit = group.find((c) => fitsKindCaps(c.kind, picked, caps));
+    if (fit !== undefined) picked.push(fit);
   }
   return picked;
 }
 
+/** Summary people minimum (prd 3.15.3): `min(3, floor(n / 3))` when the pool has ≥ 3 people. */
+function summaryPeopleMin(candidates: ReadonlyArray<CarouselCandidate>, n: number): number {
+  const people = candidates.filter((c) => c.kind === 'people').length;
+  if (people < SUMMARY_PEOPLE_MIN_POOL) return 0;
+  return Math.min(SUMMARY_PEOPLE_MIN, Math.floor(n / SUMMARY_PEOPLE_MIN_DIVISOR));
+}
+
 /**
- * Summary slides (prd 3.7b.2–3.7b.7): `N = min(carouselSize, candidates)`; cover = global best
- * cover score (tie → earliest); coverage pass (one best photo per chapter, strongest chapters
- * first, the weakest skipped when chapters outnumber `N − 1`); MMR fill (λ 0.6) with a per-chapter
- * cap `ceil(N / chapterCount) + 1`, where `chapterCount` = chapters that have candidates. When the
- * cap leaves too few takeable candidates the summary has fewer than `N` slides. Order: cover
- * first, then chronological.
+ * Summary slides (prd 3.7b.2–3.7b.7, prd 3.15.3): `N = min(carouselSize, candidates)`; cover =
+ * global best kind-weighted cover score (tie → earliest); coverage pass (one best photo per
+ * chapter that fits the kind caps — at most 1 food, 1 utility, 1 interior slide — strongest
+ * chapters first, the weakest skipped when chapters outnumber `N − 1`); MMR fill (λ 0.6) with the
+ * same kind caps and a per-chapter cap `ceil(N / chapterCount) + 1`, where `chapterCount` =
+ * chapters that have candidates; when the kind caps leave the summary short, the rest is filled
+ * ignoring them (per-chapter cap still honoured). When the per-chapter cap leaves too few takeable
+ * candidates the summary has fewer than `N` slides. With ≥ 3 `people` candidates, at least
+ * `min(3, floor(N / 3))` people slides are swapped in (see `ensurePeople`). Order: cover first,
+ * then chronological.
  *
  * The ≥ 2 chapter-carousels condition (prd 3.7b.1) is checked by the caller.
  *
@@ -65,18 +103,17 @@ export function selectSummaryCarousel<T extends SummaryCandidate>(
   const cover = pickCover(candidates);
   if (cover === undefined) return [];
   const n = Math.min(carouselSize, candidates.length);
-  const covered = coveragePass(cover, candidates, n);
+  const covered = coveragePass(cover, candidates, n, SUMMARY_KIND_CAPS);
   const chapterCount = new Set(candidates.map((c) => c.chapterIndex)).size;
   const cap = Math.ceil(n / chapterCount) + 1; // prd 3.7b.6
+  const perChapter: CanTake<T> = (c, picked) =>
+    picked.filter((p) => p.chapterIndex === c.chapterIndex).length < cap;
   const inSummary = new Set<T>(covered);
   const pool = candidates.filter((c) => !inSummary.has(c));
-  const filled = mmrSelect(
-    covered,
-    pool,
-    n - covered.length,
-    (c, picked) => picked.filter((p) => p.chapterIndex === c.chapterIndex).length < cap,
-  );
-  return storyOrder(cover, [...covered.slice(1), ...filled]);
+  const filled = mmrSelectCapped(covered, pool, n - covered.length, SUMMARY_KIND_CAPS, perChapter);
+  const min = summaryPeopleMin(candidates, n); // prd 3.15.3
+  const rest = ensurePeople(cover, [...covered.slice(1), ...filled], candidates, min, perChapter);
+  return storyOrder(cover, rest);
 }
 
 /**

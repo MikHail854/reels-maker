@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  AESTHETIC_LEGACY_OFFSET,
-  AESTHETIC_LEGACY_RANGE,
-  aestheticLegacyNorm,
   faceTerm,
   photoScorer,
   QUALITY_NO_METRICS,
@@ -145,7 +142,10 @@ describe('photoScorer sharpness', () => {
 
     expect(terms.subjectSharpNorm).toBe(1); // 2000 / P50 2000
     expect(terms.sharpnessNorm).toBe(0.001); // 10 / P95 10 000, debug only
-    expect(quality).toBeCloseTo(qualityScore(soft.features ?? makeFeatures(), 1), 12);
+    expect(quality).toBeCloseTo(
+      qualityScore(soft.features ?? makeFeatures(), 1, terms.aesthetic),
+      12,
+    );
   });
 
   it('scales the sharpness term by tileMax / P50 below the median', () => {
@@ -158,7 +158,10 @@ describe('photoScorer sharpness', () => {
     const { quality, terms } = score(photos[0] ?? makePhoto());
 
     expect(terms.subjectSharpNorm).toBe(0.5); // 500 / P50 1000
-    expect(quality).toBeCloseTo(qualityScore(makeFeatures({ sharpnessTileMax: 500 }), 0.5), 12);
+    expect(quality).toBeCloseTo(
+      qualityScore(makeFeatures({ sharpnessTileMax: 500 }), 0.5, terms.aesthetic),
+      12,
+    );
   });
 });
 
@@ -186,42 +189,16 @@ describe('faceTerm', () => {
   });
 });
 
-describe('aestheticLegacyNorm', () => {
-  // prd 3.5, prd 3.15.1: clamp((s − 3) / 4, 0, 1) of the raw LAION score
-  it.each([
-    [3, 0],
-    [5, 0.5],
-    [7, 1],
-    [2.5, 0],
-    [9.1, 1],
-  ])('maps raw score %s to %s', (raw, expected) => {
-    expect(aestheticLegacyNorm(raw)).toBeCloseTo(expected, 12);
-  });
-
-  it('uses offset 3 and range 4', () => {
-    // prd 3.5
-    expect([AESTHETIC_LEGACY_OFFSET, AESTHETIC_LEGACY_RANGE]).toEqual([3, 4]);
-  });
-
-  it.each([null, Number.NaN, Number.POSITIVE_INFINITY])(
-    'returns null when the score is %s',
-    (raw) => {
-      expect(aestheticLegacyNorm(raw)).toBeNull();
-    },
-  );
-});
-
 describe('qualityScore', () => {
   it('weights all five metrics when every metric is available', () => {
     // prd 3.5
     const features = makeFeatures({
       exposure: 0.8,
       colorfulness: 0.4,
-      aesthetic: 5.8, // raw; legacy 0.7
       faces: makeFaces({ smile: 1, eyesOpen: 1 }),
     });
 
-    const q = qualityScore(features, 0.6);
+    const q = qualityScore(features, 0.6, 0.7);
 
     const expected =
       (QUALITY_WEIGHT_SHARPNESS * 0.6 +
@@ -229,19 +206,23 @@ describe('qualityScore', () => {
         QUALITY_WEIGHT_COLORFULNESS * 0.4 +
         QUALITY_WEIGHT_AESTHETIC * 0.7 +
         QUALITY_WEIGHT_FACE * 1) /
-      1;
+      (QUALITY_WEIGHT_SHARPNESS +
+        QUALITY_WEIGHT_EXPOSURE +
+        QUALITY_WEIGHT_COLORFULNESS +
+        QUALITY_WEIGHT_AESTHETIC +
+        QUALITY_WEIGHT_FACE);
     expect(q).toBeCloseTo(expected, 12);
   });
 
-  it('uses the PRD weights 0.25/0.15/0.10/0.30/0.20', () => {
-    // prd 3.5 weight table
+  it('uses the PRD weights 0.25/0.15/0.10/0.20/0.20', () => {
+    // prd 3.5 weight table; aesthetic 0.30 → 0.20 per prd 3.15.4
     expect([
       QUALITY_WEIGHT_SHARPNESS,
       QUALITY_WEIGHT_EXPOSURE,
       QUALITY_WEIGHT_COLORFULNESS,
       QUALITY_WEIGHT_AESTHETIC,
       QUALITY_WEIGHT_FACE,
-    ]).toEqual([0.25, 0.15, 0.1, 0.3, 0.2]);
+    ]).toEqual([0.25, 0.15, 0.1, 0.2, 0.2]);
   });
 
   it('renormalizes over the remaining weights when aesthetic and faces are null', () => {
@@ -253,7 +234,7 @@ describe('qualityScore', () => {
       faces: null,
     });
 
-    const q = qualityScore(features, 0.6);
+    const q = qualityScore(features, 0.6, null);
 
     expect(q).toBeCloseTo((0.25 * 0.6 + 0.15 * 0.8 + 0.1 * 0.4) / 0.5, 12);
   });
@@ -263,7 +244,7 @@ describe('qualityScore', () => {
     const noFaces = makeFeatures({ faces: makeFaces({ boxes: [], count: 0 }) });
     const nullFaces = makeFeatures({ faces: null });
 
-    expect(qualityScore(noFaces, 0.5)).toBeCloseTo(qualityScore(nullFaces, 0.5), 12);
+    expect(qualityScore(noFaces, 0.5, 0.5)).toBeCloseTo(qualityScore(nullFaces, 0.5, 0.5), 12);
   });
 
   it('uses only tier-1 aesthetic before tier 2 ran', () => {
@@ -273,10 +254,9 @@ describe('qualityScore', () => {
       exposure: null,
       colorfulness: null,
       faces: null,
-      aesthetic: 4.68, // raw; legacy 0.42
     });
 
-    expect(qualityScore(features, null)).toBeCloseTo(0.42, 12);
+    expect(qualityScore(features, null, 0.42)).toBeCloseTo(0.42, 12);
   });
 
   it('returns the documented fallback when no metric is available', () => {
@@ -288,24 +268,22 @@ describe('qualityScore', () => {
       aesthetic: null,
     });
 
-    expect(qualityScore(features, null)).toBe(QUALITY_NO_METRICS);
+    expect(qualityScore(features, null, null)).toBe(QUALITY_NO_METRICS);
   });
 
   it('stays within 0..1 for extreme metrics', () => {
     const best = makeFeatures({
       exposure: 1,
       colorfulness: 1,
-      aesthetic: 9.5, // raw above the legacy clamp
       faces: makeFaces({ smile: 1, eyesOpen: 1 }),
     });
     const worst = makeFeatures({
       exposure: 0,
       colorfulness: 0,
-      aesthetic: 1.2, // raw below the legacy clamp
       faces: makeFaces({ smile: 0, eyesOpen: 0 }),
     });
 
-    expect(qualityScore(best, 1)).toBeCloseTo(1, 12);
-    expect(qualityScore(worst, 0)).toBe(0);
+    expect(qualityScore(best, 1, 1)).toBeCloseTo(1, 12);
+    expect(qualityScore(worst, 0, 0)).toBe(0);
   });
 });
