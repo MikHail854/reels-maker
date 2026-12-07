@@ -11,9 +11,13 @@ This document records **numbers only** — no file names, places or coordinates.
 Open the app with `?debug=1` (e.g. `http://localhost:5173/?debug=1`). Only then:
 
 - the review screen shows «Отладочный отчёт (JSON)», which downloads `trip-pack-debug.json`
-  = `{ version: 1, appAnalysisVersion, settings, stats, warnings, rows }`; `rows` = one
+  = `{ version: 2, appAnalysisVersion, settings, stats, warnings, rows, carousels }`; `rows` = one
   `DebugRow` per photo (role, chapter, exclusion, `duplicateOf`, quality, cover, score terms —
-  `explainPlan`, prd 3.14.1);
+  `explainPlan`, prd 3.14.1; since v2 also `capturedAt` (epoch ms) and `embedding` = the CLIP image
+  embedding rounded to 4 decimals, `null` without one, prd 3.16.1); `carousels` = the summary
+  (`key: "summary"`, `chapterId: null`) then every chapter carousel (`key` = `chapterId`), each
+  with `itemIds` in slide order (slide 0 = cover; `explainCarousels`). No face identity vectors
+  are dumped;
 - `window.__tripPackDebug()` returns the same object (`null` before a trip is analysed).
 
 Rows explain the effective plan shown on the review screen (carousel edits included). The file
@@ -70,6 +74,21 @@ direction) is selected.
 | `goldenRank` | rank of each golden photo by `cover` among kept photos (1 = best); `median` |
 | `summarySlides` | summary slides with score `terms` (what beat the golden photos) |
 | `roleCounts` | photos per role (`summary_cover`, `chapter_slide`, `excluded`, …) |
+| `summarySceneRecall` | golden photos *scene-found* among the summary slides / golden count (prd 3.16.1) |
+| `carouselSceneRecall` | golden photos *scene-found* among any carousel slide / golden count (prd 3.16.1) |
+| `carousels` | per carousel (summary first, then chapters): `slideCount`, `similarPairs` = slide pairs with `cosine ≥ SLIDE_MAX_SIMILARITY` (0.88, prd 3.16.2) as `{ a, b, cosine }`, `strangerSlides` = slides whose `terms.subjectKind` is `stranger` (prd 3.16.3; always 0 until T33 adds the kind) |
+
+`similarPairs` uses embedding cosine only (rows carry no dHash), so slides without embeddings are not
+checked. Each row carries its CLIP embedding (4 decimals): the `.rows.json` dump is ~10 MB per 1000 photos.
+
+**Scene recall (prd 3.16.1).** Exact recall misses a golden photo when the plan picked another
+frame of the same scene (the owner shoots several near-identical frames and posts one). A golden
+photo is *scene-found* when it is hit exactly (above) or a selected slide is its **scene
+sibling**: same chapter as the golden photo, `|Δt| ≤ 10 min` and `cosine(embedding) ≥ 0.90`
+(missing time/embedding or an excluded golden photo without a chapter → no sibling). Both exact
+and scene metrics are recorded; `perPhoto` has `inSummaryScene` / `inCarouselScene` next to
+`inSummary` / `inCarousel`. Cosines are computed from the 4-decimal embeddings of the rows
+(error ≲ 1e-3), so the rows dump also serves offline calibration (similarity threshold, probes).
 
 Also in the output: `missingGolden` (golden files not found in the trip), `perPhoto`, `settings`,
 `warnings`. The spec records only; it asserts nothing about scores.
@@ -79,14 +98,16 @@ Also in the output: `missingGolden` (golden files not found in the trip), `perPh
 The eval also writes the full debug report next to `EVAL_OUT` as `<name>.rows.json` (offline calibration; keep it in `fixtures/private/`).
 
 
-| Date | Commit | Trip (photos / videos) | Golden | summaryRecall | carouselRecall | keptRecall | Excluded golden | Median rank (of kept) |
-|---|---|---|---|---|---|---|---|---|
-| 2026-12-07 | 80aee4e (+T24) | trip A: 832 / 172 | 25 (4 posts) | 0.00 (0/25) | 0.12 (3/25) | 0.60 (15/25) | 13 (blurry 9, near-dup 3, exact-dup 1) | 67 of 395 |
-| 2026-12-07 | T25 (analysis v2) | trip A | 25 | 0.00 (0/25) | 0.12 (3/25) | 0.60 (15/25) | same as baseline | 67 of 395 |
-| 2026-12-07 | T26 (blur by sharpest region) | trip A | 25 | 0.00 (0/25) | 0.04 (1/25) | 1.00 (25/25) | 9 (near-dup 8, exact-dup 1; partners kept) | 271.5 of 530 |
-| 2026-12-07 | T27 (subject kind, quotas) | trip A | 25 | 0.00 (0/25) | 0.08 (2/25) | 1.00 (25/25) | same as T26 | 192.5 of 530 |
-| 2026-12-07 | T28 (per-trip aesthetic) | trip A | 25 | 0.04 (1/25) | 0.12 (3/25) | 1.00 (25/25) | same as T26 | 221 of 530 |
-| 2026-12-07 | T29 (people bonus) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 |
+| Date | Commit | Trip (photos / videos) | Golden | summaryRecall | carouselRecall | keptRecall | Excluded golden | Median rank (of kept) | summarySceneRecall | carouselSceneRecall | Carousels with similar pairs |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-07 | 80aee4e (+T24) | trip A: 832 / 172 | 25 (4 posts) | 0.00 (0/25) | 0.12 (3/25) | 0.60 (15/25) | 13 (blurry 9, near-dup 3, exact-dup 1) | 67 of 395 | — | — | — |
+| 2026-12-07 | T25 (analysis v2) | trip A | 25 | 0.00 (0/25) | 0.12 (3/25) | 0.60 (15/25) | same as baseline | 67 of 395 | — | — | — |
+| 2026-12-07 | T26 (blur by sharpest region) | trip A | 25 | 0.00 (0/25) | 0.04 (1/25) | 1.00 (25/25) | 9 (near-dup 8, exact-dup 1; partners kept) | 271.5 of 530 | — | — | — |
+| 2026-12-07 | T27 (subject kind, quotas) | trip A | 25 | 0.00 (0/25) | 0.08 (2/25) | 1.00 (25/25) | same as T26 | 192.5 of 530 | — | — | — |
+| 2026-12-07 | T28 (per-trip aesthetic) | trip A | 25 | 0.04 (1/25) | 0.12 (3/25) | 1.00 (25/25) | same as T26 | 221 of 530 | — | — | — |
+| 2026-12-07 | T29 (people bonus) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | — | — | — |
+| 2026-12-07 | T29 re-score (eval v2, T30) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | 0.04 (1/25) | 0.20 (5/25) | 5 of 11 (7 pairs) |
+| 2026-12-07 | T31 (no near-identical slides) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 11 |
 
 Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 395 kept; 102 chapter slides + 10 summary slides):
 - The summary is 7 food photos + 3 landscapes, no people — reproduces the owner's complaint.

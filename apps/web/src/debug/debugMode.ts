@@ -7,16 +7,21 @@
 import type { AnalysisStats } from '@trip-pack/analysis-web';
 import {
   ANALYSIS_VERSION,
+  type DebugCarousel,
   type DebugRow,
   type ErrorCode,
+  explainCarousels,
   explainPlan,
   type TripSettings,
 } from '@trip-pack/core';
 
 import { planInputOf, type TripSession } from '../pipeline/session';
 
-/** Report format version (prd 3.14.2). */
-export const DEBUG_REPORT_VERSION = 1;
+/**
+ * Report format version (prd 3.14.2). v2 (prd 3.16.1): rows carry `capturedAt` and `embedding`,
+ * the report lists `carousels`.
+ */
+export const DEBUG_REPORT_VERSION = 2;
 
 /** Download file name (prd 3.14.2). */
 export const DEBUG_REPORT_FILE = 'trip-pack-debug.json';
@@ -30,6 +35,8 @@ export type DebugReport = {
   /** Codes of the run warnings. */
   readonly warnings: ReadonlyArray<ErrorCode>;
   readonly rows: ReadonlyArray<DebugRow>;
+  /** Carousels of the effective plan in slide order, summary first (prd 3.16.1). */
+  readonly carousels: ReadonlyArray<DebugCarousel>;
 };
 
 /** Global hook installed in debug mode; `null` until a trip session exists. */
@@ -59,6 +66,7 @@ export function debugReport(session: TripSession): DebugReport {
     stats: session.stats,
     warnings: session.warnings.map((w) => w.code),
     rows: explainPlan(planInputOf(session), session.applied.plan),
+    carousels: explainCarousels(session.applied.plan),
   };
 }
 

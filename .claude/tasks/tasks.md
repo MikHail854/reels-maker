@@ -364,21 +364,23 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 # MVP-1.3 — Selection polish (prd 3.16)
 
 ## Task 30: eval v2 — scene recall and carousel checks
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 29
 **Files:**
 - EDIT: `apps/web/e2e/eval.spec.ts` — scene siblings, `summarySceneRecall`, `carouselSceneRecall`, per-carousel slide count / `similarPairs` / `strangerSlides`
 - EDIT: `packages/core/src/debug/explain.ts` (+ tests) — expose what the spec needs (embedding similarity of slides, capture time, chapter)
 - EDIT: `docs/eval.md` — new columns, re-score t29
 **Done when:** prd 3.16.1; t29 re-scored with scene metrics and recorded.
+**Done (2026-12-07):** code review APPROVED iter 1, test review APPROVED iter 1. Debug report v2 (capturedAt, embedding, carousels). Eval t29v2: summaryScene 1/25, carouselScene 5/25, 7 similar pairs in 5 of 11 carousels. **Deferred:** scene siblings for excluded golden photos (no chapter) — product decision if ever needed.
 
 ## Task 31: core — no near-identical slides
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 29
 **Files:**
 - EDIT: `packages/core/src/carousel/select.ts`, `carousel/summary.ts` (+ tests) — `SLIDE_MAX_SIMILARITY` skip in cover/MMR/coverage/people-minimum
 - EDIT: `.claude/tasks/planning.md` — calibration table
 **Done when:** prd 3.16.2; eval shows `similarPairs = 0` in every carousel; scene recall not lower than T30's t29 re-score.
+**Done (2026-12-07):** code review APPROVED iter 1 (double dot product MEDIUM fixed), test review APPROVED iter 1. 0.88 kept after contact-sheet calibration (planning). Eval t31: similar pairs 7 → 0, scene recall unchanged. **Deferred tests:** cap-ignoring fill with a near-identical candidate.
 
 ## Task 32: analysis v3 — face identities, jawOpen, prompt aesthetic
 **Status:** TODO
@@ -456,11 +458,11 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 27 | core: subjects + quotas | MVP-1.2 | 16 | DONE | 100% |
 | 28 | core: aesthetic per trip | MVP-1.2 | 17 | DONE | 100% |
 | 29 | core: people bonus | MVP-1.2 | 18 | DONE | 100% |
-| 30 | eval v2 scene recall | MVP-1.3 | 19 | TODO | 0% |
-| 31 | core: no near-identical slides | MVP-1.3 | 19 | TODO | 0% |
+| 30 | eval v2 scene recall | MVP-1.3 | 19 | DONE | 100% |
+| 31 | core: no near-identical slides | MVP-1.3 | 19 | DONE | 100% |
 | 32 | analysis v3 | MVP-1.3 | 20 | TODO | 0% |
 | 33 | core: strangers | MVP-1.3 | 21 | TODO | 0% |
 | 34 | core: aesthetic v2 | MVP-1.3 | 21 | TODO | 0% |
 | 35 | core: length + floor | MVP-1.3 | 22 | TODO | 0% |
 | 36 | core: order | MVP-1.3 | 23 | TODO | 0% |
-| | **TOTAL** | | | | **81%** |
+| | **TOTAL** | | | | **86%** |

@@ -133,14 +133,14 @@ describe('installDebugHook', () => {
 });
 
 describe('debugReport', () => {
-  // prd 3.14.2: { version: 1, appAnalysisVersion, settings, stats, warnings: codes, rows }
+  // prd 3.14.2, prd 3.16.1: { version: 2, appAnalysisVersion, settings, stats, warnings, rows, carousels }
   it('holds the format fields and one row per photo', () => {
     const s = session(photos(4));
 
     const report = debugReport(s);
 
     expect(report).toMatchObject({
-      version: 1,
+      version: 2,
       appAnalysisVersion: ANALYSIS_VERSION,
       settings: s.settings,
       stats: s.stats,
@@ -163,6 +163,8 @@ describe('debugReport', () => {
 
     expect(order.length).toBeGreaterThan(1);
     expect(report.rows.find((r) => r.itemId === newCover)?.role).toBe('chapter_cover');
+    // prd 3.16.1: carousels follow the edited slide order too
+    expect(report.carousels.find((c) => c.chapterId === chapter?.id)?.itemIds[0]).toBe(newCover);
   });
 
   it('survives a JSON round trip unchanged', () => {

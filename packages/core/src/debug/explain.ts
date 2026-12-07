@@ -9,7 +9,10 @@ import {
   type PhotoTerms,
 } from '../plan/buildPlan';
 import type { PhotoItem } from '../types/media';
-import type { Carousel, ExcludeReason, TripPlan } from '../types/plan';
+import { type Carousel, type ExcludeReason, SUMMARY_KEY, type TripPlan } from '../types/plan';
+
+/** Decimals kept per embedding component in debug rows (dump size; prd 3.16.1 cosines stay ±1e-3). */
+export const DEBUG_EMBEDDING_DECIMALS = 4;
 
 /** Role of a photo in the plan (prd 3.14.1); a cover is slide 0 of its carousel. */
 export type DebugRole =
@@ -37,6 +40,24 @@ export type DebugRow = {
   /** Cover score 0..1 as used by `buildPlan` (prd 3.7.2). */
   readonly cover: number;
   readonly terms: PhotoTerms;
+  /** Capture time, epoch ms (`MediaItem.capturedAt`; file time for undated photos). prd 3.16.1 */
+  readonly capturedAt: number;
+  /**
+   * CLIP image embedding as stored (L2-normalised), rounded to {@link DEBUG_EMBEDDING_DECIMALS}
+   * decimals; `null` without features/embedding. For scene siblings and slide similarity in the
+   * eval (prd 3.16.1). Never face identity vectors.
+   */
+  readonly embedding: ReadonlyArray<number> | null;
+};
+
+/** One carousel of the plan in slide order (prd 3.16.1: per-carousel eval checks). */
+export type DebugCarousel = {
+  /** `SUMMARY_KEY` for the trip summary, else the chapter id. */
+  readonly key: string;
+  /** Chapter of the carousel; `null` for the summary. */
+  readonly chapterId: string | null;
+  /** Slide item ids, slide 0 = cover. */
+  readonly itemIds: ReadonlyArray<string>;
 };
 
 /** Role per item id; the first role set wins (see {@link planRoles}). */
@@ -69,12 +90,40 @@ function planRoles(plan: TripPlan): Roles {
   return roles;
 }
 
+function roundEmbedding(e: Float32Array | null): number[] | null {
+  if (e === null) return null;
+  const scale = 10 ** DEBUG_EMBEDDING_DECIMALS;
+  // `|| 0` turns -0 into 0 so the rows survive a JSON round trip unchanged.
+  return Array.from(e, (v) => Math.round(v * scale) / scale || 0);
+}
+
+/**
+ * Carousels of `plan` in slide order (prd 3.16.1): the summary first (when present), then every
+ * chapter that has a carousel, in chapter order.
+ *
+ * @param plan the plan (overrides may have been applied)
+ */
+export function explainCarousels(plan: TripPlan): DebugCarousel[] {
+  const ids = (c: Carousel) => c.slides.map((s) => s.itemId);
+  const summary: DebugCarousel[] =
+    plan.summary === null
+      ? []
+      : [{ key: SUMMARY_KEY, chapterId: null, itemIds: ids(plan.summary.carousel) }];
+  return [
+    ...summary,
+    ...plan.chapters.flatMap((ch) =>
+      ch.carousel === null ? [] : [{ key: ch.id, chapterId: ch.id, itemIds: ids(ch.carousel) }],
+    ),
+  ];
+}
+
 /**
  * Explains a plan built by `buildPlan(input)` (prd 3.14.1): one row per photo of
  * `input.items`, in item order (videos are skipped), with its role, chapter, exclusion and the
  * exact quality/cover/terms `buildPlan` used. Takes the whole {@link BuildPlanInput} (not just
  * items) so the sharpness references (P50 tile, P95) are computed over the same photo set as `buildPlan`.
- * Ingest-excluded photos are scored against that same reference.
+ * Ingest-excluded photos are scored against that same reference. Rows also carry the capture time
+ * and the rounded CLIP embedding for the scene-recall eval (prd 3.16.1).
  *
  * @param input the input `plan` was built from
  * @param plan the plan (overrides may have been applied; roles follow the given plan)
@@ -95,6 +144,8 @@ export function explainPlan(input: BuildPlanInput, plan: TripPlan): DebugRow[] {
       excludeReason: e?.reason ?? null,
       duplicateOf: e !== undefined && 'duplicateOf' in e ? e.duplicateOf : null,
       ...score(photo),
+      capturedAt: photo.capturedAt,
+      embedding: roundEmbedding(photo.features?.embedding ?? null),
     };
   });
 }

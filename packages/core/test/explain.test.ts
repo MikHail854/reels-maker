@@ -5,12 +5,15 @@ import {
   type BuildPlanInput,
   COVER_WEIGHT_AESTHETIC,
   COVER_WEIGHT_QUALITY,
+  DEBUG_EMBEDDING_DECIMALS,
   type DebugRow,
+  explainCarousels,
   explainPlan,
   faceTerm,
   type MediaItem,
   type PhotoItem,
   qualityScore,
+  SUMMARY_KEY,
 } from '../src/index';
 import {
   BASE_TIME_MS,
@@ -22,6 +25,7 @@ import {
   makePhoto,
   makeVideo,
   resetFactories,
+  unitVector,
 } from './factories';
 
 const DAY_MS = 86_400_000;
@@ -303,5 +307,69 @@ describe('explainPlan', () => {
       subject,
       sharpnessTileMax: 987,
     });
+  });
+
+  // prd 3.16.1: capture time and the embedding for scene siblings and slide similarity
+  it('reports the capture time and the embedding rounded to 4 decimals', () => {
+    const embedding = Float32Array.from([0.123456, -0.00001, 0.98766, 0]);
+    const photo = makePhoto({
+      capturedAt: BASE_TIME_MS + 123,
+      features: makeFeatures({ embedding }),
+    });
+    const bare = makePhoto({ features: null });
+    const data = input([photo, bare]);
+
+    const rows = explainPlan(data, buildPlan(data));
+
+    expect(DEBUG_EMBEDDING_DECIMALS).toBe(4);
+    expect(rowOf(rows, photo.id)?.capturedAt).toBe(BASE_TIME_MS + 123);
+    expect(rowOf(rows, photo.id)?.embedding).toEqual([0.1235, 0, 0.9877, 0]);
+    expect(Object.is(rowOf(rows, photo.id)?.embedding?.[1], 0)).toBe(true); // no -0 in JSON
+    expect(rowOf(rows, bare.id)?.embedding).toBeNull();
+    expect(rowOf(rows, bare.id)?.capturedAt).toBe(bare.capturedAt);
+  });
+
+  // prd 3.16.1
+  it('keeps unit embeddings unchanged when they are exact at 4 decimals', () => {
+    const photo = makePhoto({ features: makeFeatures({ embedding: unitVector(2) }) });
+    const data = input([photo]);
+
+    const row = rowOf(explainPlan(data, buildPlan(data)), photo.id);
+
+    expect(row?.embedding).toEqual(Array.from(unitVector(2)));
+  });
+});
+
+describe('explainCarousels', () => {
+  // prd 3.16.1: per-carousel slide order and membership
+  it('lists the summary first, then each chapter carousel in plan slide order', () => {
+    const t = trip();
+    const plan = buildPlan(t.input);
+
+    const carousels = explainCarousels(plan);
+
+    const withCarousel = plan.chapters.filter((ch) => ch.carousel !== null);
+    expect(carousels).toEqual([
+      {
+        key: SUMMARY_KEY,
+        chapterId: null,
+        itemIds: plan.summary?.carousel.slides.map((s) => s.itemId),
+      },
+      ...withCarousel.map((ch) => ({
+        key: ch.id,
+        chapterId: ch.id,
+        itemIds: ch.carousel?.slides.map((s) => s.itemId),
+      })),
+    ]);
+    expect(withCarousel.length).toBe(2);
+  });
+
+  // prd 3.16.1
+  it('returns no carousels when the plan has neither summary nor chapter carousels', () => {
+    const data = input(makeDistinctPhotos(2, BASE_TIME_MS));
+
+    const carousels = explainCarousels(buildPlan(data));
+
+    expect(carousels).toEqual([]);
   });
 });

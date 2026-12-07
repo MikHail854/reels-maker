@@ -2,7 +2,8 @@
  * Selection eval on a real trip (prd 3.14.3), opt-in: skipped unless `EVAL_TRIP_DIR` (trip folder)
  * and `EVAL_GOLDEN` (golden set = photos the user actually posted, `tools/ml/match_posted.py`)
  * are set. Opens `/?debug=1`, picks the folder, waits for review, reads `window.__tripPackDebug()`
- * and computes recall / rank metrics of the golden photos. Records only — no assertions on scores.
+ * and computes recall / rank metrics of the golden photos: exact (prd 3.14.3) and scene recall plus
+ * per-carousel checks (prd 3.16.1). Records only — no assertions on scores.
  * Writes the result to `EVAL_OUT` (default `test-results/eval.json`) and prints a short table;
  * the full debug report goes next to it as `<EVAL_OUT without .json>.rows.json` (prd 3.15.1,
  * offline calibration).
@@ -16,7 +17,12 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { expect, test } from '@playwright/test';
-import type { DebugRole, DebugRow } from '@trip-pack/core';
+import {
+  type DebugCarousel,
+  type DebugRole,
+  type DebugRow,
+  SLIDE_MAX_SIMILARITY,
+} from '@trip-pack/core';
 
 import type { DebugReport, DebugTarget } from '../src/debug/debugMode';
 
@@ -53,6 +59,16 @@ const CAROUSEL_ROLES: ReadonlySet<DebugRole> = new Set([
   'chapter_cover',
   'chapter_slide',
 ]);
+
+/** prd 3.16.1: a scene sibling is in the same chapter, at most 10 min apart ... */
+const SCENE_MAX_DT_MS = 10 * 60_000;
+/** ... with `cosine(embedding) ≥ 0.90` (prd 3.16.1). */
+const SCENE_MIN_COSINE = 0.9;
+/**
+ * prd 3.16.3 subject kind of a stranger-dominated photo; added to `SubjectKind` by T33. Compared as
+ * a string so the spec compiles before T33 (then `strangerSlides` is always 0).
+ */
+const STRANGER_KIND = 'stranger';
 
 const baseName = (path: string): string => path.split(/[\\/]/).at(-1) ?? path;
 
@@ -92,6 +108,67 @@ function isHit(g: GoldenSlide, selected: ReadonlyArray<DebugRow>, index: Index):
   return selected.some((r) => r.duplicateOf === row.itemId);
 }
 
+/** Cosine of two embeddings (rows hold them rounded, so normalise again); `null` when one is missing. */
+function cosine(a: DebugRow, b: DebugRow): number | null {
+  const x = a.embedding;
+  const y = b.embedding;
+  if (x === null || y === null || x.length !== y.length) return null;
+  let dot = 0;
+  let nx = 0;
+  let ny = 0;
+  x.forEach((v, i) => {
+    const w = y[i] ?? 0;
+    dot += v * w;
+    nx += v * v;
+    ny += w * w;
+  });
+  return nx === 0 || ny === 0 ? null : dot / Math.sqrt(nx * ny);
+}
+
+/** prd 3.16.1: same chapter, `|Δt| ≤ 10 min`, `cosine ≥ 0.90`; missing data → not a sibling. */
+function isSceneSibling(golden: DebugRow, slide: DebugRow): boolean {
+  if (golden.chapterId === null || golden.chapterId !== slide.chapterId) return false;
+  if (Math.abs(golden.capturedAt - slide.capturedAt) > SCENE_MAX_DT_MS) return false;
+  const cos = cosine(golden, slide);
+  return cos !== null && cos >= SCENE_MIN_COSINE;
+}
+
+/**
+ * prd 3.16.1: a golden photo is scene-found when it is hit exactly ({@link isHit}: itself,
+ * ambiguous runner-up, near-duplicate partner) or a selected slide is its scene sibling.
+ */
+function isSceneHit(g: GoldenSlide, selected: ReadonlyArray<DebugRow>, index: Index): boolean {
+  if (isHit(g, selected, index)) return true;
+  const row = index.byName.get(g.file);
+  return row !== undefined && selected.some((r) => isSceneSibling(row, r));
+}
+
+/** prd 3.16.1: per carousel slide count, near-identical slide pairs and stranger slides. */
+function carouselChecks(carousels: ReadonlyArray<DebugCarousel>, index: Index) {
+  return carousels.map((c) => {
+    const slides = c.itemIds.flatMap((id) => {
+      const r = index.byId.get(id);
+      return r === undefined ? [] : [r];
+    });
+    const similarPairs = slides.flatMap((a, i) =>
+      slides.slice(i + 1).flatMap((b) => {
+        const cos = cosine(a, b);
+        return cos === null || cos < SLIDE_MAX_SIMILARITY
+          ? []
+          : [{ a: baseName(a.relativePath), b: baseName(b.relativePath), cosine: round(cos) }];
+      }),
+    );
+    const kinds: ReadonlyArray<string | null> = slides.map((r) => r.terms.subjectKind);
+    return {
+      key: c.key,
+      chapterId: c.chapterId,
+      slideCount: c.itemIds.length,
+      similarPairs,
+      strangerSlides: kinds.filter((k) => k === STRANGER_KIND).length,
+    };
+  });
+}
+
 function median(values: ReadonlyArray<number>): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -114,6 +191,8 @@ function evaluate(report: DebugReport, golden: ReadonlyArray<GoldenSlide>) {
   );
   const recall = (selected: ReadonlyArray<DebugRow>) =>
     round(golden.filter((g) => isHit(g, selected, index)).length / Math.max(1, golden.length));
+  const sceneRecall = (selected: ReadonlyArray<DebugRow>) =>
+    round(golden.filter((g) => isSceneHit(g, selected, index)).length / Math.max(1, golden.length));
 
   const perPhoto = golden.map((g) => {
     const row = index.byName.get(g.file);
@@ -125,6 +204,8 @@ function evaluate(report: DebugReport, golden: ReadonlyArray<GoldenSlide>) {
       cover: row === undefined ? null : round(row.cover),
       inSummary: isHit(g, summary, index),
       inCarousel: isHit(g, carousel, index),
+      inSummaryScene: isSceneHit(g, summary, index), // prd 3.16.1
+      inCarouselScene: isSceneHit(g, carousel, index),
       kept: isHit(g, kept, index),
     };
   });
@@ -138,6 +219,9 @@ function evaluate(report: DebugReport, golden: ReadonlyArray<GoldenSlide>) {
     summaryRecall: recall(summary),
     carouselRecall: recall(carousel),
     keptRecall: recall(kept),
+    summarySceneRecall: sceneRecall(summary), // prd 3.16.1
+    carouselSceneRecall: sceneRecall(carousel),
+    carousels: carouselChecks(report.carousels, index),
     excludedGolden: perPhoto
       .filter((p) => p.role === 'excluded')
       .map((p) => {
@@ -197,16 +281,30 @@ test.describe('selection eval (prd 3.14.3)', () => {
     console.log(
       `golden ${String(result.goldenCount)} · summaryRecall ${String(result.summaryRecall)} · ` +
         `carouselRecall ${String(result.carouselRecall)} · keptRecall ${String(result.keptRecall)} · ` +
+        `summarySceneRecall ${String(result.summarySceneRecall)} · ` +
+        `carouselSceneRecall ${String(result.carouselSceneRecall)} · ` +
         `median rank ${String(result.goldenRank.median)} of ${String(result.keptCount)} kept`,
     );
     console.table(
-      result.perPhoto.map(({ file, role, rank, cover, inSummary, inCarousel }) => ({
-        file,
-        role,
-        rank,
-        cover,
-        inSummary,
-        inCarousel,
+      result.perPhoto.map(
+        ({ file, role, rank, cover, inSummary, inCarousel, inSummaryScene, inCarouselScene }) => ({
+          file,
+          role,
+          rank,
+          cover,
+          inSummary,
+          inCarousel,
+          inSummaryScene,
+          inCarouselScene,
+        }),
+      ),
+    );
+    console.table(
+      result.carousels.map(({ key, slideCount, similarPairs, strangerSlides }) => ({
+        carousel: key,
+        slideCount,
+        similarPairs: similarPairs.length,
+        strangerSlides,
       })),
     );
     console.log(`written to ${OUT} and ${ROWS_OUT}`);
