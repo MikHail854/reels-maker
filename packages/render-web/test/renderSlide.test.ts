@@ -2,15 +2,18 @@ import { type Look, LOOK_PRESETS, LUT_SIZE, type LutId } from '@trip-pack/core';
 import pixelmatch from 'pixelmatch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { EXPORT_SIZE } from '../src/constants';
+import { JPEG_QUALITY } from '../src/constants';
 import { type CubeLut, parseCube } from '../src/gl/cubeParser';
 import {
   type RenderSlideRequest,
   SlideRenderer,
   type SlideRendererOptions,
+  exportSizeFor,
   requiredSourceSizePx,
 } from '../src/renderSlide';
 import {
+  EXPORT_MAX_SIZE,
+  EXPORT_MIN_SIZE,
   JPEG_MARKER,
   type Rgb,
   countingLutLoader,
@@ -388,26 +391,34 @@ describe('SlideRenderer colour', () => {
 });
 
 describe('SlideRenderer outputs', () => {
-  it('encodes a 1080×1350 JPEG without metadata when rendering the export size', async () => {
-    // prd 3.12.1: JPEG 1080×1350, q 0.90, all metadata stripped
+  // prd 3.17.1: JPEG 1080×1350 … 2160×2700, all metadata stripped
+  it.each([
+    ['1080×1350', EXPORT_MIN_SIZE],
+    ['2160×2700', EXPORT_MAX_SIZE],
+  ])('encodes a %s JPEG without metadata when rendering that export size', async (_, size) => {
     const renderer = newRenderer();
 
     const blob = await renderer.renderToJpeg({
       slide: makeSlide('fit'),
       bitmap: await testCardBitmap(600, 300),
       look: 'warm',
-      size: EXPORT_SIZE,
+      size,
     });
 
     expect(blob.type).toBe('image/jpeg');
     expect(await jpegSegments(blob, JPEG_MARKER.SOS)).toHaveLength(1); // the header walk completed
     expect(await jpegSegments(blob, JPEG_MARKER.APP1)).toEqual([]); // APP1 = EXIF / XMP
     const decoded = await readBlobPixels(blob);
-    expect([decoded.width, decoded.height]).toEqual([1080, 1350]);
+    expect([decoded.width, decoded.height]).toEqual([size.widthPx, size.heightPx]);
   });
 
-  it('encodes with quality 0.90 when rendering a JPEG', async () => {
-    // prd 3.12.1: JPEG q 0.90 — the quantization tables (DQT) depend only on the quality
+  it('defines the export JPEG quality as 0.95', () => {
+    // prd 3.17.1: JPEG q 0.95 (was 0.90 in prd 3.12.1)
+    expect(JPEG_QUALITY).toBe(0.95);
+  });
+
+  it('encodes with quality 0.95 when rendering a JPEG', async () => {
+    // prd 3.17.1: JPEG q 0.95 — the quantization tables (DQT) depend only on the quality
     const renderer = newRenderer();
     const reference = async (quality: number): Promise<Uint8Array[]> => {
       const canvas = new OffscreenCanvas(SMALL.widthPx, SMALL.heightPx);
@@ -427,8 +438,8 @@ describe('SlideRenderer outputs', () => {
 
     const tables = await jpegSegments(blob, JPEG_MARKER.DQT);
     expect(tables.length).toBeGreaterThan(0);
-    expect(tables).toEqual(await reference(0.9));
-    expect(tables).not.toEqual(await reference(0.85));
+    expect(tables).toEqual(await reference(0.95));
+    expect(tables).not.toEqual(await reference(0.9));
   });
 
   it('renders the same picture at preview and export size when only the size differs', async () => {
@@ -442,7 +453,7 @@ describe('SlideRenderer outputs', () => {
     });
     const preview = await renderPixels(renderer, await request(SMALL));
 
-    const big = await renderer.renderToBitmap(await request(EXPORT_SIZE));
+    const big = await renderer.renderToBitmap(await request(EXPORT_MIN_SIZE));
     const scaled = await createImageBitmap(big, {
       resizeWidth: SMALL.widthPx,
       resizeHeight: SMALL.heightPx,
@@ -985,10 +996,10 @@ describe('SlideRenderer GPU failures and releases', () => {
 
 describe('requiredSourceSizePx', () => {
   it('scales the output up by the crop window share when mode is crop', () => {
-    // prd 3.12.1: export 1080×1350; crop 0.6 × 1 of the source fills it
+    // prd 3.17.1: export 1080×1350 (minimum size); crop 0.6 × 1 of the source fills it
     const size = requiredSourceSizePx(
       makeSlide('crop', { x: 0.2, y: 0, w: 0.6, h: 1 }),
-      EXPORT_SIZE,
+      EXPORT_MIN_SIZE,
     );
 
     expect(size).toEqual({ widthPx: 1800, heightPx: 1350 });
@@ -1002,8 +1013,73 @@ describe('requiredSourceSizePx', () => {
 
   it('returns the output size as the bounding box when mode is fit', () => {
     // prd 3.8.5: the whole image is contained in the output
-    const size = requiredSourceSizePx(makeSlide('fit'), EXPORT_SIZE);
+    const size = requiredSourceSizePx(makeSlide('fit'), EXPORT_MIN_SIZE);
 
     expect(size).toEqual({ widthPx: 1080, heightPx: 1350 });
   });
+});
+
+describe('exportSizeFor', () => {
+  const crop = (w: number) => makeSlide('crop', { x: (1 - w) / 2, y: 0, w, h: 1 });
+
+  it('downscales to 2160×2700 when the crop of a 12 MP landscape is wider than 2160', () => {
+    // prd 3.17.1: crop 0.6 of 4032 → w_src 2419.2 → clamped to 2160
+    expect(exportSizeFor(crop(0.6), 4032)).toEqual({ widthPx: 2160, heightPx: 2700 });
+  });
+
+  it('upscales to 1080×1350 when the source is narrower than 1080', () => {
+    // prd 3.17.1: below 1080 the slide is upscaled (Instagram minimum)
+    expect(exportSizeFor(makeSlide('fit'), 800)).toEqual({ widthPx: 1080, heightPx: 1350 });
+  });
+
+  it('uses the whole source width when mode is fit', () => {
+    // prd 3.17.1: fit → w_src = oriented source width; 1500 is a multiple of 4
+    expect(exportSizeFor(makeSlide('fit'), 1500)).toEqual({ widthPx: 1500, heightPx: 1875 });
+  });
+
+  it('uses the crop share of the source width when mode is crop', () => {
+    // prd 3.17.1: crop → w_src = crop width × source width (0.5 × 3000 = 1500)
+    expect(exportSizeFor(crop(0.5), 3000)).toEqual({ widthPx: 1500, heightPx: 1875 });
+  });
+
+  it('ignores the crop rect when mode is fit', () => {
+    // prd 3.17.1: fit uses the oriented source width even if a crop rect is present
+    const slide = makeSlide('fit', { x: 0.25, y: 0, w: 0.5, h: 1 });
+
+    expect(exportSizeFor(slide, 2000)).toEqual({ widthPx: 2000, heightPx: 2500 });
+  });
+
+  it.each([
+    [1501, 1500], // odd → nearest multiple of 4 below
+    [1502, 1504], // even but not a multiple of 4 (1502 · 5/4 = 1877.5) → ties round up
+    [1503, 1504],
+    [1499.6, 1500], // fractional crop width
+    [1081, 1080],
+    [2159, 2160],
+  ])('rounds w_src %d to the multiple of 4 %d', (srcPx, widthPx) => {
+    // prd 3.17.1 (deviation): W is a multiple of 4 so H = W · 5 / 4 is an integer
+    expect(exportSizeFor(makeSlide('fit'), srcPx)).toEqual({
+      widthPx,
+      heightPx: (widthPx * 5) / 4,
+    });
+  });
+
+  it('gives an integral 4:5 size within 1080…2160 when the source width varies', () => {
+    // prd 3.17.1 / contract 2.4: 1080×1350 … 2160×2700, 4:5
+    for (let srcPx = 500; srcPx <= 5000; srcPx += 0.7) {
+      const { widthPx, heightPx } = exportSizeFor(crop(0.7), srcPx);
+
+      expect(Number.isInteger(widthPx) && Number.isInteger(heightPx)).toBe(true);
+      expect(heightPx * 4).toBe(widthPx * 5);
+      expect(widthPx).toBeGreaterThanOrEqual(1080);
+      expect(widthPx).toBeLessThanOrEqual(2160);
+    }
+  });
+
+  it.each([0, -100, Number.NaN, Number.POSITIVE_INFINITY])(
+    'falls back to 1080×1350 when the source width is %d',
+    (srcPx) => {
+      expect(exportSizeFor(makeSlide('fit'), srcPx)).toEqual({ widthPx: 1080, heightPx: 1350 });
+    },
+  );
 });

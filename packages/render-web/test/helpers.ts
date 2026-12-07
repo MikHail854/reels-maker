@@ -16,6 +16,10 @@ export type Rgb = readonly [number, number, number];
 export const NEUTRAL: SlideColor = { wbGain: [1, 1, 1], exposureGain: 1 };
 export const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
 
+/** Smallest and largest export sizes (prd 3.17.1: 1080×1350 … 2160×2700). */
+export const EXPORT_MIN_SIZE = { widthPx: 1080, heightPx: 1350 } as const;
+export const EXPORT_MAX_SIZE = { widthPx: 2160, heightPx: 2700 } as const;
+
 /** Builds a Slide for tests. */
 export function makeSlide(mode: SlideMode, crop: Rect = FULL, color: SlideColor = NEUTRAL): Slide {
   return { itemId: 'item-1', mode, crop, color };

@@ -1,9 +1,10 @@
 /**
- * Carousel JPEGs (prd 3.12.1): every slide is decoded at the size it needs, rendered by the
- * render-web renderer (the preview path) at 1080×1350 and encoded as JPEG q 0.90 without metadata.
+ * Carousel JPEGs (prd 3.12.1, prd 3.17.1): every slide gets its output size from its source
+ * (1080×1350 … 2160×2700, render-web `exportSizeFor`), is decoded at the size that output needs,
+ * rendered by the render-web renderer (the preview path) and encoded as JPEG q 0.95 without metadata.
  */
 import { AppError, type Look, SUMMARY_KEY, type Slide, type TripPlan } from '@trip-pack/core';
-import { EXPORT_SIZE, type RendererWorkerClient } from '@trip-pack/render-web';
+import { type RendererWorkerClient, exportSizeFor } from '@trip-pack/render-web';
 
 import { CAROUSELS_FOLDER, EXPORT_RENDER_CONCURRENCY } from './constants';
 import type { ExportEntry } from './entries';
@@ -87,7 +88,8 @@ async function renderSlide(task: SlideTask, options: RenderCarouselsOptions): Pr
   if (source?.kind !== 'photo') {
     throw new AppError('E_INTERNAL', 'Slide source missing or not a photo', { details });
   }
-  const target = decodeSizePx(slide, source.widthPx, source.heightPx, EXPORT_SIZE);
+  const size = exportSizeFor(slide, source.widthPx); // prd 3.17.1
+  const target = decodeSizePx(slide, source.widthPx, source.heightPx, size);
   let bitmap: ImageBitmap;
   try {
     bitmap = await options.decodeSource(slide.itemId, target, signal);
@@ -104,7 +106,7 @@ async function renderSlide(task: SlideTask, options: RenderCarouselsOptions): Pr
       slide,
       bitmap,
       look: options.look,
-      size: EXPORT_SIZE,
+      size,
       signal,
     });
     return { path, data };
@@ -142,7 +144,7 @@ async function* mapOrdered<T, R>(
 }
 
 /**
- * Renders the slides of `jobs` to JPEG entries `carousels/<folder>/NN.jpg` (prd 2.4, prd 3.12.1),
+ * Renders the slides of `jobs` to JPEG entries `carousels/<folder>/NN.jpg` (prd 2.4, prd 3.12.1, prd 3.17.1),
  * in order, with bounded concurrency (the renderer client has no backpressure).
  *
  * @throws AppError `E_CANCELLED` (signal), `E_EXPORT_FAILED` (decode failure, lost WebGL context),

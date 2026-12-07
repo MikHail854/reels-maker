@@ -285,3 +285,23 @@ so the following core steps re-run on the cache.
 | 22 | T35 variable length + floor → eval |
 | 23 | T36 order → eval → **gate: owner reviews the summary and two chapter carousels** |
 
+## MVP-1.4 — Export quality (prd 3.17)
+
+Owner decision 2026-12-08: full-quality slides and originals in the ZIP for every browser.
+
+- **Slide size:** `EXPORT_SIZE` becomes a per-slide output size (`exportSizeFor(slide, source)` in render-web/export-web,
+  1080…2160 wide, 4:5); `JPEG_QUALITY` 0.95. `decodeSizePx` already scales the decode to the output size; `MAX_OUTPUT_SIDE_PX`
+  4096 covers 2700. Blur σ already scales with width. Worker memory: a 2160×2700 RGBA canvas ≈ 23 MB + decoded bitmap
+  ≤ ~35 MB per in-flight task; keep `EXPORT_RENDER_CONCURRENCY` unless the perf run shows tab memory > 1.5 GB.
+- **ZIP parts:** client-zip (MIT, already used) per part; a `planZipParts`-style pure splitter over entry sizes (originals:
+  `File.size`; slides: real size, only in part 1) + an on-demand part builder that resumes from the next entry index.
+  Rejected: one streamed ZIP via `showSaveFilePicker` (Chrome/Edge only — those already have «В папку»); Service Worker streamed
+  download (extra moving part, Safari support uneven).
+- Files: `packages/render-web/src/constants.ts`, `renderSlide.ts`; `packages/export-web/src/{exportCarousels,sources,zip,
+  exportTrip,constants}.ts` (+ new `zipParts.ts`); `apps/web/src/export/exportJob.ts`, `components/ExportDialog.tsx`,
+  `app/i18n/ru.ts`; golden/size tests; `docs/perf.md` re-measured.
+
+| Wave | Tasks |
+|---|---|
+| 24 | T38 full-quality slides (render-web + export-web carousels) |
+| 25 | T39 originals in the ZIP, parts (export-web zip/exportTrip + web export dialog) → perf re-run |

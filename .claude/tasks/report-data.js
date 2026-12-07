@@ -6,7 +6,7 @@ window.REPORT_DATA = {
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Версия 1.3 (доводка отбора) завершена",
+    stage: "Версия 1.4: качество при сохранении — слайды в полном качестве и оригиналы в архиве",
     summary: "Слайды теперь идут не по времени, а «сильное начало и конец»: первым — обложка, последним — второй по силе кадр, в середине чередуются люди и виды с плавным переходом по цвету. На вашей поездке набор кадров и обложки не изменились — поменялся только порядок. Последний шаг версии 1.3 — ваш взгляд на «Итоги» и две карусели.",
     appStatus: "Приложение открывается; в каруселях нет почти одинаковых кадров, случайных прохожих и слабых кадров «для количества»; порядок слайдов — сильное начало и конец."
   },
@@ -169,6 +169,21 @@ window.REPORT_DATA = {
         { id: 35, name: "core: variable length and quality floor", title: "От 3 до 10 слайдов", what: "Карусель берёт только сильные кадры: в главы идёт верхняя половина кадров поездки, в «Итоги» — лучшие 10 %; на вашей поездке две маленькие главы остались без карусели (их фото — в запасных), одна карусель короче — 7 слайдов.", status: "done", progress: 100, notes: "Wave 22. F_chapter P50 / F_summary P90 (calibrated on t34c); summary widening to 3; eval t35 scene recall unchanged, 9 carousels. CR APPROVED iter 1 (MEDIUM fixed), TR APPROVED iter 1.", updatedAt: "2026-12-08T02:00:00" },
         { id: 36, name: "core: order — strong start and strong second slide", title: "Идеальный порядок", what: "Первый кадр — обложка, второй — самый сильный кадр другого типа (Instagram показывает непролистанную карусель повторно со второго слайда), дальше чередуются люди и виды, не больше двух кадров одного типа подряд.", status: "done", progress: 100, notes: "Wave 23 rework (slot 2 rule, kind run limit + lookahead): code/test review APPROVED iter 1; eval t36c (max same-kind run 2). Owner gate passed 2026-12-08 («гораздо лучше»).", updatedAt: "2026-12-08T11:00:00" },
         { id: 37, name: "cover options", title: "Выбор обложки в одно нажатие", what: "Над каруселью — 4 других сильных кадра; нажали — он стал обложкой. Обложка — самое личное решение, автомат даёт только первую догадку.", status: "done", progress: 100, notes: "Wave 23, parallel with the T36 rework. prd 3.16.7. Code/test review APPROVED iter 1.", updatedAt: "2026-12-08T11:00:00" }
+      ]
+    },
+    {
+      id: "TP-MVP1.4",
+      title: "Trip Pack — MVP-1.4 export quality (prd 3.17)",
+      titleRu: "Версия 1.4: качество при сохранении",
+      status: "in_progress",
+      startDate: "2026-12-08",
+      stages: [
+        { title: "Слайды в полном качестве", taskIds: [38], note: "Слайды до 2160×2700 вместо 1080×1350, качество JPEG 95 %." },
+        { title: "Оригиналы в архиве", taskIds: [39], milestone: true, note: "Оригиналы по главам и в ZIP — в любом браузере; большой архив делится на части по 1 ГБ." }
+      ],
+      tasks: [
+        { id: 38, name: "full-quality slides", title: "Слайды в полном качестве", what: "Слайды каруселей сохраняются до 2160×2700 с качеством 95 % — годятся для печати и любых соцсетей, Instagram сам уменьшит.", status: "done", progress: 100, notes: "Wave 24. prd 3.17.1. Code/test review APPROVED iter 1.", updatedAt: "2026-12-08T13:00:00" },
+        { id: 39, name: "originals in the ZIP, parts", title: "Оригиналы в архиве", what: "Оригиналы по папкам глав можно скачать и в ZIP-архиве, в любом браузере; большой архив скачивается частями по 1 ГБ.", now: "В работе.", status: "in_progress", progress: 50, notes: "Wave 25. prd 3.17.2.", updatedAt: "2026-12-08T13:00:00" }
       ]
     }
   ]

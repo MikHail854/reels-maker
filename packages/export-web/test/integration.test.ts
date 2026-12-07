@@ -70,7 +70,7 @@ afterEach(async () => {
 });
 
 describe('export with the real renderer worker', () => {
-  // prd 3.12.1 / 2.4: 1080×1350 JPEG, all metadata stripped
+  // prd 3.17.1 / 2.4: a 600-wide source is upscaled to the 1080×1350 minimum; metadata stripped
   it('exports 1080×1350 JPEGs without metadata into a ZIP when the source has EXIF', async () => {
     const started = performance.now();
 

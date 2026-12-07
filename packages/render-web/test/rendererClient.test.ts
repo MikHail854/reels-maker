@@ -1,11 +1,11 @@
 import { LUT_IDS, type LutId } from '@trip-pack/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { EXPORT_SIZE } from '../src/constants';
 import type { LutUrls } from '../src/protocol';
 import { type RendererWorkerClient, createRendererWorkerClient } from '../src/rendererClient';
 import { SlideRenderer } from '../src/renderSlide';
 import {
+  EXPORT_MIN_SIZE,
   countingLutLoader,
   expectRgbClose,
   flatBitmap,
@@ -312,7 +312,7 @@ describe('createRendererWorkerClient', () => {
     const first = await testCardBitmap(600, 300);
     const second = await flatBitmap(10, 10, [1, 2, 3]);
     const reply = replyFor(worker, 1002);
-    const render = { slide: makeSlide('fit'), look: 'warm', size: EXPORT_SIZE, output: 'jpeg' };
+    const render = { slide: makeSlide('fit'), look: 'warm', size: EXPORT_MIN_SIZE, output: 'jpeg' };
 
     worker.postMessage({ type: 'render', id: 1001, ...render, bitmap: first }, [first]);
     worker.postMessage({ type: 'render', id: 1002, ...render, bitmap: second }, [second]);

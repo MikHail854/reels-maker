@@ -7,12 +7,18 @@ import {
   toAppError,
 } from '@trip-pack/core';
 
-import { JPEG_QUALITY, MAX_OUTPUT_SIDE_PX } from './constants';
+import {
+  EXPORT_MAX_WIDTH_PX,
+  EXPORT_MIN_WIDTH_PX,
+  EXPORT_WIDTH_STEP_PX,
+  JPEG_QUALITY,
+  MAX_OUTPUT_SIDE_PX,
+} from './constants';
 import { type CubeLut, parseCube } from './gl/cubeParser';
 import { isContextLostError } from './gl/glUtil';
 import { GlSlideRenderer } from './gl/renderer';
 
-/** Output size in px. Preview uses a small size, export {@link EXPORT_SIZE} (prd 3.12.1). */
+/** Output size in px. Preview uses a small size, export {@link exportSizeFor} (prd 3.17.1). */
 export type OutputSize = {
   readonly widthPx: number;
   readonly heightPx: number;
@@ -45,7 +51,7 @@ export type RenderSlideRequest = {
    *
    * Decode it no larger than needed: callers (export, preview) should pass `resizeWidth` /
    * `resizeHeight` to `createImageBitmap` from {@link requiredSourceSizePx} — a full 12 MP bitmap
-   * per 1080 px slide wastes memory and upload time. Colour-space conversion and premultiplication
+   * per export slide wastes memory and upload time. Colour-space conversion and premultiplication
    * are decided by those `createImageBitmap` options (WebGL ignores its UNPACK flags for bitmaps).
    */
   readonly bitmap: ImageBitmap;
@@ -79,6 +85,25 @@ export function requiredSourceSizePx(slide: Slide, size: OutputSize): OutputSize
   if (slide.mode === 'fit') return { widthPx: size.widthPx, heightPx: size.heightPx };
   const need = (outPx: number, share: number): number => Math.ceil(outPx / share - SIZE_EPSILON_PX);
   return { widthPx: need(size.widthPx, slide.crop.w), heightPx: need(size.heightPx, slide.crop.h) };
+}
+
+/**
+ * Export size (px) of `slide` from its oriented source width (prd 3.17.1):
+ * `W = clamp(round4(w_src), 1080, 2160)`, `H = W · 5 / 4`, where `w_src` is the source pixels across
+ * the slide width — `crop` → `crop.w × sourceWidthPx`, `fit` → `sourceWidthPx`. Below 1080 the slide
+ * is upscaled, above 2160 downscaled. W is rounded to a multiple of 4 (not just even) so H is an
+ * integer. A non-positive or non-finite source width gives the minimum size.
+ */
+export function exportSizeFor(
+  slide: Pick<Slide, 'mode' | 'crop'>,
+  sourceWidthPx: number,
+): OutputSize {
+  const srcPx = slide.mode === 'crop' ? slide.crop.w * sourceWidthPx : sourceWidthPx;
+  const rounded = Number.isFinite(srcPx)
+    ? Math.round(srcPx / EXPORT_WIDTH_STEP_PX) * EXPORT_WIDTH_STEP_PX
+    : EXPORT_MIN_WIDTH_PX;
+  const widthPx = Math.min(EXPORT_MAX_WIDTH_PX, Math.max(EXPORT_MIN_WIDTH_PX, rounded));
+  return { widthPx, heightPx: (widthPx * 5) / 4 };
 }
 
 /** Dev-only: a crop window whose pixel aspect differs from the output aspect gets stretched. */
@@ -116,7 +141,8 @@ function checkSize(size: OutputSize): void {
 
 /**
  * Renders carousel slides with WebGL2 on an OffscreenCanvas (prd 3.8). The same instance and code
- * path serve the preview (small size) and the export (1080×1350, prd 3.12.1); only `size` differs.
+ * path serve the preview (small size) and the export (1080×1350 … 2160×2700, prd 3.17.1); only
+ * `size` differs.
  * Works on the main thread or in a worker (see `renderer.worker.ts`). Calls are serialized.
  *
  * LUTs are loaded lazily through `loadLut` (only the chosen look; none for `natural`), parsed once
@@ -151,8 +177,8 @@ export class SlideRenderer {
   }
 
   /**
-   * Renders a slide to a JPEG `Blob` (q 0.90, sRGB, no metadata — canvas encoders write none;
-   * prd 3.12.1). Errors as {@link renderToBitmap}.
+   * Renders a slide to a JPEG `Blob` (q 0.95, sRGB, no metadata — canvas encoders write none;
+   * prd 3.17.1). Errors as {@link renderToBitmap}.
    */
   renderToJpeg(request: RenderSlideRequest): Promise<Blob> {
     return this.run(request, (canvas) =>

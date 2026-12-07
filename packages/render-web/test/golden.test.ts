@@ -1,9 +1,10 @@
 import type { Look, Rect, SlideColor, SlideMode } from '@trip-pack/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { EXPORT_SIZE } from '../src/constants';
 import { SlideRenderer } from '../src/renderSlide';
 import {
+  EXPORT_MAX_SIZE,
+  EXPORT_MIN_SIZE,
   NEUTRAL,
   countingLutLoader,
   expectMatchesGolden,
@@ -160,25 +161,33 @@ describe('slide golden images at export size', () => {
   });
   afterAll(() => renderer.dispose());
 
-  it('matches the fit-panorama-export golden when rendered at 1080×1350 and downscaled', async () => {
-    // prd 3.12.1 / 3.8.5: the export size takes the reduced-resolution blur path (σ 40 → 10 px)
-    const bitmap = await testCardBitmap(600, 300);
+  // prd 3.17.1 / 3.8.5: both ends of the export size range take the reduced-resolution blur path
+  // (σ 40 → 10 px at 1080, σ 80 → 10 px at 2160; both blur a 270 px wide texture), so they match
+  // the same golden after downscaling
+  it.each([
+    ['1080×1350', EXPORT_MIN_SIZE],
+    ['2160×2700', EXPORT_MAX_SIZE],
+  ])(
+    'matches the fit-panorama-export golden when rendered at %s and downscaled',
+    async (_, size) => {
+      const bitmap = await testCardBitmap(600, 300);
 
-    const big = await renderer.renderToBitmap({
-      slide: makeSlide('fit'),
-      bitmap,
-      look: 'natural',
-      size: EXPORT_SIZE,
-    });
-    const small = await createImageBitmap(big, {
-      resizeWidth: SIZE.widthPx,
-      resizeHeight: SIZE.heightPx,
-      resizeQuality: 'high',
-    });
-    big.close();
-    const image = readPixels(small);
-    small.close();
+      const big = await renderer.renderToBitmap({
+        slide: makeSlide('fit'),
+        bitmap,
+        look: 'natural',
+        size,
+      });
+      const small = await createImageBitmap(big, {
+        resizeWidth: SIZE.widthPx,
+        resizeHeight: SIZE.heightPx,
+        resizeQuality: 'high',
+      });
+      big.close();
+      const image = readPixels(small);
+      small.close();
 
-    await expectMatchesGolden('fit-panorama-export', image);
-  });
+      await expectMatchesGolden('fit-panorama-export', image);
+    },
+  );
 });

@@ -121,24 +121,58 @@ describe('renderCarousels', () => {
     expect(await textOf(entries[2]?.data as Blob)).toBe('jpeg:a2');
   });
 
-  // prd 3.12.1: 1080×1350 with the trip look
-  it('renders every slide at 1080×1350 with the trip look', async () => {
+  // prd 3.17.1: 3000-wide crop (w 1) → w_src 3000 → clamped to 2160×2700, with the trip look
+  it('renders every slide at the size of its source with the trip look', async () => {
     const renderer = mockRenderer();
 
     await run({ renderer, look: 'warm' }, listCarousels(PLAN, new Set(['summary', 'c3'])));
 
     expect(renderer.calls.map((c) => [c.size, c.look])).toEqual(
-      Array(3).fill([{ widthPx: 1080, heightPx: 1350 }, 'warm']),
+      Array(3).fill([{ widthPx: 2160, heightPx: 2700 }, 'warm']),
     );
   });
 
-  // planning §3: decode at the required size (crop 1 × 0.9375 of 3000×4000 → 1080×1440)
-  it('decodes each source at its required size', async () => {
+  // prd 3.17.1: the output size is per slide — a small source is upscaled to 1080×1350, a mid one
+  // keeps its width (fit 1500 → 1500×1875)
+  it('picks the output size per slide when the sources differ in resolution', async () => {
+    const renderer = mockRenderer();
+    const sources: ExportSources = new Map([
+      ['a2', fakePhoto('a2.jpg', 800, 1000)],
+      ['n1', fakePhoto('n1.jpg', 1500, 1000)],
+    ]);
+
+    await run({ renderer, sources }, listCarousels(PLAN, new Set(['c1', 'c3'])));
+
+    expect(renderer.calls.map((c) => c.size)).toEqual([
+      { widthPx: 1080, heightPx: 1350 },
+      { widthPx: 1500, heightPx: 1875 },
+    ]);
+  });
+
+  // prd 3.17.1: decode size follows the output size (crop 1 × 0.9375 of 3000×4000 → output
+  // 2160×2700 → required 2160 × 2880 → scale 0.72)
+  it('decodes each source at the size its output needs', async () => {
     const decoder = mockDecoder();
 
     await run({ renderer: mockRenderer(), decodeSource: decoder.decode });
 
-    expect(decoder.requests[2]).toEqual({ itemId: 'a2', widthPx: 1080, heightPx: 1440 });
+    expect(decoder.requests[2]).toEqual({ itemId: 'a2', widthPx: 2160, heightPx: 2880 });
+  });
+
+  // prd 3.17.1: a source below the minimum is upscaled by the renderer, never by the decoder
+  it('decodes a small source at its full size when the output is upscaled', async () => {
+    const decoder = mockDecoder();
+    const sources: ExportSources = new Map([['a2', fakePhoto('a2.jpg', 800, 1000)]]);
+
+    await run(
+      { renderer: mockRenderer(), decodeSource: decoder.decode, sources },
+      listCarousels(PLAN, new Set(['c1', 'c3'])).map((j) => ({
+        ...j,
+        slides: j.slides.slice(0, 1),
+      })),
+    );
+
+    expect(decoder.requests).toEqual([{ itemId: 'a2', widthPx: 800, heightPx: 1000 }]);
   });
 
   // reels-conventions §4 / planning §3: bounded in-flight work

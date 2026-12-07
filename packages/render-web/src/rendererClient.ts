@@ -20,7 +20,10 @@ export type RendererWorkerClientOptions = {
 export type RendererWorkerClient = {
   /** Renders to an ImageBitmap (caller closes it). Takes ownership of `request.bitmap`. */
   renderToBitmap(request: RenderSlideRequest): Promise<ImageBitmap>;
-  /** Renders to a JPEG Blob q 0.90 without metadata. Takes ownership of `request.bitmap`. */
+  /**
+   * Renders to a JPEG Blob q 0.95 without metadata (prd 3.17.1). Takes ownership of
+   * `request.bitmap`.
+   */
   renderToJpeg(request: RenderSlideRequest): Promise<Blob>;
   /** Rejects pending renders with `E_CANCELLED` and terminates the worker. Idempotent. */
   dispose(): void;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { BLUR_MAX_RADIUS_TAPS } from '../src/constants';
 import { blurPlan, centeredWindow, fitForegroundRect, nestRect } from '../src/gl/layout';
 
 describe('blurPlan', () => {
@@ -9,6 +10,14 @@ describe('blurPlan', () => {
 
     // 40 px at 1080 → 10 px at 270
     expect(plan).toEqual({ widthPx: 270, heightPx: 338, sigmaPx: expect.closeTo(10, 6) as number });
+  });
+
+  it('keeps the blur kernel within the shader cap when rendering the 2160 px maximum export', () => {
+    // prd 3.17.1 / 3.8.5: σ = 40 · 2160 / 1080 = 80 px → reduced to 10 px at 270 px width
+    const plan = blurPlan(2160, 2700);
+
+    expect(plan).toEqual({ widthPx: 270, heightPx: 338, sigmaPx: expect.closeTo(10, 6) as number });
+    expect(Math.ceil(3 * plan.sigmaPx)).toBeLessThanOrEqual(BLUR_MAX_RADIUS_TAPS);
   });
 
   it('keeps full resolution when σ equals the reduced target exactly', () => {

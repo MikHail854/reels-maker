@@ -82,9 +82,9 @@ User edits are applied as **overrides** on top of the generated plan: `{ chapter
 Application (T18): `restored`/`clearedSuspects`/`confirmedSuspects` change which items are kept and are applied while building the plan. Restorable reasons: `near_duplicate`, `screenshot`, `blurry`, `dark`, `accidental`, `document` (undo of a confirmed suspect); ingest exclusions (`exact_duplicate`, `out_of_range`, `unsupported`, `decode_failed`) are not restorable. A restored item is a kept photo of its chapter that is not a carousel candidate on generation (it lands in the alternates; the user can replace it in). A restored near-duplicate still takes part in near-duplicate grouping (so groups stay stable) but is never marked `near_duplicate`; restored junk of other reasons is not compared. Chapter alternates include excluded near-duplicates (3.7.5): choosing one as a replacement writes both `restored: [id]` and `replaced[from] = id`, otherwise the replacement is ignored. Carousel edits are applied afterwards, per carousel in the order replaced → removed → slide order → cover → mode → title; a replacement must be a kept photo of that chapter (summary: of any chapter), not already a slide and not an uncleared suspect; a removal that would empty the carousel is ignored; replaced/removed items move to the front of the alternates; chapters without a carousel accept only the title; entries for chapters/items that no longer exist are ignored. `excludedFromExport` does not change the plan: the applier returns the skipped carousel keys (`skipCarousels`) for export.
 
 ### 2.4 Output
-- Carousels: JPEG 1080×1350 (4:5), sRGB, quality 0.90, **all metadata stripped** (no GPS).
+- Carousels: JPEG 4:5, sRGB, **all metadata stripped** (no GPS); MVP-1.4: 1080×1350 … 2160×2700 by source resolution, quality 0.95 (3.17.1; was 1080×1350 q 0.90).
   Path: `<TripName>/carousels/NN_<chapter-title>/NN.jpg` (01 = cover); the summary carousel goes to `<TripName>/carousels/00_Итоги поездки/`. Delivered as one ZIP (stored, no compression) or written to a user-picked directory.
-- Sorted originals (only where `showDirectoryPicker` exists): unchanged original files of kept items (+ videos, toggle, default on)
+- Sorted originals (directory export; MVP-1.4: also in the ZIP, split into parts, 3.17.2): unchanged original files of kept items (+ videos, toggle, default on)
   into `<TripName>/originals/NN_<chapter-title>/<fileName>`; name collisions get the suffix ` (2)`.
 - `<TripName>` default: `Trip_<dateFrom>_<dateTo>` (YYYY-MM-DD); editable.
 
@@ -376,6 +376,33 @@ recognition; carousel length 3–10.
 Each step is measured with eval v2 on trip A; a drop of `summarySceneRecall` or `carouselSceneRecall` versus the previous run stops the work
 and the numbers go to the owner. The stage ends with the owner reviewing the summary and two chapter carousels by eye.
 
+### 3.17 Export quality (MVP-1.4)
+Owner decision (2026-12-08): "always good quality" — slides usable beyond Instagram (print, other networks), and the unchanged
+originals available in every browser, not only via "В папку" (Chrome/Edge).
+
+1. **Full-quality slides (replaces the size and quality of 3.12.1).** Output width `W = clamp(round_to_multiple_of_4(w_src), 1080, 2160)` (ties up; keeps `H` integral),
+   height `H = W · 5 / 4`, where `w_src` = the source pixels across the slide width: `crop` → crop width × oriented source width;
+   `fit` → oriented source width. Below 1080 the slide is upscaled to 1080 (Instagram minimum); above 2160 it is downscaled.
+   JPEG quality 0.95, sRGB, no metadata (unchanged). The `fit` background blur keeps σ = 40 px per 1080 px of width (3.8.5).
+   Decode size follows the output size (no full-resolution decode beyond what `W×H` needs). Preview is unchanged (small size).
+   The export summary shows «Слайдов JPEG (до 2160×2700): {n}». Performance target: 10 × 10 slides ≤ 180 s (was 60 s at 1080).
+2. **Originals in the ZIP.** The «Оригиналы по папкам глав» toggle (+ «вместе с видео») is available for both targets, default on
+   for both. Same content and paths as 3.12.2 (`<TripName>/originals/NN_<chapter-title>/<fileName>`, kept items, files copied
+   byte for byte, excluded items not copied).
+   - **Parts.** A ZIP part holds at most `ZIP_PART_MAX_BYTES` = 1 GiB of file data (engineering value: Safari keeps large Blobs in
+     memory). Entries go in order: all carousel slides, then originals chapter by chapter in plan order. Before adding an original,
+     if the part is non-empty and `partBytes + file.size > ZIP_PART_MAX_BYTES`, the part is closed and the next one starts with
+     that file (a single file larger than the limit gets a part of its own). Carousels are never split from part 1.
+   - Each part is a standalone ZIP with the same root folder `<TripName>/`, so unpacking all parts into one place gives one folder.
+     Names: one part → `<TripName>.zip`; several → `<TripName> — часть {k}.zip`.
+   - Parts are built **one at a time on demand**: part 1 starts on «Сохранить» and downloads automatically (as today); then the
+     dialog shows «Часть {k} скачана. Скачать часть {k+1}» — a user click builds and downloads the next part (browsers block
+     several automatic downloads). The previous part's Blob is released once its download started. Before saving, the summary
+     shows the total size of the originals and the estimated part count `≈ ceil((originalsBytes + slides · 3 MiB) / 1 GiB)`.
+   - Progress counts files of the current part; cancel stops the current part (earlier parts stay downloaded) → `E_CANCELLED`.
+   - Privacy text: «Всё сохраняется только на этом устройстве. В слайдах каруселей нет метаданных и геолокации; оригиналы
+     копируются без изменений, со всеми их данными.» (originals keep their own EXIF/GPS — they are the user's files).
+
 ## 4. Error table
 
 | Code | When | Severity | Message (RU UI) |
@@ -399,7 +426,7 @@ and the numbers go to the owner. The stage ends with the owner reviewing the sum
 | Full analysis, 1000 photos (JPEG/HEIC mix) | ≤ 5 min, with live progress and partial results |
 | Re-open the same trip (cache) | ≤ 20 s to the review screen |
 | Plan rebuild after a settings change | ≤ 2 s |
-| Export of 10 carousels × 10 slides | ≤ 60 s |
+| Export of 10 carousels × 10 slides | ≤ 60 s (MVP-1.4 full-quality slides: ≤ 180 s, 3.17.1) |
 | Peak memory | ≤ 1.5 GB desktop; mobile web supported up to 500 files |
 | Browsers | Chrome/Edge desktop: full. Safari/Firefox desktop: no "sorted originals" (no directory API) — decided in T2. Mobile Chrome/Safari: up to 500 files |
 | Privacy | No file bytes, thumbnails, coordinates or metadata are sent anywhere; exported JPEGs have no metadata |

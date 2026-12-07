@@ -1,5 +1,5 @@
 import { type MediaItem, isAppError } from '@trip-pack/core';
-import { EXPORT_SIZE } from '@trip-pack/render-web';
+import { exportSizeFor } from '@trip-pack/render-web';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -19,6 +19,9 @@ function pixel(bitmap: ImageBitmap, x: number, y: number): [number, number, numb
   const d = ctx.getImageData(x, y, 1, 1).data;
   return [d[0] ?? 0, d[1] ?? 0, d[2] ?? 0];
 }
+
+/** The minimum export size (prd 3.17.1), the fixed size of prd 3.12.1. */
+const EXPORT_SIZE = { widthPx: 1080, heightPx: 1350 } as const;
 
 describe('decodeSizePx', () => {
   // planning §3: decode at the required size (no full-resolution bitmaps)
@@ -49,6 +52,15 @@ describe('decodeSizePx', () => {
       widthPx: 1013,
       heightPx: 1350,
     });
+  });
+
+  // prd 3.17.1: decode size follows the per-slide output size (4032-wide crop 0.6 → 2160×2700)
+  it('decodes a crop at the size of its full-quality output when the source is large', () => {
+    const slide = { ...cropSlide('a'), crop: { x: 0.2, y: 0, w: 0.6, h: 1 } };
+    const size = exportSizeFor(slide, 4032);
+
+    // required 2160 / 0.6 = 3600 × 2700 → rW 0.893, rH 0.893 of 4032×3024
+    expect(decodeSizePx(slide, 4032, 3024, size)).toEqual({ widthPx: 3600, heightPx: 2700 });
   });
 
   // prd 3.12.1: never upscale (render-web requiredSourceSizePx contract)

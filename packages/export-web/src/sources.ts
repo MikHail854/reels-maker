@@ -1,5 +1,5 @@
 import { AppError, type MediaItem, type Slide } from '@trip-pack/core';
-import { EXPORT_SIZE, type OutputSize, requiredSourceSizePx } from '@trip-pack/render-web';
+import { type OutputSize, requiredSourceSizePx } from '@trip-pack/render-web';
 
 import { cancelledError, throwIfAborted } from './errors';
 
@@ -52,13 +52,14 @@ const SIZE_EPSILON_PX = 1e-6;
  * Size (px) to decode an oriented `sourceW`×`sourceH` source at so `slide` renders at `size` without
  * upscaling (render-web {@link requiredSourceSizePx}): uniform scale `r = required / source` per
  * axis, `crop` → `min(1, max(rW, rH))`, `fit` → `min(1, min(rW, rH))` (planning §3: decode at the
- * required size, no full-resolution HEIC/12 MP bitmaps).
+ * required size, no full-resolution HEIC/12 MP bitmaps). Export passes the per-slide size of
+ * render-web `exportSizeFor` (prd 3.17.1: decode size follows the output size), preview its small size.
  */
 export function decodeSizePx(
   slide: Slide,
   sourceW: number,
   sourceH: number,
-  size: OutputSize = EXPORT_SIZE,
+  size: OutputSize,
 ): OutputSize {
   const required = requiredSourceSizePx(slide, size);
   const rW = required.widthPx / sourceW;

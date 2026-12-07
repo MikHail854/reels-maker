@@ -1,8 +1,20 @@
-/** Output size of exported carousel slides, 4:5 (prd 3.12.1, prd 3.8.1). */
-export const EXPORT_SIZE = Object.freeze({ widthPx: 1080, heightPx: 1350 }); // prd 3.12.1
+/**
+ * Smallest exported slide width (Instagram minimum); smaller sources are upscaled to it. The slide
+ * size is per slide, see `exportSizeFor` (prd 3.17.1, replaces the fixed 1080×1350 of prd 3.12.1).
+ */
+export const EXPORT_MIN_WIDTH_PX = 1080; // prd 3.17.1
 
-/** JPEG quality of exported slides (prd 3.12.1). */
-export const JPEG_QUALITY = 0.9; // prd 3.12.1
+/** Largest exported slide width; larger sources are downscaled to it (prd 3.17.1). */
+export const EXPORT_MAX_WIDTH_PX = 2160; // prd 3.17.1
+
+/**
+ * Exported widths are multiples of this step so `H = W · 5 / 4` is an integer. prd 3.17.1 says
+ * "round to even"; an even W can give a fractional H (1082 → 1352.5), a multiple of 4 is also even.
+ */
+export const EXPORT_WIDTH_STEP_PX = 4; // prd 3.17.1
+
+/** JPEG quality of exported slides (prd 3.17.1; was 0.90 in prd 3.12.1). */
+export const JPEG_QUALITY = 0.95; // prd 3.17.1
 
 /** Gaussian σ of the `fit` background, in px at {@link BLUR_REFERENCE_WIDTH_PX} output width. */
 export const BLUR_SIGMA_PX_AT_REFERENCE = 40; // prd 3.8.5

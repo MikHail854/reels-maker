@@ -216,7 +216,7 @@ export const ru = {
   'export.nameHint': 'Так будет называться архив или папка',
   'export.summary.title': 'Будет сохранено',
   'export.summary.carousels': 'Каруселей: {n}',
-  'export.summary.slides': 'Слайдов JPEG 1080×1350: {n}',
+  'export.summary.slides': 'Слайдов JPEG (до 2160×2700): {n}',
   'export.summary.originals': 'Оригиналов: {n}',
   'export.summary.skipped': 'Не сохраняются (вы исключили): {n}',
   'export.summary.nothing': 'Нечего сохранять',
