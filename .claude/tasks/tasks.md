@@ -360,6 +360,67 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** prd 3.15.5; eval: summaryRecall ≥ 5/25 (target) — owner reviews the summary.
 **Status note (2026-12-07):** done in the main session (faceTerm + tests); eval t29: summary 1/25, carousels 4/25, kept 25/25, median rank 161; summary has 5 people. Code review APPROVED iter 1, test review APPROVED iter 1. Gate: owner reviews the summary by eye. **Deferred tests:** stale `prd 3.5` comment in the neutral-face test.
 
+
+# MVP-1.3 — Selection polish (prd 3.16)
+
+## Task 30: eval v2 — scene recall and carousel checks
+**Status:** TODO
+**Depends on:** Task 29
+**Files:**
+- EDIT: `apps/web/e2e/eval.spec.ts` — scene siblings, `summarySceneRecall`, `carouselSceneRecall`, per-carousel slide count / `similarPairs` / `strangerSlides`
+- EDIT: `packages/core/src/debug/explain.ts` (+ tests) — expose what the spec needs (embedding similarity of slides, capture time, chapter)
+- EDIT: `docs/eval.md` — new columns, re-score t29
+**Done when:** prd 3.16.1; t29 re-scored with scene metrics and recorded.
+
+## Task 31: core — no near-identical slides
+**Status:** TODO
+**Depends on:** Task 29
+**Files:**
+- EDIT: `packages/core/src/carousel/select.ts`, `carousel/summary.ts` (+ tests) — `SLIDE_MAX_SIMILARITY` skip in cover/MMR/coverage/people-minimum
+- EDIT: `.claude/tasks/planning.md` — calibration table
+**Done when:** prd 3.16.2; eval shows `similarPairs = 0` in every carousel; scene recall not lower than T30's t29 re-score.
+
+## Task 32: analysis v3 — face identities, jawOpen, prompt aesthetic
+**Status:** TODO
+**Depends on:** Task 30
+**Files:**
+- NEW: `tools/ml/build_face_model.py` — fetch SFace, verify licence + checksum, int8 quantise; EDIT `tools/ml/install_app_models.py`, `packages/assets/ml/models.json`, licences
+- EDIT: `tools/ml/{prompts_src.json,build_prompts.py}`, `packages/assets/ml/prompts.json` — aesthetic prompt sets
+- EDIT: `packages/core/src/types/features.ts` — `ANALYSIS_VERSION = 3`, `Faces.identities`, `Faces.jawOpen`, `aestheticPrompt`
+- EDIT: `packages/analysis-web/src/faces/*` — alignment + SFace embedding; `embedding/*` — prompt aesthetic
+- EDIT: `apps/web/e2e/eval.spec.ts` — rows dump with face cluster ids (no identity vectors)
+**Done when:** prd 3.16.3 (analysis part) and 3.16.4 (features); cold eval on trip A passes; clustering accuracy checked on a contact sheet (gate in planning).
+
+## Task 33: core — trip members and strangers
+**Status:** TODO
+**Depends on:** Task 32
+**Files:**
+- NEW: `packages/core/src/quality/identity.ts` (+ tests) — clustering, member threshold, per-photo member/stranger face
+- EDIT: `packages/core/src/quality/subject.ts`, `plan/buildPlan.ts`, `debug/explain.ts` (+ tests) — `stranger` kind, 0.7 factor
+**Done when:** prd 3.16.3; eval: `strangerSlides = 0`, scene recall not lower.
+
+## Task 34: core — aesthetic v2
+**Status:** TODO
+**Depends on:** Task 33
+**Files:**
+- EDIT: `packages/core/src/quality/{aesthetic,quality}.ts`, `carousel/select.ts`, `plan/buildPlan.ts` (+ tests)
+- EDIT: `.claude/tasks/prd.md` 3.16.4 formula, `planning.md` probe table
+**Done when:** offline probe recorded; prd 3.16.4 formula implemented; eval: scene recall not lower.
+
+## Task 35: core — variable length and quality floor
+**Status:** TODO
+**Depends on:** Task 34
+**Files:**
+- EDIT: `packages/core/src/carousel/{select,summary}.ts`, `plan/buildPlan.ts` (+ tests); `apps/web` carousel-size label «до N фото»
+**Done when:** prd 3.16.5; floors calibrated and recorded; eval: slide counts 3–10, scene recall not lower.
+
+## Task 36: core — order: strong start and end
+**Status:** TODO
+**Depends on:** Task 35
+**Files:**
+- NEW: `packages/core/src/carousel/order.ts` (+ tests); EDIT `select.ts`, `summary.ts`
+**Done when:** prd 3.16.6; eval recorded; owner reviews the summary and two chapter carousels.
+
 ---
 
 ## Summary
@@ -395,4 +456,11 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 27 | core: subjects + quotas | MVP-1.2 | 16 | DONE | 100% |
 | 28 | core: aesthetic per trip | MVP-1.2 | 17 | DONE | 100% |
 | 29 | core: people bonus | MVP-1.2 | 18 | DONE | 100% |
-| | **TOTAL** | | | | **100%** |
+| 30 | eval v2 scene recall | MVP-1.3 | 19 | TODO | 0% |
+| 31 | core: no near-identical slides | MVP-1.3 | 19 | TODO | 0% |
+| 32 | analysis v3 | MVP-1.3 | 20 | TODO | 0% |
+| 33 | core: strangers | MVP-1.3 | 21 | TODO | 0% |
+| 34 | core: aesthetic v2 | MVP-1.3 | 21 | TODO | 0% |
+| 35 | core: length + floor | MVP-1.3 | 22 | TODO | 0% |
+| 36 | core: order | MVP-1.3 | 23 | TODO | 0% |
+| | **TOTAL** | | | | **81%** |

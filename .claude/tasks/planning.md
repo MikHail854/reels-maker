@@ -210,3 +210,34 @@ Order = the owner's plan: blur → subjects/quotas → aesthetic → people, eva
 | + T29 new faceTerm, people factor 1.0 | 85 | 2 / 11 / 14 | people 9, landscape 11 |
 | + people factor 1.15 | 108 | 3 / 7 / 12 | people 20 → **dropped** |
 Before T27 (t26 eval) the top of the ranking was food; kindFactor alone removes food from the top 20.
+
+## MVP-1.3 — Selection polish (prd 3.16)
+
+Owner feedback after MVP-1.2 (2026-12-07): order, strangers, near-identical slides, aesthetics, summary = best, length 3–10.
+Every step is measured with eval v2 (scene recall) on trip A; analysis changes are batched into one `ANALYSIS_VERSION = 3` bump (T32)
+so the following core steps re-run on the cache.
+
+- **Face identity model:** SFace (OpenCV Zoo `face_recognition_sface_2021dec`, Apache-2.0, ~37 MB fp32 → int8 ~10 MB via
+  `onnxruntime.quantization`), ONNX Runtime Web in the existing faces worker after MediaPipe (keypoints → similarity transform → 112×112 crop
+  on OffscreenCanvas). Alternatives rejected: InsightFace/ArcFace weights (non-commercial), face-api.js recognition (unmaintained, TF.js
+  runtime on top of ORT). Training-data provenance (MS-Celeb-derived sets) is recorded in the licence review for public launch, like CLIP.
+  T32 gate: if the licence file or the measured accuracy (cluster purity on a trip A contact sheet < 90 %) fails, stop and ask the owner.
+- **Privacy:** identity vectors are biometric data — kept only in the IndexedDB analysis cache (cleared with it), never exported, never in
+  debug dumps (`.rows.json` gets cluster ids only).
+- **Aesthetic probe (T34):** offline on the v3 rows dump (Python in the scratchpad, no user data in the repo): LAION rank vs prompt rank vs
+  mean, ± awkward-face penalty; metric = golden scene-aware median rank and golden count in the top 50.
+- **Floors (T35)** and **slide similarity (T31)** calibrated on trip A dumps; numbers recorded here.
+- Files: `apps/web/e2e/eval.spec.ts`, `packages/core/src/debug/explain.ts`; `packages/core/src/carousel/{select,summary,order}.ts` (new
+  `order.ts`); `packages/core/src/quality/{subject,aesthetic,quality,identity}.ts` (new `identity.ts`); `packages/core/src/types/features.ts`;
+  `packages/analysis-web/src/faces/*`, `packages/analysis-web/src/embedding/*`; `tools/ml/{prompts_src.json,build_prompts.py,
+  build_face_model.py}`; `packages/assets/ml/{prompts.json,models.json}`; `tools/ml/install_app_models.py`; `apps/web` carousel-size label;
+  `docs/eval.md`.
+
+| Wave | Tasks |
+|---|---|
+| 19 | T30 eval v2 ∥ T31 no near-identical slides → eval |
+| 20 | T32 analysis v3 (face identities, jawOpen, prompt aesthetic) → cold eval, rows dump → **gate if licence/accuracy fails** |
+| 21 | T33 strangers → eval, then T34 aesthetic v2 (probe → formula) → eval (both core, sequential) |
+| 22 | T35 variable length + floor → eval |
+| 23 | T36 order → eval → **gate: owner reviews the summary and two chapter carousels** |
+

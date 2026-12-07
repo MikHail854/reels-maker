@@ -153,23 +153,23 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 
 ### 3.7 Carousel per chapter
 0. Candidates = kept photos of the chapter except `suspects` (3.3.6) not cleared by the user.
-1. `N = min(carouselSize, candidates)`.
+1. `N = min(carouselSize, candidates)` (MVP-1.3: eligible above the quality floor, 3–10, see 3.16.5).
 2. Cover = `argmax(0.35·aestheticNorm + 0.65·quality)` (3.15.4; without aesthetic: `quality`); tie → earliest. Multiplied by the subject `kindFactor` (3.15.3).
 3. Rest: greedy MMR with λ = 0.6: `argmax(λ·quality − (1 − λ)·maxSim(c, selected))`, `sim = cosine(embedding)` (fallback `1 − hamming/64`), until N.
    The quality term is `quality · kindFactor`; food/utility caps and the people minimum per 3.15.3.
-4. Order: cover first, then the rest chronologically.
+4. Order: cover first, then the rest chronologically (MVP-1.3: strong start and end, see 3.16.6).
 5. Chapter `alternates` = all kept photos not in the carousel + its near-duplicates, sorted by quality desc.
 
 ### 3.7b Trip summary carousel ("Итоги поездки")
 1. Built only if the trip has ≥ 2 chapters with a carousel; otherwise `summary = null`.
-2. `N = carouselSize` (same setting as chapters; capped by the number of kept photos).
+2. `N = carouselSize` (same setting as chapters; capped by the number of kept photos; MVP-1.3: see 3.16.5).
 3. Candidates: all kept photos of the trip except uncleared `suspects` (the same photo may also appear in a chapter carousel — the summary is a "best of").
 4. Cover = global argmax of the cover score of 3.7.2 (3.15.4 weights, kind-weighted per 3.15.3; tie → earliest).
 5. Coverage pass: sort chapters by their best candidate's cover score desc; take each chapter's best candidate (by the cover score) while
    slides < N and the chapter is not yet represented. With more chapters than N − 1, the weakest chapters are skipped.
 6. Fill pass: greedy MMR (λ = 0.6, `sim` as in 3.7.3) over the remaining candidates until N, with a per-chapter cap `ceil(N / chapterCount) + 1`.
    Kind factor, food/utility/interior caps (coverage and fill passes) and the people minimum per 3.15.3.
-7. Order: cover first, then chronological (the trip as a story). Framing and color per 3.8, the same look.
+7. Order: cover first, then chronological (the trip as a story; MVP-1.3: see 3.16.6). Framing and color per 3.8, the same look.
 8. Title: `"Итоги поездки · {place1}, {place2}…"` — the up to 3 most frequent places over the trip, in chronological order of first appearance.
    No places: `"Итоги поездки · {dateFrom}–{dateTo}"`.
    Places are counted like the chapter place (3.6.4), over every resolved item lookup of the trip: city lookups (name + country) beat country-only ones, which count only when no item of the trip resolved to a city (then the country name is shown); frequency ties → earlier first appearance. Dates use local wall time and the chapter-title date format (`"12–14 мая"`, `"30 апреля – 2 мая"`, no year).
@@ -282,6 +282,65 @@ final judgement by the owner's eyes.
 
 Each step changes only its own constants/functions; earlier steps stay. If a step lowers summaryRecall or keptRecall versus the previous run,
 stop and show the numbers to the owner before continuing.
+
+### 3.16 Selection polish (MVP-1.3)
+Owner review of the MVP-1.2 summary on trip A (2026-12-07): "much better, but needs to be better". Complaints: (1) slide order is not
+thought through; (2) random strangers appear in picks; (3) two near-identical shots in one carousel; (4) aesthetics barely felt;
+(5) the summary must hold the best, most aesthetic photos, not awkward ones; (6) a carousel must not be padded to 10 — up to 10, fewer
+when there are not enough strong photos. Owner decisions: order = strong start and end; strangers are told apart by on-device face
+recognition; carousel length 3–10.
+
+1. **Eval v2 (scene recall, 3.14.3 extension).** A golden photo counts as *scene-found* when a slide is the golden photo, its near-duplicate
+   partner (3.4), or a *scene sibling*: same chapter, `|Δt| ≤ 10 min`, `cosine(embedding) ≥ 0.90`. New metrics: `summarySceneRecall`,
+   `carouselSceneRecall`; per carousel: slide count, `similarPairs` (slide pairs with `cosine ≥ SLIDE_MAX_SIMILARITY`, 3.16.2),
+   `strangerSlides` (3.16.3). Exact metrics stay. `docs/eval.md` records both.
+2. **No near-identical slides.** In chapter carousels and the summary a candidate is skipped when `cosine(embedding, any slide) ≥
+   SLIDE_MAX_SIMILARITY` (fallback without embeddings: `hamming(dHash) ≤ 12`), whatever the capture-time gap (near-dup grouping 3.4 keeps its
+   60 s window). Initial value 0.88; T31 calibrates it on trip A from a contact sheet of slide-candidate pairs in the 0.82–0.94 band and
+   records the band → verdict table in planning. The skipped photo stays an alternate.
+3. **Trip members vs strangers (on-device face recognition).**
+   - Analysis v3 (`ANALYSIS_VERSION = 3`): for each of the ≤ 5 largest faces with box area ≥ 0.3 % of the frame, a 128-d L2-normalised
+     identity embedding from SFace (OpenCV Zoo, Apache-2.0; ONNX, input 112×112 crop aligned by the 5 MediaPipe keypoints: eyes, nose tip,
+     mouth corners). `Faces.identities: (number[] | null)[]`, aligned with `boxes` (null = face too small or not aligned). Stored only in the
+     IndexedDB analysis cache like CLIP embeddings; never leaves the device; not exported. Model load failure → `E_MODEL_LOAD_FAILED`
+     (warning, degraded): identities null, the 3.15.3 rules apply unchanged.
+   - Core clustering over all identity embeddings of kept photos: single-link union of faces with `cosine ≥ FACE_SAME_PERSON_COSINE`
+     (initial 0.45, calibrated in T32 on trip A). A cluster is a *trip member* when it appears in ≥ `max(3, ceil(0.03 · photosWithFaces))`
+     distinct photos.
+   - Per photo: `memberFace` = largest member face area (fraction of frame); `strangerFace` = largest non-member face area among faces with
+     identities.
+   - `people` kind (3.15.3) needs a member face ≥ 1 % of the frame or `subject.people ≥ 0.35` with no stranger face ≥ 1 %.
+     A photo whose largest face is a stranger (≥ 1 %) and with no member face ≥ 1 % is kind `stranger`: excluded from carousel candidates
+     (stays an alternate, not `excluded`). A photo with a member face and a stranger face ≥ 50 % of the largest member face area gets
+     `kindFactor` 0.7.
+4. **Aesthetic v2 (replaces the 3.15.4 input, keeps the rank normalisation).** Analysis v3 adds `aestheticPrompt`: softmax(logit 100) of the
+   CLIP image embedding over two prompt sets — good ("a stunning professional travel photograph", "a beautiful well-composed photo",
+   "an award-winning landscape photo", "a flattering portrait photo") vs bad ("an awkward unflattering snapshot", "a boring cluttered photo",
+   "a badly framed amateur photo", "an accidental photo"); value = summed probability of the good set, 0..1. Faces gain `jawOpen`
+   (MediaPipe blendshape, area-weighted like `smile`). T34 runs an offline probe on the trip A rows dump and picks the aesthetic input among
+   LAION rank, prompt rank and their mean, plus an *awkward-face* penalty (member face with `eyesOpen < 0.5` or `jawOpen > 0.4` →
+   `faceTerm × 0.5`), by the golden scene-aware median rank and the count of golden photos in the top 50. The choice and numbers go to
+   planning; the formula here is updated by T34. Summary cover weights may move to `0.5·aestheticNorm + 0.5·quality` if the probe shows a gain.
+5. **Variable length and a quality floor (replaces 3.7.1 and 3.7b.2).** `strength` = cover score (3.7.2, kind-weighted). Trip floors over all
+   carousel candidates: `F_chapter` = P70 of strength, `F_summary` = P90 (initial; T35 calibrates on trip A so that ≥ 80 % of scene-found
+   golden photos stay above `F_chapter`).
+   - Chapter: eligible = candidates with `strength ≥ F_chapter`; `N = min(carouselSize, eligible)`; `N < 3` → `carousel = null` (the photos
+     remain in originals and in the chapter UI).
+   - Summary: eligible = candidates with `strength ≥ F_summary`; `N = min(carouselSize, eligible)`; `N < 3` → take the top 3 by strength
+     (a trip with ≥ 2 chapter carousels always has a summary).
+   - Coverage pass, quotas and the people minimum (3.7b.5, 3.15.3) work inside the eligible set only; a chapter without eligible photos is not
+     covered. The people minimum never adds a photo below the floor.
+   - `carouselSize` is the maximum; the UI label reads «до N фото».
+6. **Order: strong start and end (replaces 3.7.4 and 3.7b.7).** For N slides:
+   1. slot 1 = the cover (max strength);
+   2. slot N (N ≥ 3) = the strongest remaining slide;
+   3. slots 2…N−1, greedy left to right: `argmax 0.5·strength + 0.3·contrast + 0.2·colorFlow`, where `contrast` = 1 when the slide's group
+      (`people` vs scene) differs from the previous slide, else 0; `colorFlow` = `1 − min(1, L1(hist_prev, hist) / 2)` over the 3.2.1 colour
+      histograms; a slide with `cosine ≥ 0.80` to the previous slide is skipped while another is available. Ties → earliest.
+   User reordering (overrides) still wins.
+
+Each step is measured with eval v2 on trip A; a drop of `summarySceneRecall` or `carouselSceneRecall` versus the previous run stops the work
+and the numbers go to the owner. The stage ends with the owner reviewing the summary and two chapter carousels by eye.
 
 ## 4. Error table
 
