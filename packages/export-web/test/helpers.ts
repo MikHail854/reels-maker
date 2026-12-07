@@ -329,6 +329,9 @@ export type ZipEntry = {
   readonly utf8: boolean;
   readonly data: Uint8Array<ArrayBuffer>;
   readonly crcOk: boolean;
+  /** DOS modification time and date of the central header (local time). */
+  readonly dosTime: number;
+  readonly dosDate: number;
 };
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
@@ -358,6 +361,8 @@ export function readZip(bytes: Uint8Array<ArrayBuffer>): ZipEntry[] {
     if (v.getUint32(p, true) !== 0x02014b50) throw new Error('bad central header');
     const flags = v.getUint16(p + 8, true);
     const method = v.getUint16(p + 10, true);
+    const dosTime = v.getUint16(p + 12, true);
+    const dosDate = v.getUint16(p + 14, true);
     const crc = v.getUint32(p + 16, true);
     const size = v.getUint32(p + 20, true);
     const nameLen = v.getUint16(p + 28, true);
@@ -368,7 +373,8 @@ export function readZip(bytes: Uint8Array<ArrayBuffer>): ZipEntry[] {
     if (v.getUint32(local, true) !== 0x04034b50) throw new Error('bad local header');
     const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
     const data = bytes.slice(start, start + size);
-    entries.push({ name, method, utf8: (flags & 0x800) !== 0, data, crcOk: crc32(data) === crc });
+    const utf8 = (flags & 0x800) !== 0;
+    entries.push({ name, method, utf8, data, crcOk: crc32(data) === crc, dosTime, dosDate });
     p += 46 + nameLen + extraLen + commentLen;
   }
   return entries;

@@ -81,3 +81,15 @@ targets.
   stage changes are applied at once.
 - Main bundle 1021 KB → 397 KB (minified): `runTrip`, the analysis services module and the
   result screens (review, excluded, export, about) are loaded with dynamic `import()`.
+
+## Re-run after MVP-1.4 full-quality slides (T38/T39, 2026-12-08)
+
+Same machine and spec (GPU enabled), trip A (832 photos / 172 videos, analysis v3 with SFace), carousel size 10; the spec
+unticks «Оригиналы по папкам глав» so only the slides are measured (prd §5).
+
+| | Value | prd target | Status |
+|---|---|---|---|
+| Export, full-quality slides (up to 2160×2700, q 0.95) | 16.8 s for 9 carousels / 84 slides → ≈ 20 s per 100 slides | ≤ 180 s (3.17.1) | met (≈ 1.6× the 1080 run) |
+| Peak memory, rebuild + export | renderer 586 MiB, GPU 1018 MiB, total 1613 MiB | ≤ 1.5 GB | renderer met; GPU process doubled (larger canvases) |
+| Peak memory, cold analysis | renderer 2229 MiB, total 2709 MiB | ≤ 1.5 GB | **deviation**: was 1364 MiB on the T21 trip (568 files, analysis v2); grown with analysis v3 (SFace in the faces worker) and the larger trip — follow-up T40 |
+

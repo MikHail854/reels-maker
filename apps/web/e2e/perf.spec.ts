@@ -191,6 +191,9 @@ test.describe('performance (prd §5)', () => {
     for (let i = 0; i < 5; i++) rebuilds.push(await rebuildMs(page));
 
     await page.getByTestId('nav-export').click();
+    // prd §5 measures the carousel slides; originals (on by default, prd 3.17.2) would add a
+    // multi-part ZIP whose later parts need a click each.
+    await page.getByTestId('export-originals').uncheck();
     const slides = Number(
       await page.getByTestId('export-summary-slides').getAttribute('data-count'),
     );

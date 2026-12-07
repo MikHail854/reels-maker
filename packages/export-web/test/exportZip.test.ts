@@ -2,12 +2,14 @@ import { AppError, isAppError } from '@trip-pack/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExportProgress } from '../src/entries';
-import { exportTripToZip } from '../src/exportTrip';
+import { type ZipPartStep, exportTripToZip, startZipExport } from '../src/exportTrip';
+import type { ExportSource } from '../src/sources';
 import { writeZip } from '../src/zip';
 import {
   allClosed,
   bytesOf,
   fakePhoto,
+  fakeVideo,
   makePlan,
   mockDecoder,
   mockRenderer,
@@ -186,6 +188,20 @@ describe('writeZip', () => {
     });
   });
 
+  // prd 3.17.2: originals are copied unchanged — their modification time too
+  it('stores the modification time of a File entry', async () => {
+    const time = new Date(2020, 4, 17, 10, 30, 20);
+    const file = new File(['x'], 'IMG_1.jpg', { lastModified: time.getTime() });
+
+    const blob = await writeZip([{ path: ['IMG_1.jpg'], data: file }], 'T', {
+      signal: new AbortController().signal,
+    });
+
+    const [entry] = readZip(await bytesOf(blob));
+    expect(entry?.dosDate).toBe(((2020 - 1980) << 9) | (5 << 5) | 17);
+    expect(entry?.dosTime).toBe((10 << 11) | (30 << 5) | (20 >> 1));
+  });
+
   // prd 3.12.4: the archive stream itself fails (e.g. the Blob store is full)
   it('maps a failure of the archive stream to E_EXPORT_FAILED write_failed', async () => {
     vi.spyOn(Response.prototype, 'blob').mockRejectedValue(new TypeError('Failed to fetch'));
@@ -215,5 +231,190 @@ describe('writeZip', () => {
     );
 
     expect(isAppError(error) && error.code).toBe('E_OUT_OF_MEMORY');
+  });
+});
+
+// --- ZIP parts (prd 3.17.2) ----------------------------------------------------------------------
+
+/** c1: 1 slide `jpeg:a1` (7 B); originals a1 a2 a3 | n1 n2 v1, 8 B each (`photo:xx` / `video:v1`). */
+const PARTS_PLAN = makePlan([
+  { id: 'c1', title: 'Рим', photos: ['a1', 'a2', 'a3'], slides: ['a1'] },
+  { id: 'c2', title: 'Неаполь', photos: ['n1', 'n2'], videos: ['v1'] },
+]);
+
+function partsSources(overrides: Record<string, ExportSource> = {}): Map<string, ExportSource> {
+  const map = new Map(['a1', 'a2', 'a3', 'n1', 'n2'].map((id) => [id, fakePhoto(id)]));
+  map.set('v1', fakeVideo('v1'));
+  for (const [id, source] of Object.entries(overrides)) map.set(id, source);
+  return map;
+}
+
+/** Limit 24 B: part 1 = slide 7 + a1 + a2 = 23; part 2 = a3 n1 n2 = 24 (exactly); part 3 = v1. */
+const SMALL_PART_BYTES = 24;
+
+function startParts(
+  renderer = mockRenderer(),
+  extra: Partial<Parameters<typeof startZipExport>[0]> = {},
+): Promise<ZipPartStep> {
+  return startZipExport({
+    plan: PARTS_PLAN,
+    sources: partsSources(),
+    tripName: 'Trip',
+    renderer,
+    decodeSource: mockDecoder().decode,
+    originals: { includeVideos: true },
+    maxPartBytes: SMALL_PART_BYTES,
+    ...extra,
+  });
+}
+
+async function namesOf(step: ZipPartStep): Promise<string[]> {
+  return readZip(await bytesOf(step.part.blob)).map((e) => e.name);
+}
+
+/** Builds the next part; fails the test when there is none. */
+function nextOf(step: ZipPartStep): NonNullable<ZipPartStep['next']> {
+  if (step.next === null) throw new Error('expected another part');
+  return step.next;
+}
+
+describe('startZipExport', () => {
+  // prd 3.17.2: part 1 = all slides, then originals while they fit
+  it('puts the slides and the first originals into part 1 when the archive is split', async () => {
+    const step = await startParts();
+
+    expect(await namesOf(step)).toEqual([
+      'Trip/carousels/01_Рим/01.jpg',
+      'Trip/originals/01_Рим/a1',
+      'Trip/originals/01_Рим/a2',
+    ]);
+    expect(step.part).toMatchObject({
+      fileName: 'Trip — часть 1.zip',
+      fileCount: 3,
+      index: 1,
+      partCount: 3,
+    });
+  });
+
+  // prd 3.17.2: standalone parts with the same root folder, originals chapter by chapter
+  it('builds the remaining originals into later parts with the same root folder', async () => {
+    const first = await startParts();
+
+    const second = await nextOf(first)();
+    const third = await nextOf(second)();
+
+    expect(await namesOf(second)).toEqual([
+      'Trip/originals/01_Рим/a3',
+      'Trip/originals/02_Неаполь/n1',
+      'Trip/originals/02_Неаполь/n2',
+    ]);
+    expect(await namesOf(third)).toEqual(['Trip/originals/02_Неаполь/v1']);
+    expect([second.part.fileName, third.part.fileName]).toEqual([
+      'Trip — часть 2.zip',
+      'Trip — часть 3.zip',
+    ]);
+    expect([second.part.index, third.part.index, third.part.partCount]).toEqual([2, 3, 3]);
+    expect(third.next).toBeNull();
+  });
+
+  // prd 3.17.2 / 3.12.2: originals copied byte for byte, stored
+  it('copies the originals byte for byte when they are put into the ZIP', async () => {
+    const sources = partsSources();
+
+    const step = await startParts(mockRenderer(), { sources, maxPartBytes: 1024 });
+
+    const entries = readZip(await bytesOf(step.part.blob));
+    const a2 = entries.find((e) => e.name === 'Trip/originals/01_Рим/a2');
+    const source = sources.get('a2')?.file as File;
+    expect(a2?.data).toEqual(await bytesOf(source));
+    expect(entries.every((e) => e.method === 0 && e.crcOk)).toBe(true);
+  });
+
+  // prd 3.17.2: one part → <TripName>.zip
+  it('names the archive <TripName>.zip and has no next part when everything fits', async () => {
+    const step = await startParts(mockRenderer(), { maxPartBytes: 1024 });
+
+    expect(step.part).toMatchObject({ fileName: 'Trip.zip', fileCount: 7, partCount: 1 });
+    expect(step.next).toBeNull();
+  });
+
+  // prd 2.4: «вместе с видео» off → no videos
+  it('leaves the videos out when includeVideos is off', async () => {
+    const step = await startParts(mockRenderer(), {
+      originals: { includeVideos: false },
+      maxPartBytes: 1024,
+    });
+
+    expect(await namesOf(step)).not.toContain('Trip/originals/02_Неаполь/v1');
+    expect(step.part.fileCount).toBe(6);
+  });
+
+  // prd 3.17.2: progress counts the files of the current part
+  it('reports progress of the current part when building parts 1 and 2', async () => {
+    const first: ExportProgress[] = [];
+    const second: ExportProgress[] = [];
+
+    const step = await startParts(mockRenderer(), { onProgress: (p) => first.push(p) });
+    await nextOf(step)({ onProgress: (p) => second.push(p) });
+
+    expect(first.at(-1)).toEqual({ done: 3, total: 3 });
+    expect(second.map((p) => [p.done, p.total])).toEqual([
+      [0, 3],
+      [1, 3],
+      [2, 3],
+      [3, 3],
+    ]);
+  });
+
+  // prd 3.17.2: only part 1 renders slides
+  it('does not render again when building later parts', async () => {
+    const renderer = mockRenderer();
+    const step = await startParts(renderer);
+
+    await nextOf(step)();
+
+    expect(renderer.calls).toHaveLength(1);
+  });
+
+  // prd 3.17.2: cancel stops the current part → E_CANCELLED; the same part can be built again
+  it('rejects with E_CANCELLED when part 2 is cancelled and rebuilds it on the next call', async () => {
+    const step = await startParts();
+    const next = nextOf(step);
+    const controller = new AbortController();
+
+    const error = await rejection(
+      next({
+        signal: controller.signal,
+        onProgress: (p) => {
+          if (p.done === 1) controller.abort();
+        },
+      }),
+    );
+    const retry = await next();
+
+    expect(isAppError(error) && error.code).toBe('E_CANCELLED');
+    expect(retry.part.fileCount).toBe(3);
+  });
+
+  // prd 3.12.4: an unreadable original → E_EXPORT_FAILED with its path
+  it('fails with source_unreadable and the path when an original of part 2 cannot be read', async () => {
+    const broken = {
+      name: 'n2',
+      size: 8,
+      type: '',
+      stream: () =>
+        new ReadableStream({
+          start: (c) => c.error(new DOMException('changed', 'NotReadableError')),
+        }),
+    } as unknown as File;
+    const sources = partsSources({ n2: { ...fakePhoto('n2'), file: broken } });
+    const step = await startParts(mockRenderer(), { sources });
+
+    const error = await rejection(nextOf(step)());
+
+    expect(error).toMatchObject({
+      code: 'E_EXPORT_FAILED',
+      details: { reason: 'source_unreadable', path: 'originals/02_Неаполь/n2' },
+    });
   });
 });

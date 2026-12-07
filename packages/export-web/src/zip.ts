@@ -65,7 +65,8 @@ export async function writeZip(
           name: `${rootName}/${path}`,
           input: tapErrors(entry.data, (error) => fail({ error, path })),
           size: entry.data.size,
-          lastModified: new Date(),
+          // Originals keep their modification time when unpacked; slides get "now".
+          lastModified: entry.data instanceof File ? new Date(entry.data.lastModified) : new Date(),
           compress: false,
         };
         // Resumed when client-zip asks for the next file: this one is fully in the stream.

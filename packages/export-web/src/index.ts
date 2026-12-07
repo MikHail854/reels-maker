@@ -24,3 +24,11 @@ export * from './exportTrip';
 export * from './naming';
 export * from './sources';
 export { type WriteZipOptions, ZIP_MIME_TYPE, writeZip } from './zip';
+export {
+  type PartFill,
+  type PartRange,
+  estimateZipParts,
+  partEnd,
+  splitZipParts,
+  zipPartFileName,
+} from './zipParts';

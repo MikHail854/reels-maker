@@ -1,12 +1,14 @@
 /**
  * Happy path (T21): pick a synthetic trip → processing → review (chapters + «Итоги поездки») →
- * export ZIP → parse the download: one 1080×1350 JPEG per slide, no EXIF/APP1 (prd 3.12), and no
- * request leaves the origin. Also the excluded bin + restore (prd 3.11.3).
+ * export ZIP → parse the download: one 1080×1350 JPEG per slide, no EXIF/APP1 (prd 3.12), the kept
+ * originals byte-identical under `<TripName>/originals/` (prd 3.17.2, default on), and no request
+ * leaves the origin. Also the excluded bin + restore (prd 3.11.3).
  *
  * Needs the shipped models (git-ignored); skipped without them — the degraded path is covered by
  * errors.spec.ts.
  */
 import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
@@ -18,7 +20,32 @@ import {
   runToReview,
 } from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
-import { jpegInfo, readStoredZip } from './fixtures/zip';
+import { jpegInfo, readStoredZip, type ZipEntry } from './fixtures/zip';
+
+/**
+ * prd 3.17.2: the ZIP (one part for this small trip) holds the kept originals under
+ * `<TripName>/originals/NN_<chapter>/<fileName>`, byte for byte equal to the picked files.
+ */
+async function expectOriginals(
+  entries: ReadonlyArray<ZipEntry>,
+  root: string,
+  files: ReadonlyArray<string>,
+): Promise<void> {
+  const originals = entries.filter((e) => e.name.startsWith(`${root}/originals/`));
+  expect(originals.length).toBeGreaterThan(0);
+  expect(entries).toHaveLength(
+    originals.length + entries.filter((e) => e.name.startsWith(`${root}/carousels/`)).length,
+  );
+  const sources = new Map(files.map((path) => [basename(path), path]));
+  for (const entry of originals) {
+    const [top, folder, chapter, name, ...rest] = entry.name.split('/');
+    expect({ top, folder, rest }).toEqual({ top: root, folder: 'originals', rest: [] });
+    expect(chapter).toMatch(/^\d{2}_./);
+    const source = sources.get(name ?? '');
+    expect(source, entry.name).toBeDefined();
+    expect(Buffer.compare(entry.data, await readFile(source ?? '')), entry.name).toBe(0);
+  }
+}
 
 test.describe('happy path', () => {
   test.skip(!MODELS_INSTALLED, NO_MODELS_REASON);
@@ -55,7 +82,9 @@ test.describe('happy path', () => {
 
     // prd 3.12: slides 1080×1350 JPEG, metadata stripped (no APP1 = EXIF/XMP), ZIP store.
     expect(download.suggestedFilename()).toMatch(/\.zip$/);
-    const jpegs = readStoredZip(zip).filter((e) => e.name.endsWith('.jpg'));
+    const root = download.suggestedFilename().replace(/\.zip$/, '');
+    const entries = readStoredZip(zip);
+    const jpegs = entries.filter((e) => e.name.startsWith(`${root}/carousels/`));
     expect(jpegs).toHaveLength(slides);
     for (const entry of jpegs) {
       const info = jpegInfo(entry.data);
@@ -66,6 +95,7 @@ test.describe('happy path', () => {
       });
       expect(info.appMarkers, entry.name).not.toContain(0xe1);
     }
+    await expectOriginals(entries, root, trip.files);
     expect(foreign).toEqual([]);
   });
 

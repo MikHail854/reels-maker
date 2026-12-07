@@ -396,8 +396,10 @@ originals available in every browser, not only via "В папку" (Chrome/Edge)
    - Each part is a standalone ZIP with the same root folder `<TripName>/`, so unpacking all parts into one place gives one folder.
      Names: one part → `<TripName>.zip`; several → `<TripName> — часть {k}.zip`.
    - Parts are built **one at a time on demand**: part 1 starts on «Сохранить» and downloads automatically (as today); then the
-     dialog shows «Часть {k} скачана. Скачать часть {k+1}» — a user click builds and downloads the next part (browsers block
-     several automatic downloads). The previous part's Blob is released once its download started. Before saving, the summary
+     dialog shows «Часть {k} скачана. Подготовить часть {k+1}» — a click builds the next part, then «Скачать часть {k+1}»
+     starts its download under a fresh click (building takes seconds, the first click's user activation would expire and browsers
+     block or prompt for downloads without one). Only the built, not yet downloaded part is held. While parts remain, the dialog
+     says that leaving the screen means saving the remaining parts again. The previous part's Blob is released once its download started. Before saving, the summary
      shows the total size of the originals and the estimated part count `≈ ceil((originalsBytes + slides · 3 MiB) / 1 GiB)`.
    - Progress counts files of the current part; cancel stops the current part (earlier parts stay downloaded) → `E_CANCELLED`.
    - Privacy text: «Всё сохраняется только на этом устройстве. В слайдах каруселей нет метаданных и геолокации; оригиналы

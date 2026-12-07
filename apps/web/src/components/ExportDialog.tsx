@@ -1,10 +1,15 @@
 import { t } from '../app/i18n/ru';
-import type { ExportChoice, ExportSummary, ExportTarget } from '../export/summary';
+import {
+  type ExportChoice,
+  type ExportSummary,
+  type ExportTarget,
+  sizeParts,
+} from '../export/summary';
 
 type ExportDialogProps = {
   readonly choice: ExportChoice;
   readonly onChoice: (choice: ExportChoice) => void;
-  /** `showDirectoryPicker` exists (prd 2.4: folder + sorted originals only then). */
+  /** `showDirectoryPicker` exists (prd 2.4: the folder target only then). */
   readonly directorySupported: boolean;
   readonly tripName: string;
   readonly onTripName: (name: string) => void;
@@ -56,8 +61,8 @@ function TargetPicker({ choice, onChoice, directorySupported }: ExportDialogProp
   );
 }
 
+/** Originals toggles (prd 3.17.2: both targets, default on). */
 function OriginalsToggles({ choice, onChoice }: ExportDialogProps) {
-  if (choice.target !== 'directory') return null;
   return (
     <div className="flex flex-col gap-2">
       <label className="flex items-start gap-2 text-sm">
@@ -92,6 +97,12 @@ function OriginalsToggles({ choice, onChoice }: ExportDialogProps) {
   );
 }
 
+/** `1,4 ГБ` / `350 МБ` (prd 3.17.2). */
+function formatSize(bytes: number): string {
+  const { value, unit } = sizeParts(bytes);
+  return t(`export.size.${unit}`, { n: value });
+}
+
 function SummaryList({ summary }: { summary: ExportSummary }) {
   return (
     <div
@@ -107,8 +118,20 @@ function SummaryList({ summary }: { summary: ExportSummary }) {
           {t('export.summary.slides', { n: summary.slides })}
         </li>
         {summary.originals > 0 && (
-          <li data-testid="export-summary-originals" data-count={summary.originals}>
-            {t('export.summary.originals', { n: summary.originals })}
+          <li
+            data-testid="export-summary-originals"
+            data-count={summary.originals}
+            data-bytes={summary.originalsBytes}
+          >
+            {t('export.summary.originals', {
+              n: summary.originals,
+              size: formatSize(summary.originalsBytes),
+            })}
+          </li>
+        )}
+        {summary.zipParts > 1 && (
+          <li data-testid="export-summary-parts" data-count={summary.zipParts}>
+            {t('export.summary.parts', { n: summary.zipParts })}
           </li>
         )}
         {summary.skippedCarousels > 0 && (
@@ -127,8 +150,9 @@ function SummaryList({ summary }: { summary: ExportSummary }) {
 }
 
 /**
- * Export settings (prd 2.4, prd 3.12): target (ZIP / folder when supported), sorted originals
- * (+ videos, default on) for a folder, editable `<TripName>`, what will be saved, «Сохранить».
+ * Export settings (prd 2.4, prd 3.12, prd 3.17.2): target (ZIP / folder when supported), sorted
+ * originals (+ videos, default on) for both targets, editable `<TripName>`, what will be saved
+ * (originals size, ZIP part estimate), «Сохранить».
  */
 export function ExportDialog(props: ExportDialogProps) {
   const { tripName, onTripName, summary, onStart } = props;

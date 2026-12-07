@@ -2,7 +2,7 @@ import { AppError, LUT_IDS, isAppError } from '@trip-pack/core';
 import { type LutUrls, createRendererWorkerClient } from '@trip-pack/render-web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { exportTripToDirectory, exportTripToZip } from '../src/exportTrip';
+import { exportTripToDirectory, exportTripToZip, startZipExport } from '../src/exportTrip';
 import { type ExportSource, createBrowserDecodeSource } from '../src/sources';
 import {
   bytesOf,
@@ -152,6 +152,29 @@ describe('export with the real renderer worker', () => {
     });
 
     expect(terminate).toHaveBeenCalledTimes(1);
+  });
+
+  // prd 3.17.2: only part 1 renders, so its worker is released before later parts are built
+  it('terminates its own worker once part 1 of a split ZIP is built', async () => {
+    const terminate = vi.spyOn(Worker.prototype, 'terminate');
+    const { sources, decodeSource } = await withDecoder();
+
+    const step = await startZipExport({
+      plan: PLAN,
+      sources,
+      decodeSource,
+      tripName: 'Trip',
+      lutUrls: LUT_URLS,
+      originals: { includeVideos: true },
+      maxPartBytes: 1,
+    });
+    const terminatedAfterPart1 = terminate.mock.calls.length;
+    const second = await step.next?.();
+
+    expect(terminatedAfterPart1).toBe(1);
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(step.part.partCount).toBe(4);
+    expect(second?.part.fileName).toBe('Trip — часть 2.zip');
   });
 
   // prd 3.12.4 / 3.13: a producer failure releases the bitmaps and the owned worker

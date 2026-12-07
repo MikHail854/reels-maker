@@ -40,3 +40,15 @@ export const EXPORT_RENDER_CONCURRENCY = 2;
 
 /** Upper bound of ` (n)` suffix attempts when a trip folder name is taken (prd 3.12.6). */
 export const MAX_NAME_SUFFIX = 10_000;
+
+/**
+ * Most file data (bytes) of one ZIP part (prd 3.17.2). Engineering value: Safari keeps large Blobs
+ * in memory, so the archive is split into parts that are built and downloaded one at a time.
+ */
+export const ZIP_PART_MAX_BYTES = 1024 ** 3; // prd 3.17.2
+
+/** Expected bytes of one carousel slide, for the part count estimate before saving (prd 3.17.2). */
+export const SLIDE_BYTES_ESTIMATE = 3 * 1024 ** 2; // prd 3.17.2
+
+/** Word of the multi-part archive name `<TripName> — часть {k}.zip` (prd 3.17.2). */
+export const ZIP_PART_NAME_WORD = 'часть'; // prd 3.17.2

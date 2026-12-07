@@ -453,7 +453,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-08):** code review APPROVED iter 1 (PRD wording → multiple of 4, export label fixed in the main session), test review APPROVED iter 1. **Deferred:** fit of tall sources sized by width only (`max(srcW, srcH·4/5)` would give more pixels to mid-resolution tall fit slides); tests — clamp edges 1078/1080/2160, golden written from the 1080 case only; perf at full size measured in T39.
 
 ## Task 39: originals in the ZIP, parts
-**Status:** IN_PROGRESS
+**Status:** DONE
 **Depends on:** Task 38
 **Files:**
 - NEW: `packages/export-web/src/zipParts.ts` (+ tests) — part splitter
@@ -461,6 +461,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - EDIT: `apps/web/src/export/exportJob.ts`, `components/ExportDialog.tsx`, `app/i18n/ru.ts` (+ tests) — toggle for ZIP, size/part estimate, «Скачать часть k», privacy and size texts
 - EDIT: `docs/perf.md` — export re-measured at full quality
 **Done when:** prd 3.17.2; unit tests of the splitter and part naming; ZIP export with originals works in Chromium e2e; perf re-run recorded; lint/typecheck/test green.
+**Done (2026-12-08):** code review APPROVED iter 1 with fixes (parts k ≥ 2: «Подготовить» then «Скачать» under a fresh click — prd updated; estimate 1 without originals; leave hint; plural-free texts; originals keep mtime), test review APPROVED iter 1. Perf re-run (docs/perf.md): ≈ 20 s per 100 full-quality slides; perf.spec unticks originals. **Open:** part 1 auto-download after a long build may be blocked by Safari / prompted by Chrome (pre-existing) — owner decision on a two-step part 1. **Found:** cold-analysis peak memory 2.2 GB renderer on trip A (> 1.5 GB) → T40.
 
 ---
 
@@ -506,5 +507,5 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 36 | core: order | MVP-1.3 | 23 | DONE | 100% |
 | 37 | cover options | MVP-1.3 | 23 | DONE | 100% |
 | 38 | full-quality slides | MVP-1.4 | 24 | DONE | 100% |
-| 39 | originals in the ZIP, parts | MVP-1.4 | 25 | IN_PROGRESS | 50% |
-| | **TOTAL** | | | | **98%** |
+| 39 | originals in the ZIP, parts | MVP-1.4 | 25 | DONE | 100% |
+| | **TOTAL** | | | | **100%** |
