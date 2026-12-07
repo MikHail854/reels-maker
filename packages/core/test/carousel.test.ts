@@ -41,6 +41,7 @@ function cand(order: number, overrides: Partial<CarouselCandidate> = {}): Carous
     aesthetic: null,
     embedding: null,
     dHash: null,
+    hist: null,
     tieRank: order,
     kind: null,
     kindFactor: 1,
@@ -180,7 +181,7 @@ describe('selectChapterCarousel — quality floor (prd 3.16.5)', () => {
 
     const slides = selectChapterCarousel(pool, 10, 0.7);
 
-    expect(ids(slides)).toEqual(['p0', 'p1', 'p2']);
+    expect(ids(slides)).toEqual(['p0', 'p2', 'p1']);
   });
 
   // prd 3.16.5: carouselSize is a maximum
@@ -202,7 +203,7 @@ describe('selectChapterCarousel — quality floor (prd 3.16.5)', () => {
 
     const slides = selectChapterCarousel([cover, ...city, ...people], 4, 0.5);
 
-    expect(ids(slides)).toEqual(['p0', 'p1', 'p2', 'p3']);
+    expect(ids(slides)).toEqual(['p0', 'p2', 'p3', 'p1']);
   });
 
   // prd 3.16.5, prd 3.15.3: the people pool counts eligible candidates only
@@ -217,7 +218,7 @@ describe('selectChapterCarousel — quality floor (prd 3.16.5)', () => {
 
     const slides = selectChapterCarousel([cover, ...city, ...people], 4, 0.5);
 
-    expect(ids(slides)).toEqual(['p0', 'p1', 'p6', 'p7']);
+    expect(ids(slides)).toEqual(['p0', 'p6', 'p7', 'p1']);
   });
 
   // prd 3.16.5
@@ -259,14 +260,13 @@ describe('selectChapterCarousel', () => {
     expect(ids(selectChapterCarousel([cover, copy, other], 2))).toEqual(['p0', 'p2']);
   });
 
-  // prd 3.7.4
-  it('orders the cover first and the rest chronologically', () => {
-    const slides = selectChapterCarousel(
-      [cand(0, { quality: 0.6 }), cand(1, { quality: 0.7 }), cand(2, { quality: 0.9 })],
-      3,
-    );
+  // prd 3.16.6
+  it('orders the slides strong start and end instead of chronologically', () => {
+    const pool = [0.9, 0.5, 0.6, 0.8].map((q, i) => cand(i, { quality: q }));
 
-    expect(ids(slides)).toEqual(['p2', 'p0', 'p1']);
+    const slides = selectChapterCarousel(pool, 4);
+
+    expect(ids(slides)).toEqual(['p0', 'p2', 'p1', 'p3']);
   });
 
   // prd 3.15.3: chapter food cap ceil(N / 4)
@@ -313,7 +313,7 @@ describe('selectChapterCarousel', () => {
 
     const slides = selectChapterCarousel([cover, ...city, ...people], 4);
 
-    expect(ids(slides)).toEqual(['p0', 'p1', 'p6', 'p7']);
+    expect(ids(slides)).toEqual(['p0', 'p6', 'p7', 'p1']);
   });
 
   // prd 3.15.3
@@ -324,9 +324,9 @@ describe('selectChapterCarousel', () => {
 
     expect(ids(selectChapterCarousel([cover, ...city, person], 4))).toEqual([
       'p0',
-      'p1',
       'p2',
       'p3',
+      'p1',
     ]);
   });
 });
@@ -483,7 +483,7 @@ describe('no near-identical slides (prd 3.16.2)', () => {
 
     const slides = selectChapterCarousel([cover, ...city, ...people], 3);
 
-    expect(ids(slides)).toEqual(['p0', 'p7', 'p8']);
+    expect(ids(slides)).toEqual(['p0', 'p8', 'p7']);
   });
 
   // prd 3.16.2, prd 3.7b.6
@@ -495,7 +495,7 @@ describe('no near-identical slides (prd 3.16.2)', () => {
       inChapter(1, 11, { quality: 0.4, embedding: unitVector(3) }),
     ];
 
-    expect(ids(selectSummaryCarousel(pool, 4))).toEqual(['p0', 'p10', 'p11']);
+    expect(ids(selectSummaryCarousel(pool, 4))).toEqual(['p0', 'p11', 'p10']);
   });
 
   // prd 3.16.2, prd 3.7b.5
@@ -520,7 +520,7 @@ describe('no near-identical slides (prd 3.16.2)', () => {
       inChapter(1, 22, { quality: 0.3, embedding: unitVector(5), ...kind('people') }),
     ];
 
-    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p1', 'p21']);
+    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p21', 'p1']);
   });
 
   // prd 2.1
@@ -556,7 +556,7 @@ describe('selectSummaryCarousel', () => {
 
     const slides = selectSummaryCarousel([...strong, ...weak], 3);
 
-    expect(ids(slides)).toEqual(['p0', 'p10', 'p20']);
+    expect(ids(slides)).toEqual(['p0', 'p20', 'p10']);
   });
 
   // prd 3.7b.5
@@ -566,7 +566,7 @@ describe('selectSummaryCarousel', () => {
     );
 
     // chapters by best score: 0 (cover), 2, 3, 1 → chapter 1 (weakest) is skipped
-    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p20', 'p30']);
+    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p30', 'p20']);
   });
 
   // prd 3.7b.6
@@ -588,15 +588,16 @@ describe('selectSummaryCarousel', () => {
     expect(selectSummaryCarousel([...big, ...small], 10)).toHaveLength(7); // cap 6 + 1
   });
 
-  // prd 3.7b.7
-  it('orders the cover first and the rest chronologically', () => {
+  // prd 3.16.6
+  it('orders the slides strong start and end instead of chronologically', () => {
     const pool = [
       inChapter(0, 0, { quality: 0.3 }),
+      inChapter(0, 1, { quality: 0.4 }),
       inChapter(1, 10, { quality: 0.9 }),
       inChapter(1, 11, { quality: 0.5 }),
     ];
 
-    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p10', 'p0', 'p11']);
+    expect(ids(selectSummaryCarousel(pool, 4))).toEqual(['p10', 'p1', 'p0', 'p11']);
   });
 });
 
@@ -612,7 +613,7 @@ describe('selectSummaryCarousel — quality floor (prd 3.16.5)', () => {
     ];
 
     expect(ids(summaryEligible(pool, 0.85))).toEqual(['p0', 'p10', 'p12']);
-    expect(ids(selectSummaryCarousel(pool, 10, 0.85))).toEqual(['p0', 'p10', 'p12']);
+    expect(ids(selectSummaryCarousel(pool, 10, 0.85))).toEqual(['p0', 'p12', 'p10']);
   });
 
   // prd 3.16.5
@@ -646,7 +647,7 @@ describe('selectSummaryCarousel — quality floor (prd 3.16.5)', () => {
     const slides = selectSummaryCarousel(pool, 3, 0.5);
 
     expect(slides.filter((s) => s.chapterIndex === 1)).toEqual([]);
-    expect(ids(slides)).toEqual(['p0', 'p1', 'p20']);
+    expect(ids(slides)).toEqual(['p0', 'p20', 'p1']);
   });
 
   // prd 3.16.5: N ≥ 3 — a near-identical P90 set is widened in cover order
@@ -662,7 +663,7 @@ describe('selectSummaryCarousel — quality floor (prd 3.16.5)', () => {
 
     const slides = selectSummaryCarousel(pool, 10, 0.85);
 
-    expect(ids(slides)).toEqual(['p0', 'p1', 'p12']);
+    expect(ids(slides)).toEqual(['p0', 'p12', 'p1']);
   });
 
   // prd 3.16.5
@@ -676,7 +677,7 @@ describe('selectSummaryCarousel — quality floor (prd 3.16.5)', () => {
 
     const slides = selectSummaryCarousel(pool, 10, 0.85);
 
-    expect(ids(slides)).toEqual(['p0', 'p1', 'p10']);
+    expect(ids(slides)).toEqual(['p0', 'p10', 'p1']);
   });
 
   // prd 3.16.5, prd 3.15.3: summary quotas inside the eligible set
@@ -811,7 +812,7 @@ describe('selectSummaryCarousel — subject quotas (prd 3.15.3)', () => {
       ...many(1, 20, 3, 'people', 0.1),
     ];
 
-    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p10', 'p20']);
+    expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p0', 'p20', 'p10']);
   });
 });
 

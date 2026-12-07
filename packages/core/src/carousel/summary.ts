@@ -24,8 +24,8 @@ import {
   ensurePeople,
   mmrSelectCapped,
   pickCover,
-  storyOrder,
 } from './select';
+import { orderFromCover } from './order';
 
 /** Prefix of the summary title. */
 export const SUMMARY_TITLE_PREFIX = 'Итоги поездки'; // prd 3.7b.8
@@ -99,7 +99,7 @@ export function summaryEligible<T extends SummaryCandidate>(
 }
 
 /**
- * Summary slides (prd 3.16.5, prd 3.7b.3–3.7b.7, prd 3.15.3): eligible = {@link summaryEligible}
+ * Summary slides (prd 3.16.5, prd 3.7b.3–3.7b.6, prd 3.15.3, prd 3.16.6): eligible = {@link summaryEligible}
  * (`F_summary`, else the top 3); everything below works inside the eligible set only.
  * `N = min(carouselSize, eligible)` (`carouselSize` is a maximum); cover = best kind-weighted cover
  * score (tie → earliest); coverage pass (one best photo per chapter that has an eligible photo and
@@ -114,7 +114,8 @@ export function summaryEligible<T extends SummaryCandidate>(
  * distinct candidates remain. When that leaves fewer than 3 slides, the eligible set is widened by
  * the next candidate in cover order (tie → earliest) and the selection re-run until it has 3 slides
  * or the candidates run out (prd 3.16.5: the summary always has N ≥ 3; main-session decision); a
- * summary with ≥ 3 slides is never widened. Order: cover first, then chronological.
+ * summary with ≥ 3 slides is never widened. Order: strong start and end (prd 3.16.6, see
+ * `orderFromCover`).
  *
  * The ≥ 2 chapter-carousels condition (prd 3.7b.1) is checked by the caller.
  *
@@ -144,7 +145,7 @@ export function selectSummaryCarousel<T extends SummaryCandidate>(
 }
 
 /**
- * Summary selection (prd 3.7b.3–3.7b.7, prd 3.15.3) inside `eligible`
+ * Summary selection (prd 3.7b.3–3.7b.6, prd 3.15.3, prd 3.16.6) inside `eligible`
  * (see {@link selectSummaryCarousel}).
  */
 function selectFromEligible<T extends SummaryCandidate>(
@@ -164,7 +165,7 @@ function selectFromEligible<T extends SummaryCandidate>(
   const filled = mmrSelectCapped(covered, pool, n - covered.length, SUMMARY_KIND_CAPS, perChapter);
   const min = summaryPeopleMin(eligible, n); // prd 3.15.3
   const rest = ensurePeople(cover, [...covered.slice(1), ...filled], eligible, min, perChapter);
-  return storyOrder(cover, rest);
+  return orderFromCover(cover, rest); // prd 3.16.6
 }
 
 /**

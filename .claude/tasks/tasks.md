@@ -421,11 +421,12 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-08):** calibration on t34c rows (planning): `F_chapter` = P50 (P70 kept only 14/25 golden scenes above), `F_summary` = P90. Main-session decision: the summary widens by the next candidate in cover order until 3 slides (prd 3.16.5). Code review APPROVED iter 1 (MEDIUM: widening skips near-identical candidates — fixed in the main session), test review APPROVED iter 1. Eval t35: 9 carousels (two smallest chapters below 3 eligible → no carousel), slide counts 10/7/10×6/7, scene recall unchanged (1/25, 5/25), median rank 164. E2E synthetic trip: 9 photos/day, `FIRST_SEED = 19` (seed-tuned to current models). **Deferred:** UI to see/pick the alternates of a chapter without a carousel (also T33); tests — «до N фото» label and `review.noCarousel` text, comment on the widening expectation, explicit faces in explain.test, widening with candidates exhausted, E2E painter with a deterministic strong/weak group instead of seed luck; floors in the debug report.
 
 ## Task 36: core — order: strong start and end
-**Status:** TODO
+**Status:** IN_REVIEW
 **Depends on:** Task 35
 **Files:**
 - NEW: `packages/core/src/carousel/order.ts` (+ tests); EDIT `select.ts`, `summary.ts`
 **Done when:** prd 3.16.6; eval recorded; owner reviews the summary and two chapter carousels.
+**Status note (2026-12-08):** code review APPROVED iter 1, test review APPROVED iter 1. Eval t36: slide sets and covers identical to t35, metrics unchanged; before/after sheet `fixtures/private/eval/kemer/t36_order_before_after.png`. Gate: owner reviews the order. Observed: the weakest slides (often food) cluster just before the last slot. **Deferred:** MEDIUM import cycle `select.ts` ↔ `order.ts` (move cover/similarity helpers into `carousel/score.ts`); tests — slot N excluded from middle scoring, similarity exactly 0.80, summary contrast case, input not mutated, shared `cand`/`ids` test helpers.
 
 ---
 
@@ -468,5 +469,5 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 33 | core: strangers | MVP-1.3 | 21 | DONE | 100% |
 | 34 | core: aesthetic v2 | MVP-1.3 | 21 | DONE | 100% |
 | 35 | core: length + floor | MVP-1.3 | 22 | DONE | 100% |
-| 36 | core: order | MVP-1.3 | 23 | TODO | 0% |
+| 36 | core: order | MVP-1.3 | 23 | IN_REVIEW | 90% |
 | | **TOTAL** | | | | **97%** |

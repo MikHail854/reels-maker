@@ -1,5 +1,6 @@
 export * from './carousel/color';
 export * from './carousel/framing';
+export * from './carousel/order';
 export * from './carousel/select';
 export * from './carousel/summary';
 export * from './chapters/geo';

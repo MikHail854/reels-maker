@@ -8,6 +8,7 @@ import {
   type BuildPlanInput,
   type Chapter,
   FACE_IDENTITY_DIM,
+  HIST_BINS,
   type MediaItem,
   mulberry32,
   type PhotoItem,
@@ -91,17 +92,37 @@ describe('buildPlan — plan structure', () => {
     expect(plan.summary?.title).toBe('Итоги поездки · 1–2 мая'); // prd 3.7b.8 without places
   });
 
-  // prd 3.7.2, prd 3.7.4
-  it('puts the best cover first and the other slides in capture order', () => {
+  // prd 3.7.2, prd 3.16.6
+  it('puts the best cover first and the strongest remaining slide last', () => {
     const photos = makeDistinctPhotos(6, BASE_TIME_MS).map((p, i) =>
-      withFeatures(p, { aesthetic: i === 4 ? 6.8 : 5 }),
+      withFeatures(p, { aesthetic: i === 4 ? 6.8 : i === 2 ? 6.7 : 5 }),
     );
 
     const slides = slideIds(buildPlan(input(photos)).chapters[0]);
 
+    expect(slides).toHaveLength(3);
     expect(slides[0]).toBe(photos[4]?.id);
-    const rest = slides.slice(1).map((id) => photos.findIndex((p) => p.id === id));
-    expect(rest).toEqual([...rest].sort((a, b) => a - b));
+    expect(slides[2]).toBe(photos[2]?.id);
+  });
+
+  // prd 3.16.6: candidates carry the colour histogram for colorFlow
+  it('orders the middle slides by the colour flow of their histograms', () => {
+    const bin = (b: number) => {
+      const h = new Float32Array(HIST_BINS);
+      h[b] = 1;
+      return h;
+    };
+    const hists = [bin(0), bin(5), bin(63), bin(0)];
+    const photos = flat(makeDistinctPhotos(4, BASE_TIME_MS)).map((p, i) =>
+      withFeatures(p, { hist: hists[i] as Float32Array }),
+    );
+
+    const plan = buildPlan(
+      input(photos, { settings: { carouselSize: 4, look: 'natural', seed: 7 } }),
+    );
+
+    // equal strengths: cover p0, last p1 (earliest); p3 shares p0's colours → slot 2
+    expect(slideIds(plan.chapters[0])).toEqual([0, 3, 2, 1].map((i) => photos[i]?.id));
   });
 
   // prd 3.6.5, prd 3.7b.1

@@ -2,17 +2,24 @@
 // Technical fields (id, name, status, progress, notes, updatedAt) are kept for the workflow;
 // the page shows the Russian fields: title, what, now, stages, userActions, tryNow, glossary.
 window.REPORT_DATA = {
-  lastUpdated: "2026-12-07",
   project: "Trip Pack",
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Версия 1.3: доводка отбора — «от 3 до 10 слайдов» готово, дальше «идеальный порядок»",
-    summary: "Карусели теперь от 3 до 10 слайдов: в главы попадает только верхняя половина кадров поездки, в «Итоги» — лучшие 10 %. Порог подобран по вашим постам: 80 % сцен, которые вы выложили, остаются выше него. На вашей поездке: 9 каруселей вместо 11 (две маленькие главы без карусели, их фото — в запасных), попадание ваших постов не упало. Дальше — порядок слайдов: сильное начало и конец.",
-    appStatus: "Приложение открывается; в каруселях нет почти одинаковых кадров, случайных прохожих и слабых кадров «для количества»."
+    stage: "Версия 1.3: доводка отбора — «идеальный порядок» готов, ждёт вашего просмотра",
+    summary: "Слайды теперь идут не по времени, а «сильное начало и конец»: первым — обложка, последним — второй по силе кадр, в середине чередуются люди и виды с плавным переходом по цвету. На вашей поездке набор кадров и обложки не изменились — поменялся только порядок. Последний шаг версии 1.3 — ваш взгляд на «Итоги» и две карусели.",
+    appStatus: "Приложение открывается; в каруселях нет почти одинаковых кадров, случайных прохожих и слабых кадров «для количества»; порядок слайдов — сильное начало и конец."
   },
 
+  lastUpdated: "2026-12-08",
   userActions: [
+    {
+      title: "Посмотрите порядок слайдов (5 минут)",
+      details: [
+        "Лист «до / после»: fixtures/private/eval/kemer/t36_order_before_after.png — «Итоги» и две карусели глав (строка BEFORE — старый порядок по времени, AFTER — новый).",
+        "Скажите: устраивает ли порядок, или самые слабые кадры (часто еда) не должны собираться подряд перед последним слайдом."
+      ]
+    },
     {
       title: "Обновите модели (обязательно, 1–2 минуты)",
       details: [
@@ -167,7 +174,7 @@ window.REPORT_DATA = {
         { id: 33, name: "core: trip members and strangers", title: "Свои и чужие", what: "Кадры, где главный человек — случайный прохожий, не попадают в карусели.", status: "done", progress: 100, notes: "Wave 21. CR iter 2, TR iter 1. Eval t33b: strangerSlides 0, scene recall unchanged; face clusters pure. Deferred T33a (clustering off main thread).", updatedAt: "2026-12-07T22:30:00" },
         { id: 34, name: "core: aesthetic v2", title: "Настоящая красота", what: "В «Итогах» не больше одного кадра с животными и не меньше 4 кадров с людьми; новая «текстовая» оценка красоты проверена и отклонена — она топила лучшие закаты.", status: "done", progress: 100, notes: "Wave 21. Probe + evals t34/t34b/t34c; owner decision: prompt aesthetic not scored; animal summary cap 1; summary people min min(4, ceil(N/3)). CR APPROVED.", updatedAt: "2026-12-08T00:40:00" },
         { id: 35, name: "core: variable length and quality floor", title: "От 3 до 10 слайдов", what: "Карусель берёт только сильные кадры: в главы идёт верхняя половина кадров поездки, в «Итоги» — лучшие 10 %; на вашей поездке две маленькие главы остались без карусели (их фото — в запасных), одна карусель короче — 7 слайдов.", status: "done", progress: 100, notes: "Wave 22. F_chapter P50 / F_summary P90 (calibrated on t34c); summary widening to 3; eval t35 scene recall unchanged, 9 carousels. CR APPROVED iter 1 (MEDIUM fixed), TR APPROVED iter 1.", updatedAt: "2026-12-08T02:00:00" },
-        { id: 36, name: "core: order — strong start and end", title: "Идеальный порядок", what: "Первый кадр — самый сильный, последний — второй по силе, в середине чередуются люди и виды, похожие по цвету кадры рядом.", status: "todo", progress: 0, notes: "Wave 23. Ends with owner review.", updatedAt: "2026-12-07T15:00:00" }
+        { id: 36, name: "core: order — strong start and end", title: "Идеальный порядок", what: "Первый кадр — самый сильный, последний — второй по силе, в середине чередуются люди и виды, похожие по цвету кадры рядом.", now: "Готово и проверено. На вашей поездке набор кадров не изменился, поменялся только порядок. Ждём вашего взгляда на «Итоги» и две карусели.", waitingForUser: true, status: "in_review", progress: 90, notes: "Wave 23: code review APPROVED iter 1, test review APPROVED iter 1; eval t36 recorded (metrics = t35). Gate: owner review. Ends with owner review.", updatedAt: "2026-12-08T10:00:00" }
       ]
     }
   ]

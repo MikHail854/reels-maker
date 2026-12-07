@@ -1,6 +1,7 @@
 /**
- * Chapter carousel selection (prd 3.7): cover, greedy MMR for variety, story order and alternates,
- * with subject-kind penalties and quotas (prd 3.15.3).
+ * Chapter carousel selection (prd 3.7): cover, greedy MMR for variety, slide order (strong start
+ * and end, prd 3.16.6, see `./order`) and alternates, with subject-kind penalties and quotas
+ * (prd 3.15.3).
  * Works on ids + scores only; slides (framing, color) are built by the caller.
  */
 import {
@@ -13,6 +14,7 @@ import {
   kindCapFilter,
   type SubjectKind,
 } from '../quality/subject';
+import { orderFromCover } from './order';
 
 /** Weight of the per-trip `aestheticNorm` in the cover score. */
 export const COVER_WEIGHT_AESTHETIC = 0.35; // prd 3.7.2, 3.15.4
@@ -55,6 +57,11 @@ export type CarouselCandidate = {
   readonly embedding: Float32Array | null;
   /** 64-bit dHash or `null` when the item has no features. */
   readonly dHash: bigint | null;
+  /**
+   * Normalized colour histogram (prd 3.2.1, `ItemFeatures.hist`) or `null` when the item has no
+   * features; used by the slide order's colour flow (prd 3.16.6).
+   */
+  readonly hist: Float32Array | null;
   /** Seeded tie-break rank (lower wins exact MMR score ties); unique per candidate. */
   readonly tieRank: number;
   /** Subject kind (prd 3.15.3), `null` when unknown. */
@@ -234,11 +241,6 @@ export function mmrSelect<T extends CarouselCandidate>(
   return result;
 }
 
-/** Cover first, then the rest chronologically (prd 3.7.4, prd 3.7b.7). */
-export function storyOrder<T extends CarouselCandidate>(cover: T, rest: ReadonlyArray<T>): T[] {
-  return [cover, ...[...rest].sort((a, b) => a.order - b.order)];
-}
-
 /**
  * MMR with kind caps and fallback (prd 3.15.3): picks up to `count` from `pool` honouring both
  * `canTake` and `caps` (`selected` counts toward the caps); when that leaves the result short and
@@ -305,14 +307,16 @@ export function ensurePeople<T extends CarouselCandidate>(
 }
 
 /**
- * Chapter carousel (prd 3.16.5, prd 3.7.2–3.7.4, prd 3.15.3): only candidates with
+ * Chapter carousel (prd 3.16.5, prd 3.7.2–3.7.3, prd 3.15.3, prd 3.16.6): only candidates with
  * `coverScore ≥ floor` (`F_chapter`) are eligible; `N = min(carouselSize, eligible)`
  * (`carouselSize` is a maximum); cover by the kind-weighted cover score (tie → earliest); the rest
  * by greedy MMR with kind caps (food `ceil(N / 4)`, utility 1; filled ignoring the caps when
  * short); at least 2 `people` slides when ≥ 2 eligible candidates are `people` and N ≥ 3 (never a
  * below-floor one); no slide near-identical to another (prd 3.16.2: the carousel is shorter than
- * N when too few distinct candidates remain); cover first, then chronological. Dropping a carousel
- * shorter than {@link CAROUSEL_MIN_SLIDES} is the caller's job.
+ * N when too few distinct candidates remain); order = strong start and end (prd 3.16.6: cover
+ * first, strongest remaining last, the middle by strength / contrast / colour flow, see
+ * `orderFromCover`). Dropping a carousel shorter than {@link CAROUSEL_MIN_SLIDES} is the caller's
+ * job.
  *
  * @param candidates the chapter's candidates (kept photos minus uncleared suspects, prd 3.7.0)
  * @param floor `F_chapter` (see {@link strengthFloor}); `null` = no floor
@@ -335,7 +339,7 @@ export function selectChapterCarousel<T extends CarouselCandidate>(
   );
   const people = eligible.filter((c) => c.kind === 'people').length;
   const min = people >= CHAPTER_PEOPLE_MIN_POOL && n >= 3 ? CHAPTER_PEOPLE_MIN : 0; // prd 3.15.3
-  return storyOrder(cover, ensurePeople(cover, rest, eligible, min));
+  return orderFromCover(cover, ensurePeople(cover, rest, eligible, min)); // prd 3.16.6
 }
 
 /** An alternate: id, quality and capture order (tie-break). */

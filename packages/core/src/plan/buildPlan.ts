@@ -318,6 +318,7 @@ function toCandidate(
     aesthetic: s.aesthetic, // prd 3.15.4
     embedding: f?.embedding ?? null,
     dHash: f?.dHash ?? null,
+    hist: f?.hist ?? null, // prd 3.16.6 colorFlow
     tieRank,
     kind,
     kindFactor: factor,
