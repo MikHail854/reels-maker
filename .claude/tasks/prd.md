@@ -268,10 +268,10 @@ final judgement by the owner's eyes.
    `subject.people ≥ 0.35`; else the argmax label of `subject`; `null` without `subject` and faces.
    - Cover/quality penalty factor `kindFactor`: `food` 0.75, `utility` 0.6, `interior` 0.8, everything else 1.0. Applied as
      `cover = coverScore · kindFactor`; MMR uses `quality · kindFactor`.
-   - Summary quotas (3.7b): at most 1 `food`, at most 1 `utility`, at most 1 `interior` slide (enforced in the coverage pass and the MMR fill;
+   - Summary quotas (3.7b): at most 1 `food`, at most 1 `utility`, at most 1 `interior`, at most 1 `animal` (owner decision 2026-12-07) slide (enforced in the coverage pass and the MMR fill;
      a chapter whose candidates are all over-quota uses its best anyway only when nothing else is left). Chapter carousels: at most
      `ceil(N / 4)` `food` slides and at most 1 `utility` slide.
-   - If the trip has ≥ 3 `people` candidates, the summary contains at least `min(3, ⌊N/3⌋)` `people` slides (swap the lowest-scoring
+   - If the trip has ≥ 3 `people` candidates, the summary contains at least `min(4, ⌈N/3⌉)` `people` slides (owner decision 2026-12-07; was `min(3, ⌊N/3⌋)`) (swap the lowest-scoring
      non-people, non-cover slides). Chapter carousel (N ≥ 3) with ≥ 2 people candidates: at least 2 people slides.
      The people minimum wins over the per-chapter cap of 3.7b.6 when that cap blocks every people candidate.
 4. **Aesthetic (replaces the 3.5 mapping and the 3.7.2 weights):** `aestheticNorm = percentile rank of s among the trip's photos with s`
@@ -333,6 +333,11 @@ recognition; carousel length 3–10.
    LAION rank, prompt rank and their mean, plus an *awkward-face* penalty (member face with `eyesOpen < 0.5`, or `jawOpen > 0.4` with
    `smile < 0.5` → `faceTerm × 0.5`; an open-mouth smile or laugh is not awkward, mid-word / chewing / yawning is), by the golden scene-aware median rank and the count of golden photos in the top 50. The choice and numbers go to
    planning; the formula here is updated by T34. Summary cover weights may move to `0.5·aestheticNorm + 0.5·quality` if the probe shows a gain.
+   **T34 result (2026-12-07, owner decision):** `aestheticNorm` stays the LAION rank of 3.15.4; `aestheticPrompt` and `jawOpen` are
+   debug terms only. The probe favoured the mean of LAION and prompt ranks (median rank 135 → 102), but on trip A the summary then lost
+   people and the palm sunset (prompt score 0.09) and gained a shop interior and two cat photos (eval t34); at weight 0.25 the palm
+   sunset was still replaced (t34b). The awkward-face penalty is not applied (inert on trip A, its only hit was a golden photo).
+   Instead the owner added an `animal` summary cap and a larger summary people minimum (3.15.3).
 5. **Variable length and a quality floor (replaces 3.7.1 and 3.7b.2).** `strength` = cover score (3.7.2, kind-weighted). Trip floors over all
    carousel candidates: `F_chapter` = P70 of strength, `F_summary` = P90 (initial; T35 calibrates on trip A so that ≥ 80 % of scene-found
    golden photos stay above `F_chapter`).

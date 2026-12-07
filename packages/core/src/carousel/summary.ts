@@ -76,25 +76,25 @@ function coveragePass<T extends SummaryCandidate>(
   return picked;
 }
 
-/** Summary people minimum (prd 3.15.3): `min(3, floor(n / 3))` when the pool has ≥ 3 people. */
+/** Summary people minimum (prd 3.15.3): `min(4, ceil(n / 3))` when the pool has ≥ 3 people. */
 function summaryPeopleMin(candidates: ReadonlyArray<CarouselCandidate>, n: number): number {
   const people = candidates.filter((c) => c.kind === 'people').length;
   if (people < SUMMARY_PEOPLE_MIN_POOL) return 0;
-  return Math.min(SUMMARY_PEOPLE_MIN, Math.floor(n / SUMMARY_PEOPLE_MIN_DIVISOR));
+  return Math.min(SUMMARY_PEOPLE_MIN, Math.ceil(n / SUMMARY_PEOPLE_MIN_DIVISOR));
 }
 
 /**
  * Summary slides (prd 3.7b.2–3.7b.7, prd 3.15.3): `N = min(carouselSize, candidates)`; cover =
  * global best kind-weighted cover score (tie → earliest); coverage pass (one best photo per
- * chapter that fits the kind caps — at most 1 food, 1 utility, 1 interior slide — strongest
- * chapters first, the weakest skipped when chapters outnumber `N − 1`); MMR fill (λ 0.6) with the
- * same kind caps and a per-chapter cap `ceil(N / chapterCount) + 1`, where `chapterCount` =
- * chapters that have candidates; when the kind caps leave the summary short, the rest is filled
- * ignoring them (per-chapter cap still honoured). When the per-chapter cap leaves too few takeable
- * candidates the summary has fewer than `N` slides. With ≥ 3 `people` candidates, at least
- * `min(3, floor(N / 3))` people slides are swapped in (see `ensurePeople`). No slide is
- * near-identical to another (prd 3.16.2) in any pass; the summary is shorter than `N` when too few
- * distinct candidates remain. Order: cover first, then chronological.
+ * chapter that fits the kind caps — at most 1 food, 1 utility, 1 interior, 1 animal slide —
+ * strongest chapters first, the weakest skipped when chapters outnumber `N − 1`); MMR fill (λ 0.6)
+ * with the same kind caps and a per-chapter cap `ceil(N / chapterCount) + 1`, where
+ * `chapterCount` = chapters that have candidates; when the kind caps leave the summary short,
+ * the rest is filled ignoring them (per-chapter cap still honoured). When the per-chapter cap
+ * leaves too few takeable candidates the summary has fewer than `N` slides. With ≥ 3 `people`
+ * candidates, at least `min(4, ceil(N / 3))` people slides are swapped in (see `ensurePeople`).
+ * No slide is near-identical to another (prd 3.16.2) in any pass; the summary is shorter than
+ * `N` when too few distinct candidates remain. Order: cover first, then chronological.
  *
  * The ≥ 2 chapter-carousels condition (prd 3.7b.1) is checked by the caller.
  *

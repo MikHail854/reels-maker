@@ -229,6 +229,23 @@ so the following core steps re-run on the cache.
   debug dumps (`.rows.json` gets cluster ids only).
 - **Aesthetic probe (T34):** offline on the v3 rows dump (Python in the scratchpad, no user data in the repo): LAION rank vs prompt rank vs
   mean, ± awkward-face penalty; metric = golden scene-aware median rank and golden count in the top 50.
+- **Aesthetic probe result (T34, trip A, t33b rows, 530 kept, 25 golden, scene-aware rank = best of golden / ambiguous
+  runner-up / near-dup partner / scene sibling):**
+
+  | Aesthetic input | Cover weights a/q | median rank | golden top 20 / 50 / 100 | top-20 kinds |
+  |---|---|---|---|---|
+  | LAION rank (T28) | .35/.65 | 135 | 4 / 9 / 12 | people 9, landscape 11 |
+  | prompt rank | .35/.65 | 99 | 2 / 9 / 13 | landscape 14, animal 5, nightlife 1 — no people |
+  | mean of both ranks | .35/.65 | 102 | 5 / 9 / 12 | landscape 16, people 3, animal 1 |
+  | mean of both ranks | .50/.50 | 96 | 5 / 9 / 14 | landscape 15, people 3, animal 1, nightlife 1 |
+
+  Awkward-face penalty: identical numbers in every variant. On trip A `jawOpen` p95 = 0.026 over 104 face photos, `eyesOpen < 0.5`
+  in 1; the rule hits exactly 1 photo and it is golden → **not shipped** (revisit with a trip that has real mid-word shots).
+  Eval with the mean (t34): summary scene recall 1 → 0/25, summary lost 2 people shots and the palm sunset (prompt 0.09), gained a
+  shop interior and 2 cats; with prompt weight 0.25 (t34b) the palm sunset was still replaced by another sunset. **Owner decision:
+  prompt aesthetic not scored** (LAION rank only); summary gets an `animal` cap of 1 and people minimum `min(4, ceil(N/3))`.
+  Cover weights stay .35/.65: the .50/.50 gain (102 → 96) is within the noise of 25 golden photos. Prompt rank alone is rejected:
+  it drops people from the top 20 (MVP-1 failure mode).
 - **Floors (T35)** and **slide similarity (T31)** calibrated on trip A dumps; numbers recorded here.
 - **Slide similarity calibration (T31, trip A, t29v2 dump):** slide-vs-candidate pairs with Δt > 1 min, contact sheets of 8 random
   pairs per band. `SLIDE_MAX_SIMILARITY = 0.88` kept.

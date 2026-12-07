@@ -7,7 +7,7 @@ window.REPORT_DATA = {
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Версия 1.3: доводка отбора — шаг «свои и чужие» готов, дальше «настоящая красота»",
+    stage: "Версия 1.3: доводка отбора — «настоящая красота» готова, дальше «от 3 до 10 слайдов»",
     summary: "Программа узнаёт лица участников поездки прямо в браузере (никуда не отправляет). Кадры, где главный человек — случайный прохожий, больше не попадают в карусели (на вашей поездке: 0 таких слайдов в 11 каруселях), попадание ваших постов не упало. Проверка группировки лиц: две группы «своих» (вы и спутница), обе без ошибок. Дальше — оценка красоты кадра по-новому.",
     appStatus: "Приложение открывается; в каруселях нет почти одинаковых кадров и случайных прохожих."
   },
@@ -165,7 +165,7 @@ window.REPORT_DATA = {
         { id: 31, name: "core: no near-identical slides", title: "Без одинаковых кадров", what: "В одну карусель не попадают два почти одинаковых кадра, даже снятых с разницей в несколько минут.", status: "done", progress: 100, notes: "Wave 19. CR iter 1, TR iter 1. 0.88 calibrated; similar pairs 7 -> 0.", updatedAt: "2026-12-07T17:30:00" },
         { id: 32, name: "analysis v3 — face identities, jawOpen, prompt aesthetic", title: "Узнавание лиц и новые признаки", what: "Программа в браузере запоминает лица на фото этой поездки (никуда не отправляет) и оценивает, насколько кадр похож на профессиональное фото.", status: "done", progress: 100, notes: "Wave 20. CR iter 1 (+identity warning fix), TR iter 1. SFace fp32, Apache-2.0. Accuracy gate moved to T33.", updatedAt: "2026-12-07T21:00:00" },
         { id: 33, name: "core: trip members and strangers", title: "Свои и чужие", what: "Кадры, где главный человек — случайный прохожий, не попадают в карусели.", status: "done", progress: 100, notes: "Wave 21. CR iter 2, TR iter 1. Eval t33b: strangerSlides 0, scene recall unchanged; face clusters pure. Deferred T33a (clustering off main thread).", updatedAt: "2026-12-07T22:30:00" },
-        { id: 34, name: "core: aesthetic v2", title: "Настоящая красота", what: "В «Итоги» идут самые красивые кадры; неудачные лица (закрытые глаза, открытый рот) опускаются.", status: "todo", progress: 0, notes: "Wave 21. Offline probe first.", updatedAt: "2026-12-07T15:00:00" },
+        { id: 34, name: "core: aesthetic v2", title: "Настоящая красота", what: "В «Итогах» не больше одного кадра с животными и не меньше 4 кадров с людьми; новая «текстовая» оценка красоты проверена и отклонена — она топила лучшие закаты.", status: "done", progress: 100, notes: "Wave 21. Probe + evals t34/t34b/t34c; owner decision: prompt aesthetic not scored; animal summary cap 1; summary people min min(4, ceil(N/3)). CR APPROVED.", updatedAt: "2026-12-08T00:40:00" },
         { id: 35, name: "core: variable length and quality floor", title: "От 3 до 10 слайдов", what: "Карусель берёт только сильные кадры: лучше 6 отличных, чем 10 с хламом.", status: "todo", progress: 0, notes: "Wave 22.", updatedAt: "2026-12-07T15:00:00" },
         { id: 36, name: "core: order — strong start and end", title: "Идеальный порядок", what: "Первый кадр — самый сильный, последний — второй по силе, в середине чередуются люди и виды, похожие по цвету кадры рядом.", status: "todo", progress: 0, notes: "Wave 23. Ends with owner review.", updatedAt: "2026-12-07T15:00:00" }
       ]

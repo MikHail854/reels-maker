@@ -512,21 +512,23 @@ describe('selectSummaryCarousel — subject quotas (prd 3.15.3)', () => {
     );
   }
 
-  // prd 3.15.3
-  it('takes at most 1 food, 1 utility and 1 interior slide from a food-heavy pool', () => {
+  // prd 3.15.3 (animal cap: owner decision 2026-12-07)
+  it('takes at most 1 food, 1 utility, 1 interior and 1 animal slide from a food-heavy pool', () => {
     const pool = [0, 1].flatMap((ch) => [
       ...many(ch, ch * 100, 4, 'food', 0.9),
       ...many(ch, ch * 100 + 10, 2, 'interior', 0.9),
       ...many(ch, ch * 100 + 20, 2, 'utility', 0.9),
+      ...many(ch, ch * 100 + 40, 2, 'animal', 0.9),
       ...many(ch, ch * 100 + 30, 4, 'city', 0.3),
     ]);
 
-    const slides = selectSummaryCarousel(pool, 6);
+    const slides = selectSummaryCarousel(pool, 7);
 
-    expect(slides).toHaveLength(6);
+    expect(slides).toHaveLength(7);
     expect(countKind(slides, 'food')).toBe(1);
     expect(countKind(slides, 'utility')).toBe(1);
     expect(countKind(slides, 'interior')).toBe(1);
+    expect(countKind(slides, 'animal')).toBe(1);
   });
 
   // prd 3.15.3: coverage representative = best candidate that fits the caps
@@ -575,15 +577,18 @@ describe('selectSummaryCarousel — subject quotas (prd 3.15.3)', () => {
     ];
   }
 
-  // prd 3.15.3: min(3, floor(N / 3)) people when the pool has ≥ 3
-  it('swaps in min(3, floor(N / 3)) people slides when the pool has ≥ 3 people', () => {
+  // prd 3.15.3: min(4, ceil(N / 3)) people when the pool has ≥ 3 (owner decision 2026-12-07)
+  it('swaps in min(4, ceil(N / 3)) people slides when the pool has ≥ 3 people', () => {
+    const slides10 = selectSummaryCarousel(landscapesAndPeople(5), 10);
     const slides9 = selectSummaryCarousel(landscapesAndPeople(3), 9);
     const slides5 = selectSummaryCarousel(landscapesAndPeople(3), 5);
 
+    expect(countKind(slides10, 'people')).toBe(4);
+    expect(slides10).toHaveLength(10);
     expect(countKind(slides9, 'people')).toBe(3);
     expect(slides9).toHaveLength(9);
     expect(slides9[0]?.id).toBe('p0');
-    expect(countKind(slides5, 'people')).toBe(1);
+    expect(countKind(slides5, 'people')).toBe(2);
   });
 
   // prd 3.15.3

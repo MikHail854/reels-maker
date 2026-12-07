@@ -46,8 +46,8 @@ export const FACELESS_PEOPLE_FACTOR = 0.7; // prd 3.16.3
 /** Max slides per kind; kinds without an entry are unlimited. */
 export type KindCaps = Partial<Readonly<Record<SubjectKind, number>>>;
 
-/** Summary caps: at most 1 food, 1 utility, 1 interior slide (prd 3.15.3). */
-export const SUMMARY_KIND_CAPS: KindCaps = { food: 1, utility: 1, interior: 1 }; // prd 3.15.3
+/** Summary caps: at most 1 food, 1 utility, 1 interior, 1 animal slide (prd 3.15.3). */
+export const SUMMARY_KIND_CAPS: KindCaps = { food: 1, utility: 1, interior: 1, animal: 1 }; // prd 3.15.3 (animal: owner 2026-12-07)
 /** Chapter carousels: at most `ceil(N / 4)` food slides (prd 3.15.3). */
 export const CHAPTER_FOOD_CAP_DIVISOR = 4; // prd 3.15.3
 /** Chapter carousels: at most 1 utility slide (prd 3.15.3). */
@@ -55,9 +55,9 @@ export const CHAPTER_UTILITY_CAP = 1; // prd 3.15.3
 
 /** The summary people minimum applies when the pool has at least this many `people` candidates. */
 export const SUMMARY_PEOPLE_MIN_POOL = 3; // prd 3.15.3
-/** Summary people minimum: `min(SUMMARY_PEOPLE_MIN, floor(N / SUMMARY_PEOPLE_MIN_DIVISOR))`. */
-export const SUMMARY_PEOPLE_MIN = 3; // prd 3.15.3
-/** Divisor of N in the summary people minimum. */
+/** Summary people minimum: `min(SUMMARY_PEOPLE_MIN, ceil(N / SUMMARY_PEOPLE_MIN_DIVISOR))`. */
+export const SUMMARY_PEOPLE_MIN = 4; // prd 3.15.3, owner decision 2026-12-07 (was 3)
+/** Divisor of N in the summary people minimum (rounded up since 2026-12-07). */
 export const SUMMARY_PEOPLE_MIN_DIVISOR = 3; // prd 3.15.3
 /** A chapter carousel needs at least this many `people` candidates for its people minimum. */
 export const CHAPTER_PEOPLE_MIN_POOL = 2; // prd 3.15.3

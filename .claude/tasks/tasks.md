@@ -404,12 +404,13 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-07):** owner decisions added to prd 3.16.3 (faceless people incl. below 0.35 when people is the argmax; no members → no strangers). Code review APPROVED iter 2 (MEDIUM 1/2/4 + LOW 1/3 fixed), test review APPROVED iter 1. Eval t33b: strangerSlides 0, scene recall unchanged (1/25, 5/25), median rank 164. Accuracy gate passed: 2 member clusters (62 and 20 faces), both pure on the contact sheet. **Deferred:** T33a — cold face clustering is O(F²) on the main thread (2.3 s at 6000 faces, est. 10–15 s at 15000): move it to a worker or chunk it, plus a 5-faces-per-photo perf test; relax wall-clock perf limits in identity.test.ts; memo invalidation test on a changed `Faces` object; UI entry point for alternates of a chapter without a carousel; unused diagnostics (`clusterCount`, `memberMinPhotos`) into the eval output.
 
 ## Task 34: core — aesthetic v2
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 33
 **Files:**
 - EDIT: `packages/core/src/quality/{aesthetic,quality}.ts`, `carousel/select.ts`, `plan/buildPlan.ts` (+ tests)
 - EDIT: `.claude/tasks/prd.md` 3.16.4 formula, `planning.md` probe table
 **Done when:** offline probe recorded; prd 3.16.4 formula implemented; eval: scene recall not lower.
+**Status note (2026-12-07):** probe recorded (planning). Blend (mean) → eval t34 summaryScene 1 → 0/25, summary lost people + palm sunset, gained shop interior + 2 cats; owner reviewed the sheet. Weight 0.25 → t34b, palm sunset still replaced. **Owner decision:** prompt aesthetic not scored (debug only), awkward-face penalty not applied; summary `animal` cap 1 and people minimum `min(4, ceil(N/3))` (prd 3.15.3). Eval t34c: summary identical to t33b, scene recall 1/25 and 5/25, median 164. Code review APPROVED (blend iter 1; final caps diff iter 1, code + tests in one pass). **Deferred tests:** summary people minimum at N = 1..3 with a people-rich pool.
 
 ## Task 35: core — variable length and quality floor
 **Status:** TODO
@@ -464,7 +465,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 31 | core: no near-identical slides | MVP-1.3 | 19 | DONE | 100% |
 | 32 | analysis v3 | MVP-1.3 | 20 | DONE | 100% |
 | 33 | core: strangers | MVP-1.3 | 21 | DONE | 100% |
-| 34 | core: aesthetic v2 | MVP-1.3 | 21 | TODO | 0% |
+| 34 | core: aesthetic v2 | MVP-1.3 | 21 | DONE | 100% |
 | 35 | core: length + floor | MVP-1.3 | 22 | TODO | 0% |
 | 36 | core: order | MVP-1.3 | 23 | TODO | 0% |
-| | **TOTAL** | | | | **88%** |
+| | **TOTAL** | | | | **92%** |

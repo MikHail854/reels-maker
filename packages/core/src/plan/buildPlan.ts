@@ -110,7 +110,7 @@ export type PhotoTerms = {
   readonly aesthetic: number | null;
   /** Raw LAION score as stored in the features (prd 3.15.1). */
   readonly aestheticRaw: number | null;
-  /** Prompt aesthetic 0..1 as stored (prd 3.16.4); debug/eval only until T34 picks the input. */
+  /** Prompt aesthetic 0..1 as stored (prd 3.16.4); debug/eval only, not scored (T34 owner decision). */
   readonly aestheticPrompt: number | null;
   /** Subject softmax (prd 3.15.1). */
   readonly subject: SubjectScores | null;
