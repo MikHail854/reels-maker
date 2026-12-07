@@ -129,11 +129,36 @@ async function paintJpegs(page: Page, paints: ReadonlyArray<Paint>): Promise<Buf
         `hsl(${String(Math.floor(rnd() * 360))}, 70%, ${String(30 + Math.floor(rnd() * 40))}%)`;
       ctx.fillStyle = dark ? '#000' : color();
       ctx.fillRect(0, 0, 800, 600);
-      for (let i = 0; !dark && i < 60; i++) {
+      // A different pattern family per seed: abstract images of one family embed so close
+      // together that near-identical-slide filtering (prd 3.16.2) would drop them.
+      const style = dark ? -1 : seed % 6;
+      for (let i = 0; i < 60; i++) {
         ctx.fillStyle = color();
+        ctx.strokeStyle = color();
+        ctx.lineWidth = 6 + rnd() * 20;
         ctx.beginPath();
-        ctx.arc(rnd() * 800, rnd() * 600, 10 + rnd() * 90, 0, Math.PI * 2);
-        ctx.fill();
+        if (style === 0) {
+          ctx.arc(rnd() * 800, rnd() * 600, 10 + rnd() * 90, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (style === 1 && i < 12) {
+          ctx.fillRect(0, i * 50, 800, 25 + rnd() * 25);
+        } else if (style === 2 && i < 48) {
+          ctx.fillRect((i % 8) * 100, Math.floor(i / 8) * 100, 100, 100);
+        } else if (style === 3 && i < 20) {
+          ctx.arc(400, 300, 20 + i * 20, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (style === 4) {
+          const x = rnd() * 800;
+          const y = rnd() * 600;
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + 40 + rnd() * 120, y + rnd() * 80);
+          ctx.lineTo(x + rnd() * 60, y + 60 + rnd() * 120);
+          ctx.fill();
+        } else if (style === 5 && i < 30) {
+          ctx.moveTo(i * 60 - 600, 0);
+          ctx.lineTo(i * 60, 600);
+          ctx.stroke();
+        }
       }
       const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
       const bytes = new Uint8Array(await blob.arrayBuffer());
