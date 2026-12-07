@@ -1,13 +1,34 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  aestheticNorm,
   aestheticScore,
   cosine,
   l2Normalize,
   type PromptSet,
+  subjectScores,
+  type SubjectSet,
   zeroShot,
 } from '../src/embedding/scoring';
+
+const SUBJECTS: SubjectSet['labels'] = [
+  'people',
+  'landscape',
+  'city',
+  'food',
+  'interior',
+  'utility',
+  'nightlife',
+  'animal',
+];
+
+/** 8 subject labels × dim 8: label i = unit vector e_i. */
+function subjectSet(labels: SubjectSet['labels'] = SUBJECTS): SubjectSet {
+  const centroids = new Float32Array(64);
+  labels.forEach((_, i) => {
+    centroids[i * 8 + i] = 1;
+  });
+  return { labels, logitScale: 100, centroids, dim: 8 };
+}
 
 /** 4 labels × dim 4: label i = unit vector e_i. */
 function promptSet(
@@ -17,7 +38,16 @@ function promptSet(
   labels.forEach((_, i) => {
     centroids[i * 4 + i] = 1;
   });
-  return { modelId: 'm', labels, logitScale: 100, centroids, dim: 4, version: 1, sha256: 'x' };
+  return {
+    modelId: 'm',
+    labels,
+    logitScale: 100,
+    centroids,
+    dim: 4,
+    subjects: subjectSet(),
+    version: 1,
+    sha256: 'x',
+  };
 }
 
 describe('zeroShot', () => {
@@ -49,16 +79,40 @@ describe('zeroShot', () => {
   });
 });
 
-describe('aestheticNorm', () => {
-  it.each([
-    [1, 0],
-    [3, 0],
-    [5, 0.5],
-    [7, 1],
-    [10, 1],
-  ])('maps head score %d to %d', (s, expected) => {
-    // prd 3.5: clamp((s − 3) / 4, 0, 1)
-    expect(aestheticNorm(s)).toBeCloseTo(expected, 10);
+describe('subjectScores', () => {
+  // prd 3.15.1: an independent softmax over the 8 subject labels
+  it('returns all subject labels in label order summing to 1 when scoring an embedding', () => {
+    const s = subjectScores(l2Normalize([0.1, 0.9, 0.1, 0, 0, 0, 0, 0.1]), subjectSet());
+
+    expect(Object.keys(s)).toEqual(SUBJECTS);
+    expect(Object.values(s).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    expect(s.landscape).toBeGreaterThan(0.99);
+  });
+
+  // prd 3.15.1: logit scale 100
+  it('applies the logit scale to the cosines when computing the softmax', () => {
+    const e = Float32Array.from([0.01, 0, 0, 0, 0, 0, 0, 0.99995]);
+
+    const s = subjectScores(e, subjectSet());
+
+    expect(s.people / s.landscape).toBeCloseTo(Math.exp(100 * 0.01), 3);
+  });
+
+  it('maps probabilities by label name when the set orders labels differently', () => {
+    const reordered: SubjectSet['labels'] = [...SUBJECTS].reverse();
+
+    const s = subjectScores(Float32Array.from([1, 0, 0, 0, 0, 0, 0, 0]), subjectSet(reordered));
+
+    expect(s.animal).toBeGreaterThan(0.99);
+  });
+
+  // prd 3.15.1: independent of the zero-shot softmax
+  it('does not change the zero-shot scores of the same embedding', () => {
+    const e = l2Normalize([0.2, 0.1, 0.9, 0.1]);
+    const a = promptSet();
+    const b = { ...a, subjects: subjectSet([...SUBJECTS].reverse()) };
+
+    expect(zeroShot(e, a)).toEqual(zeroShot(e, b));
   });
 });
 

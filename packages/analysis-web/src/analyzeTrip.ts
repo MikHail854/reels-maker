@@ -173,13 +173,14 @@ function needsTier2(item: MediaItem): item is PhotoItem {
 type Work = 'none' | 'tier1' | 'tier2';
 
 /**
- * Work left for an item given its cached features. Tier 2 counts as done when `sharpness` is set
- * (the metrics always produce it) and, under a real face identity, `faces` is set too.
+ * Work left for an item given its cached features. Tier 2 counts as done when `sharpness` and
+ * `sharpnessTileMax` are set (the metrics always produce both, prd 3.15.1) and, under a real face
+ * identity, `faces` is set too.
  */
 function workFor(item: MediaItem, cached: ItemFeatures | undefined, ids: ModelIdentities): Work {
   if (cached === undefined) return 'tier1';
   if (!needsTier2(item)) return 'none';
-  if (cached.sharpness === null) return 'tier2';
+  if (cached.sharpness === null || cached.sharpnessTileMax === null) return 'tier2';
   return ids.faces !== null && cached.faces === null ? 'tier2' : 'none';
 }
 
@@ -187,7 +188,14 @@ function workFor(item: MediaItem, cached: ItemFeatures | undefined, ids: ModelId
 function cacheRecord(features: ItemFeatures, ids: ModelIdentities): ItemFeatures | null {
   if (ids.embedding !== null && features.embedding === null) return null;
   if (ids.faces !== null && features.sharpness !== null && features.faces === null) {
-    return { ...features, sharpness: null, exposure: null, colorfulness: null, faces: null };
+    return {
+      ...features,
+      sharpness: null,
+      sharpnessTileMax: null,
+      exposure: null,
+      colorfulness: null,
+      faces: null,
+    };
   }
   return features;
 }
@@ -362,8 +370,10 @@ async function tier1Features(ctx: Ctx, bitmap: ImageBitmap): Promise<ItemFeature
     hist: metrics.hist,
     embedding: ml.embedding,
     zeroShot: ml.zeroShot,
+    subject: ml.subject,
     aesthetic: ml.aesthetic,
     sharpness: null,
+    sharpnessTileMax: null,
     exposure: null,
     colorfulness: null,
     faces: null,

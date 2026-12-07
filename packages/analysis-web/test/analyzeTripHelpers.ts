@@ -193,7 +193,12 @@ function fakeMetrics(script: Script, calls: Calls, size: number): MetricsService
         hist: new Float32Array(HIST_BINS).fill(1 / HIST_BINS),
       })),
     tier2: (b, signal) =>
-      run(b, signal, () => ({ sharpness: 120, exposure: 0.6, colorfulness: 0.3 })),
+      run(b, signal, () => ({
+        sharpness: 120,
+        sharpnessTileMax: 300,
+        exposure: 0.6,
+        colorfulness: 0.3,
+      })),
     dispose: () => calls.disposed.push('metrics'),
   };
 }
@@ -202,7 +207,17 @@ function fakeMetrics(script: Script, calls: Calls, size: number): MetricsService
 export const ML: MlFeatures = {
   embedding: Float32Array.from([0.6, 0.8]),
   zeroShot: { travel: 0.9, screenshot: 0.03, document: 0.04, accidental: 0.03 },
-  aesthetic: 0.5,
+  subject: {
+    people: 0.6,
+    landscape: 0.2,
+    city: 0.1,
+    food: 0.04,
+    interior: 0.02,
+    utility: 0.02,
+    nightlife: 0.01,
+    animal: 0.01,
+  },
+  aesthetic: 5.0,
 };
 
 /** One face, as a ready face client returns it. */

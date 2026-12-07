@@ -81,7 +81,7 @@ const api = {
     }
   },
 
-  /** Tier-2 metrics of the 512 px image: sharpness, exposure, colorfulness (prd 3.2.2). */
+  /** Tier-2 metrics of the 512 px image: sharpness, sharpnessTileMax, exposure, colorfulness (prd 3.2.2, 3.15.1). */
   tier2(input: MetricsInput): Tier2Metrics {
     try {
       return tier2Metrics(fullPixels(input));

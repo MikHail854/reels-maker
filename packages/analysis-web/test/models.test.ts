@@ -270,7 +270,7 @@ describe('loadEmbeddingModel', () => {
     expect(state.status).toBe('ready');
     if (state.status !== 'ready') return;
     expect(state.identity).toMatch(
-      /^clip-b32-openai:quantized:wasm\|laion-aesthetic-v1-vit-b-32\|prompts-v1-[0-9a-f]{8}$/,
+      /^clip-b32-openai:quantized:wasm\|laion-aesthetic-v1-vit-b-32\|prompts-v2-[0-9a-f]{8}$/,
     );
     expect(state.validity.minReferenceCos).toBeCloseTo(1, 5);
     const f = await state.embedder.analyze({
@@ -280,8 +280,8 @@ describe('loadEmbeddingModel', () => {
     });
     expect(f.embedding?.length).toBe(512);
     expect(f.zeroShot).not.toBeNull();
-    expect(f.aesthetic).toBeGreaterThanOrEqual(0);
-    expect(f.aesthetic).toBeLessThanOrEqual(1);
+    expect(f.subject).not.toBeNull(); // prd 3.15.1
+    expect(Number.isFinite(f.aesthetic)).toBe(true); // prd 3.15.1: raw LAION score
   });
 
   it.each([

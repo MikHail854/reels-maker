@@ -90,9 +90,20 @@ export function makeFeatures(overrides: Partial<ItemFeatures> = {}): ItemFeature
     dHash: 0x0123_4567_89ab_cdefn,
     hist: new Float32Array(HIST_BINS).fill(1 / HIST_BINS),
     embedding: unitVector(0),
-    aesthetic: 0.6,
+    aesthetic: 5.4, // raw LAION score (prd 3.15.1) = legacy 0.6
     zeroShot: { travel: 0.97, screenshot: 0.01, document: 0.01, accidental: 0.01 },
+    subject: {
+      people: 0.05,
+      landscape: 0.8,
+      city: 0.05,
+      food: 0.02,
+      interior: 0.02,
+      utility: 0.02,
+      nightlife: 0.02,
+      animal: 0.02,
+    },
     sharpness: 120,
+    sharpnessTileMax: 300,
     exposure: 0.7,
     colorfulness: 0.4,
     faces: null,
@@ -308,7 +319,7 @@ const DISTINCT_HASHES = [0n, 0xffff_ffff_ffff_ffffn] as const;
 /**
  * `count` photos one minute apart from `startMs` that are not near-duplicates of each other
  * (prd 3.4): alternating opposite dHashes and one-hot embeddings along different axes. Aesthetic
- * decreases with the index (`0.9 − 0.01·i`), so the first photo is the best cover (prd 3.7.2).
+ * decreases with the index (raw `6.6 − 0.04·i` = legacy `0.9 − 0.01·i`), so the first photo is the best cover (prd 3.7.2).
  */
 export function makeDistinctPhotos(
   count: number,
@@ -321,7 +332,7 @@ export function makeDistinctPhotos(
       features: makeFeatures({
         dHash: DISTINCT_HASHES[i % 2] ?? 0n,
         embedding: unitVector(i),
-        aesthetic: 0.9 - 0.01 * i,
+        aesthetic: 6.6 - 0.04 * i, // raw; legacy 0.9 − 0.01·i
       }),
       ...overrides,
     }),

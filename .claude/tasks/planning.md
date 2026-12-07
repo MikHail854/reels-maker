@@ -67,7 +67,7 @@ Details and raw numbers: `docs/spikes/images.md`, `docs/spikes/ml.md`; result fi
 | Embedding backend | **WASM only** (4 threads). ORT Web 1.31.1 WebGPU EP: int8 output wrong on every GPU (cos to reference 0.23–0.49), fp16 drifts (0.73–0.97). Re-test `spikes/ml/scripts/bench.ts --verify-eps webgpu` on every ORT upgrade. Speed WASM: int8 48 ms, fp16 122 ms per photo. Ship an embedding validity self-check (degenerate → degraded mode, prd 3.13). Cache key includes model, variant, EP | T3 fix run | T13 |
 | Embedding model | **OpenAI CLIP ViT-B/32, int8 (`quantized`), WASM.** Beats fp16 on owner labels (pair AP 0.66 vs 0.59, PRD-setting F1 0.71 vs 0.62) and is faster (real originals, 4 threads: 11 vs 7.3 img/s). Burst cos 0.946, AUC 0.93. Aesthetic head (LAION V1) spreads 1.5–7.7 — works. MobileCLIP rejected (licence). Licence: MIT; the model card's "deployed use out of scope" is non-binding — owner decision 2026-12-06: ship in MVP, review before public launch / fundraising (`docs/roadmap.md`, SigLIP Apache-2.0 is the fallback) | T3 calibration 2026-12-06 | T13 |
 | Duplicate thresholds (3.4) | **60 s, cos ≥ 0.93, dHash ≤ 16** (P 0.80, R 0.73; prd 3.4) | T3 calibration | T17 |
-| Junk rules (3.3) | Zero-shot `screenshot` and `accidental` **removed** (precision 0.29 and 0.00); screenshot = PNG without Make only. `document` zero-shot → **suspect** (kept, out of carousels, user confirms; prd 3.3.6, 3.11.6). `dark`/`blurry` unchanged — too few positives (1 each) | T3 calibration | T16, T18, T20 |
+| Junk rules (3.3) | Zero-shot `screenshot` and `accidental` **removed** (precision 0.29 and 0.00); screenshot = PNG without Make only. `document` zero-shot → **suspect** (kept, out of carousels, user confirms; prd 3.3.6, 3.11.6). `dark` unchanged (too few positives); `blurry` recalibrated in T26 (prd 3.15.2: tileMax < 500 and subjectSharpNorm < 0.05) | T3 calibration, T26 | T16, T18, T20, T26 |
 | Tier-1 size (prd 3.2.1 "≤ 256 px") | **Keep ≤ 256 px long side** (thresholds were calibrated on it). Synthetic check: "short side 224" is closer to the full-resolution embedding on UI/document images (cos 0.95/0.99 vs 0.85/0.96); revisit only if zero-shot quality matters again | T3 | T8, T13 |
 | Face Landmarker vs Face Detector | Same speed on real originals (≈10.5 ms/img). **Landmarker missed all 3 faces the Detector found** on 100 real photos (small faces). → **Detector for count/boxes**, Landmarker on face crops for smile/eyesOpen. T14 (2026-12-06): detector = **BlazeFace full-range** (192 px input; short-range found 0 of 6 faces in 512 px group shots, full-range 6 of 6), ≈11 ms/img; Landmarker on 1.8× face crops at 256 px ≈18 ms/face, max 5 faces per photo; face pool = T12 WorkerPool (CPU delegate, ≈5 MB models) | T3 bench 2026-12-06, T14 fixtures | T14 |
 | Not measured yet | Safari, Firefox, Android/iOS | — | T21 |
@@ -167,3 +167,37 @@ MMR diversity is visual only (no content-type quotas). First measure, then fix (
 |---|---|
 | 12 | T23 core explain |
 | 13 | T24 debug mode + eval spec → **gate: baseline numbers shown to the owner** |
+
+## MVP-1.2 — Selection rework (prd 3.15)
+
+Order = the owner's plan: blur → subjects/quotas → aesthetic → people, eval (3.14.3) after each step. T25 is the shared analysis change
+(one `ANALYSIS_VERSION` bump for all new features) so steps 2–5 are core-only and re-run on the cached analysis.
+
+- Subject prompts (probe on trip A, CLIP B/32, logit 100, mean-of-prompts centroids): people = person / portrait / selfie / woman posing /
+  man posing / group of friends / people on vacation / person on the beach / child; landscape = landscape / sea / mountains / sunset / beach /
+  canyon / nature / sky; city = city street / building / architecture / town at night / monument; food = food on a plate / meal / drink /
+  dessert / restaurant table with food; interior = hotel room / bedroom / bathroom / room interior / hotel lobby; utility = restaurant menu /
+  price list / information board with text / timetable / product label / map on a board / close-up of a sign with text; nightlife = neon
+  lights at night / illuminated sign at night / party venue at night / decorations with lights; animal = animal / cat / dog
+  (all as "a photo of …"). Probe result: trip 832 → people 193, landscape 262, food 116, utility 76, nightlife 53; golden 25 → no
+  `utility`, 1 `food` (a person at a table — the face detector rescues it). Summary baseline: 7/10 `food` at p ≥ 0.93.
+- Raw LAION on trip A: P5 4.31, P50 6.00, P95 7.27 → the old `(s−3)/4` clamp saturates at the top ~10 %, exactly the food close-ups.
+- Blur thresholds (`BLUR_TILE_MAX_ABS`, `BLUR_TILE_MAX_REL`) are calibrated in T26 from the `.rows.json` dump of the T25 eval run.
+- Files: `packages/core/src/types/features.ts`, `packages/analysis-web/src/{metrics.ts,embedding/*}`, `tools/ml/{prompts_src.json,build_prompts.py}`,
+  `packages/assets/ml/prompts.json`, `packages/core/src/{junk/junkRules.ts,quality/*,carousel/*,plan/buildPlan.ts,debug/explain.ts}`,
+  new `packages/core/src/quality/subject.ts`, `apps/web/e2e/eval.spec.ts`, `docs/eval.md`.
+
+| Wave | Tasks |
+|---|---|
+| 14 | T25 analysis v2 → eval run (cold), dump rows |
+| 15 | T26 blur → eval |
+| 16 | T27 subjects + quotas → eval |
+| 17 | T28 aesthetic per trip → eval |
+| 18 | T29 people bonus → eval → **gate: owner looks at the summary** |
+
+### T26 blur calibration (trip A, T25 eval dump, 819 photos with tier 2)
+- `sharpnessTileMax`: P5 1522, P10 2492, P20 4312, P50 9987, P95 36598. Golden (25): min 2250 (night portrait), all others ≥ 2268; rel to P50 0.23–3.2.
+- Old rule excluded 204 photos as `blurry`; visual check of contact sheets by tileMax band: < 1000 → mostly hazy mountains, dusk sea, moving
+  cats (some really soft); 1000–4000 → sharp portraits, sunsets, food, plane-window shots: **not blurry**. Laplacian variance on denoised
+  phone HEIC is low for smooth/hazy content, so the rule must only catch "no sharp region at all".
+- Decision: `BLUR_TILE_MAX_ABS = 500`, `BLUR_TILE_MAX_REL = 0.05` (both must hold) → ≈ 8 photos excluded, 4.5× below the softest golden photo.

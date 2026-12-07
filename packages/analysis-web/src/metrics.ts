@@ -33,6 +33,11 @@ export type Tier1Metrics = {
 export type Tier2Metrics = {
   /** Raw variance of the Laplacian of luma (0..255 scale); normalized per trip in core (prd 3.3). */
   readonly sharpness: number;
+  /**
+   * Max over a {@link SHARPNESS_TILE_GRID}² tile grid of the per-tile Laplacian variance of luma
+   * (prd 3.15.1): sharpness of the sharpest region, ≥ 0.
+   */
+  readonly sharpnessTileMax: number;
   /** Exposure quality 0..1 (prd 3.5). */
   readonly exposure: number;
   /** Colorfulness 0..1, Hasler–Süsstrunk `min(1, M / 100)` (prd 3.5). */
@@ -49,6 +54,8 @@ export const DHASH_HEIGHT = 8; // prd 3.2.1
 export const LUMA_R = 0.2126;
 export const LUMA_G = 0.7152;
 export const LUMA_B = 0.0722;
+/** Tiles per side of the `sharpnessTileMax` grid (4 × 4 tiles). */
+export const SHARPNESS_TILE_GRID = 4; // prd 3.15.1
 /** Pixels with luma ≤ this (0..255) count as clipped shadows in `clippedFraction` (spike T3). */
 export const CLIP_LOW_LUMA = 2; // prd 3.5
 /** Pixels with luma ≥ this (0..255) count as clipped highlights in `clippedFraction` (spike T3). */
@@ -145,13 +152,30 @@ export function hist64(img: RgbaImage): Float32Array {
   return Float32Array.from(counts, (c) => c / n);
 }
 
-/** Population variance of the 4-neighbour Laplacian over interior pixels; 0 below 3×3. */
-function laplacianVariance(y: Float32Array, w: number, h: number): number {
+/** Half-open pixel rectangle `[x0, x1) × [y0, y1)`. */
+type PixelRect = {
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+};
+
+/**
+ * Population variance of the 4-neighbour Laplacian over the pixels of `rect` whose 4 neighbours
+ * are inside the image; `null` when fewer than `minPixels` such pixels exist.
+ */
+function laplacianVarianceIn(
+  y: Float32Array,
+  w: number,
+  h: number,
+  rect: PixelRect,
+  minPixels: number,
+): number | null {
   let sum = 0;
   let sum2 = 0;
   let n = 0;
-  for (let row = 1; row < h - 1; row++) {
-    for (let x = 1; x < w - 1; x++) {
+  for (let row = Math.max(1, rect.y0); row < Math.min(h - 1, rect.y1); row++) {
+    for (let x = Math.max(1, rect.x0); x < Math.min(w - 1, rect.x1); x++) {
       const p = row * w + x;
       const lap =
         (y[p - 1] ?? 0) + (y[p + 1] ?? 0) + (y[p - w] ?? 0) + (y[p + w] ?? 0) - 4 * (y[p] ?? 0);
@@ -160,9 +184,42 @@ function laplacianVariance(y: Float32Array, w: number, h: number): number {
       n++;
     }
   }
-  if (n === 0) return 0;
+  if (n === 0 || n < minPixels) return null;
   const mean = sum / n;
   return Math.max(0, sum2 / n - mean * mean);
+}
+
+/** Population variance of the 4-neighbour Laplacian over interior pixels; 0 below 3×3. */
+function laplacianVariance(y: Float32Array, w: number, h: number): number {
+  return laplacianVarianceIn(y, w, h, { x0: 0, y0: 0, x1: w, y1: h }, 1) ?? 0;
+}
+
+/** Start of tile `i` of `n` equal tiles over `size` px; the last tile takes the remainder. */
+function tileStart(i: number, size: number, n: number): number {
+  return i * Math.floor(size / n);
+}
+
+/**
+ * Max tile Laplacian variance (prd 3.15.1): {@link SHARPNESS_TILE_GRID}² tiles of
+ * `floor(size / grid)` px (last row/column take the remainder); per tile the variance over its
+ * image-interior pixels, tiles with < 2 such pixels skipped; 0 when every tile is skipped.
+ */
+function laplacianTileMax(y: Float32Array, w: number, h: number): number {
+  const g = SHARPNESS_TILE_GRID;
+  let max = 0;
+  for (let ty = 0; ty < g; ty++) {
+    for (let tx = 0; tx < g; tx++) {
+      const rect = {
+        x0: tileStart(tx, w, g),
+        y0: tileStart(ty, h, g),
+        x1: tx === g - 1 ? w : tileStart(tx + 1, w, g),
+        y1: ty === g - 1 ? h : tileStart(ty + 1, h, g),
+      };
+      const v = laplacianVarianceIn(y, w, h, rect, 2);
+      if (v !== null && v > max) max = v;
+    }
+  }
+  return max;
 }
 
 /**
@@ -174,6 +231,18 @@ function laplacianVariance(y: Float32Array, w: number, h: number): number {
 export function sharpness(img: RgbaImage): number {
   assertRgba(img);
   return laplacianVariance(lumaPlane(img), img.width, img.height);
+}
+
+/**
+ * Sharpest-region sharpness (prd 3.15.1): luma as in {@link sharpness}, split into a 4 × 4 grid of
+ * equal tiles (last row/column take the remainder), variance of the 4-neighbour Laplacian over
+ * each tile's image-interior pixels, max over tiles. ≥ 0; 0 when no tile has ≥ 2 such pixels.
+ *
+ * @throws AppError `E_INTERNAL` when `img` is malformed
+ */
+export function sharpnessTileMax(img: RgbaImage): number {
+  assertRgba(img);
+  return laplacianTileMax(lumaPlane(img), img.width, img.height);
 }
 
 /** Exposure from a luma plane (0..255), prd 3.5. */
@@ -253,6 +322,7 @@ export function tier2Metrics(img: RgbaImage): Tier2Metrics {
   const y = lumaPlane(img);
   return {
     sharpness: laplacianVariance(y, img.width, img.height),
+    sharpnessTileMax: laplacianTileMax(y, img.width, img.height),
     exposure: exposureOf(y),
     colorfulness: colorfulnessOf(img.data, img.width * img.height),
   };

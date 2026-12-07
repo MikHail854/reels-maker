@@ -4,7 +4,7 @@
  * (`onnxruntime-web/wasm`), in Node tests (real weights) and with fakes (degraded-mode tests).
  * WASM EP only: the WebGPU EP of ORT Web 1.31.1 returns wrong embeddings (planning §3).
  */
-import type { ZeroShotScores } from '@trip-pack/core';
+import type { SubjectScores, ZeroShotScores } from '@trip-pack/core';
 import { AppError } from '@trip-pack/core';
 import { TIER1_MAX_LONG_SIDE_PX } from '@trip-pack/media-web';
 import type * as OrtWeb from 'onnxruntime-web';
@@ -13,14 +13,16 @@ import type { EmbeddingModelSpec } from '../models';
 import type { MlAssets } from './assets';
 import { EMBED_WASM_THREADS } from './constants';
 import { inputLength, preprocessInto, type RgbaPixels } from './preprocess';
-import { aestheticNorm, aestheticScore, l2Normalize, zeroShot } from './scoring';
+import { aestheticScore, l2Normalize, subjectScores, zeroShot } from './scoring';
 
 /** ML features of one item (prd 2.2); all null in degraded mode (prd 3.2.6). */
 export type MlFeatures = {
   /** L2-normalized embedding (dimension D). */
   readonly embedding: Float32Array | null;
   readonly zeroShot: ZeroShotScores | null;
-  /** 0..1, prd 3.5. */
+  /** Subject softmax (prd 3.15.1). */
+  readonly subject: SubjectScores | null;
+  /** Raw LAION aesthetic score, ≈ 1..10 (prd 3.15.1). */
   readonly aesthetic: number | null;
 };
 
@@ -28,6 +30,7 @@ export type MlFeatures = {
 export const NO_ML_FEATURES: MlFeatures = Object.freeze({
   embedding: null,
   zeroShot: null,
+  subject: null,
   aesthetic: null,
 });
 
@@ -217,14 +220,18 @@ export class Embedder {
     }
   }
 
-  /** zeroShot (prd 3.3) + aesthetic (prd 3.5) of an embedding; all null for a non-finite one. */
+  /**
+   * zeroShot (prd 3.3), subject (prd 3.15.1) and raw aesthetic (prd 3.5, 3.15.1) of an embedding;
+   * all null for a non-finite one.
+   */
   features(embedding: Float32Array): MlFeatures {
     if (embedding.length !== this.spec.dim || !embedding.every(Number.isFinite))
       return NO_ML_FEATURES;
     return {
       embedding,
       zeroShot: zeroShot(embedding, this.assets.prompts),
-      aesthetic: aestheticNorm(aestheticScore(embedding, this.assets.aestheticHead)),
+      subject: subjectScores(embedding, this.assets.prompts.subjects),
+      aesthetic: aestheticScore(embedding, this.assets.aestheticHead),
     };
   }
 

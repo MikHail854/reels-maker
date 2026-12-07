@@ -74,7 +74,8 @@ export async function measureTier1(
 }
 
 /**
- * Tier-2 metrics (raw sharpness, exposure, colorfulness) of the 512 px image (prd 3.2.2).
+ * Tier-2 metrics (raw sharpness, sharpnessTileMax, exposure, colorfulness) of the 512 px image
+ * (prd 3.2.2, 3.15.1).
  * Takes ownership of `input` like {@link measureTier1}.
  *
  * @throws AppError `E_CANCELLED`, `E_INTERNAL` (see {@link WorkerPool.run})

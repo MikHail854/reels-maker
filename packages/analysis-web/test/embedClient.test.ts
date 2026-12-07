@@ -112,7 +112,7 @@ describe('startEmbedding', () => {
     expect(client.status).toBe('degraded');
     expect(client.identity).toBeNull();
     expect(client.warning?.code).toBe('E_MODEL_LOAD_FAILED');
-    expect(features).toEqual({ embedding: null, zeroShot: null, aesthetic: null });
+    expect(features).toEqual({ embedding: null, zeroShot: null, subject: null, aesthetic: null });
   });
 
   it('degrades when the model file hash does not match the shipped spec', async () => {

@@ -94,7 +94,9 @@ describe('itemFeaturesSchema', () => {
       embedding: null,
       aesthetic: null,
       zeroShot: null,
+      subject: null,
       sharpness: null,
+      sharpnessTileMax: null,
       exposure: null,
       colorfulness: null,
       faces: null,
@@ -131,21 +133,51 @@ describe('itemFeaturesSchema', () => {
   });
 
   // prd 2.2: 0..1 scores
-  it.each(['aesthetic', 'exposure', 'colorfulness'] as const)(
-    'accepts %s when it is 0 or 1',
-    (key) => {
-      expect(featureIssueKeys(makeFeatures({ [key]: 0 }))).toEqual([]);
-      expect(featureIssueKeys(makeFeatures({ [key]: 1 }))).toEqual([]);
+  it.each(['exposure', 'colorfulness'] as const)('accepts %s when it is 0 or 1', (key) => {
+    expect(featureIssueKeys(makeFeatures({ [key]: 0 }))).toEqual([]);
+    expect(featureIssueKeys(makeFeatures({ [key]: 1 }))).toEqual([]);
+  });
+
+  // prd 2.2: 0..1 scores
+  it.each(['exposure', 'colorfulness'] as const)('rejects %s when it is below 0', (key) => {
+    expect(featureIssueKeys(makeFeatures({ [key]: -0.01 }))).toEqual([`${key}: too_small`]);
+  });
+
+  // prd 3.15.1: raw LAION aesthetic, not 0..1
+  it('accepts a raw aesthetic score when it is 7.3', () => {
+    expect(featureIssueKeys(makeFeatures({ aesthetic: 7.3 }))).toEqual([]);
+  });
+
+  // prd 3.15.1
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])(
+    'rejects aesthetic when it is %s',
+    (aesthetic) => {
+      expect(featureIssueKeys(makeFeatures({ aesthetic }))).toHaveLength(1);
     },
   );
 
-  // prd 2.2: 0..1 scores
-  it.each(['aesthetic', 'exposure', 'colorfulness'] as const)(
-    'rejects %s when it is below 0',
-    (key) => {
-      expect(featureIssueKeys(makeFeatures({ [key]: -0.01 }))).toEqual([`${key}: too_small`]);
-    },
-  );
+  // prd 3.15.1
+  it('rejects subject when a score is above 1', () => {
+    const subject = { ...makeFeatures().subject, people: 1.5 } as ItemFeatures['subject'];
+
+    expect(featureIssueKeys(makeFeatures({ subject }))).toEqual(['subject.people: too_big']);
+  });
+
+  // prd 3.15.1
+  it('rejects subject when a label is missing', () => {
+    const { animal: _animal, ...rest } = makeFeatures().subject ?? {};
+
+    expect(featureIssueKeys(makeFeatures({ subject: rest as ItemFeatures['subject'] }))).toEqual([
+      'subject.animal: invalid_type',
+    ]);
+  });
+
+  // prd 3.15.1
+  it('rejects sharpnessTileMax when it is negative', () => {
+    expect(featureIssueKeys(makeFeatures({ sharpnessTileMax: -1 }))).toEqual([
+      'sharpnessTileMax: too_small',
+    ]);
+  });
 
   // prd 2.2
   it('rejects a score when it is above 1', () => {
@@ -159,9 +191,9 @@ describe('itemFeaturesSchema', () => {
     expect(featureIssueKeys(makeFeatures({ faces }))).toEqual(['faces: custom']);
   });
 
-  // prd 2.2
-  it('uses analysis version 1 when no feature changed yet', () => {
-    expect(ANALYSIS_VERSION).toBe(1);
+  // prd 2.2, prd 3.15.1
+  it('uses analysis version 2 since subject, raw aesthetic and sharpnessTileMax were added', () => {
+    expect(ANALYSIS_VERSION).toBe(2);
   });
 });
 

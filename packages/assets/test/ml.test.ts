@@ -43,6 +43,27 @@ describe('ML assets', () => {
     }
   });
 
+  it('ships the eight subject labels in order with unit-length centroids', () => {
+    // prd 3.15.1
+    const p = json('prompts.json');
+    const embeddings = p.subjectEmbeddings as Record<string, number[]>;
+
+    expect(p.subjectLabels).toEqual([
+      'people',
+      'landscape',
+      'city',
+      'food',
+      'interior',
+      'utility',
+      'nightlife',
+      'animal',
+    ]);
+    for (const label of p.subjectLabels as string[]) {
+      expect(embeddings[label]).toHaveLength(EMBEDDING_DIM);
+      expect(norm(embeddings[label] ?? [])).toBeCloseTo(1, 4);
+    }
+  });
+
   it('ships a 512-weight aesthetic head for the same model', () => {
     // prd 3.5
     const h = json('aesthetic-head.json');

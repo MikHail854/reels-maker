@@ -1,4 +1,4 @@
-import { isAppError } from '@trip-pack/core';
+import { isAppError, SUBJECT_LABELS } from '@trip-pack/core';
 import { describe, expect, it } from 'vitest';
 
 import { type MlAssetsInput, parseMlAssets } from '../src/embedding/assets';
@@ -29,6 +29,9 @@ describe('parseMlAssets', () => {
     expect(a.prompts.labels).toEqual(['travel', 'screenshot', 'document', 'accidental']);
     expect(a.prompts.logitScale).toBe(100); // prd 3.3
     expect(a.prompts.centroids.length).toBe(4 * 512);
+    expect(a.prompts.subjects.labels).toEqual([...SUBJECT_LABELS]); // prd 3.15.1
+    expect(a.prompts.subjects.centroids.length).toBe(SUBJECT_LABELS.length * 512);
+    expect(a.prompts.subjects.logitScale).toBe(100);
     expect(a.aestheticHead.weights.length).toBe(512);
     expect(a.probes.size).toBe(5);
   });
@@ -67,6 +70,48 @@ describe('parseMlAssets', () => {
       'prompts',
       (j) => {
         (j.labelEmbeddings as Json).document = [1, 2, 3];
+      },
+    ],
+    [
+      'subjectLabels are missing (prd 3.15.1)',
+      'prompts',
+      (j) => {
+        delete j.subjectLabels;
+      },
+    ],
+    [
+      'a subject label is missing (prd 3.15.1)',
+      'prompts',
+      (j) => {
+        j.subjectLabels = (j.subjectLabels as string[]).slice(1);
+      },
+    ],
+    [
+      'the subject labels are reordered (prd 3.15.1)',
+      'prompts',
+      (j) => {
+        j.subjectLabels = [...(j.subjectLabels as string[])].reverse();
+      },
+    ],
+    [
+      'a subject label is unknown (prd 3.15.1)',
+      'prompts',
+      (j) => {
+        (j.subjectLabels as string[])[0] = 'selfie';
+      },
+    ],
+    [
+      'a subject vector is missing (prd 3.15.1)',
+      'prompts',
+      (j) => {
+        delete (j.subjectEmbeddings as Json).food;
+      },
+    ],
+    [
+      'a subject vector has the wrong size (prd 3.15.1)',
+      'prompts',
+      (j) => {
+        (j.subjectEmbeddings as Json).food = [1, 2, 3];
       },
     ],
     [

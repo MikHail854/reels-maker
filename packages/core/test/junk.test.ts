@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   ACCIDENTAL_MAX_COLORFULNESS,
   ACCIDENTAL_MAX_EXPOSURE,
+  BLUR_TILE_MAX_ABS,
+  BLUR_TILE_MAX_REL,
   BLURRY_FACE_EXEMPT_MIN_AREA,
-  BLURRY_MAX_SHARPNESS_NORM,
   classifyJunk,
   DARK_MAX_EXPOSURE,
   DOCUMENT_SUSPECT_MIN_SCORE,
@@ -29,15 +30,16 @@ function zeroShot(document: number): ItemFeatures['zeroShot'] {
 
 describe('junk thresholds', () => {
   it('match the PRD numbers', () => {
-    // prd 3.3.3–6
+    // prd 3.3.3–6, 3.15.2
     expect([
       ACCIDENTAL_MAX_EXPOSURE,
       ACCIDENTAL_MAX_COLORFULNESS,
       DARK_MAX_EXPOSURE,
-      BLURRY_MAX_SHARPNESS_NORM,
+      BLUR_TILE_MAX_ABS,
+      BLUR_TILE_MAX_REL,
       BLURRY_FACE_EXEMPT_MIN_AREA,
       DOCUMENT_SUSPECT_MIN_SCORE,
-    ]).toEqual([0.1, 0.05, 0.15, 0.12, 0.05, 0.6]);
+    ]).toEqual([0.1, 0.05, 0.15, 500, 0.05, 0.05, 0.6]);
   });
 });
 
@@ -153,63 +155,95 @@ describe('tier2Junk dark', () => {
 });
 
 describe('tier2Junk blurry', () => {
-  it('flags blurry when sharpnessNorm is just below 0.12 and there are no faces', () => {
-    // prd 3.3.5
-    const p = photo({ faces: makeFaces({ boxes: [], count: 0 }) });
+  const NO_FACES = makeFaces({ boxes: [], count: 0 });
 
-    expect(tier2Junk(p, BELOW(0.12))).toBe('blurry');
+  function soft(tileMax: number | null, faces: ItemFeatures['faces'] = NO_FACES): PhotoItem {
+    return photo({ sharpnessTileMax: tileMax, faces });
+  }
+
+  it('flags blurry when tileMax is 499 and subjectSharpNorm is 0.04 with no faces', () => {
+    // prd 3.15.2: both thresholds hold
+    expect(tier2Junk(soft(499), 0.04)).toBe('blurry');
   });
 
-  it('does not flag blurry when sharpnessNorm equals 0.12', () => {
-    // prd 3.3.5 strict "<"
-    expect(tier2Junk(photo(), 0.12)).toBeNull();
+  it('does not flag blurry when tileMax equals 500', () => {
+    // prd 3.15.2 strict "<" on BLUR_TILE_MAX_ABS
+    expect(tier2Junk(soft(500), 0.04)).toBeNull();
+  });
+
+  it('does not flag blurry when subjectSharpNorm equals 0.05 even though tileMax is below 500', () => {
+    // prd 3.15.2: both conditions must hold; strict "<" on BLUR_TILE_MAX_REL
+    expect(tier2Junk(soft(100), 0.05)).toBeNull();
+  });
+
+  it('does not flag blurry when subjectSharpNorm is above 0.05 even though tileMax is below 500', () => {
+    // prd 3.15.2: a soft trip — the photo is as sharp as its peers
+    expect(tier2Junk(soft(100), 0.5)).toBeNull();
+  });
+
+  it('does not flag blurry when tileMax is null', () => {
+    // prd 3.15.2: null metric → rule does not fire
+    expect(tier2Junk(soft(null), 0.01)).toBeNull();
+  });
+
+  it('does not flag blurry when subjectSharpNorm is null', () => {
+    // prd 3.15.2: null metric → rule does not fire
+    expect(tier2Junk(soft(100), null)).toBeNull();
   });
 
   it('exempts a photo with a face covering exactly 5% of the frame', () => {
-    // prd 3.3.5: area ≥ 5% (0.25 × 0.2 = 0.05)
-    const p = photo({ faces: makeFaces({ boxes: [{ x: 0, y: 0, w: 0.25, h: 0.2 }] }) });
+    // prd 3.3.5 face exemption kept by 3.15.2: area ≥ 5% (0.25 × 0.2 = 0.05)
+    const p = soft(100, makeFaces({ boxes: [{ x: 0, y: 0, w: 0.25, h: 0.2 }] }));
 
-    expect(tier2Junk(p, 0.05)).toBeNull();
+    expect(tier2Junk(p, 0.01)).toBeNull();
   });
 
   it('flags blurry when every face is below 5% of the frame', () => {
-    // prd 3.3.5
-    const p = photo({
-      faces: makeFaces({
+    // prd 3.3.5, 3.15.2
+    const p = soft(
+      100,
+      makeFaces({
         boxes: [
           { x: 0, y: 0, w: 0.2, h: 0.2 },
           { x: 0.5, y: 0.5, w: 0.25, h: 0.199 },
         ],
       }),
-    });
+    );
 
-    expect(tier2Junk(p, 0.05)).toBe('blurry');
+    expect(tier2Junk(p, 0.01)).toBe('blurry');
   });
 
   it('exempts a photo when any one face is large enough', () => {
     // prd 3.3.5 "no face with box area ≥ 5%"
-    const p = photo({
-      faces: makeFaces({
+    const p = soft(
+      100,
+      makeFaces({
         boxes: [
           { x: 0, y: 0, w: 0.05, h: 0.05 },
           { x: 0.5, y: 0.5, w: 0.3, h: 0.3 },
         ],
       }),
-    });
+    );
 
-    expect(tier2Junk(p, 0.05)).toBeNull();
+    expect(tier2Junk(p, 0.01)).toBeNull();
   });
 
   it('flags blurry without exemption when the face model failed', () => {
     // prd 3.2.6: faces null → blurry face-exemption cannot apply
-    expect(tier2Junk(photo({ faces: null }), 0.05)).toBe('blurry');
+    expect(tier2Junk(soft(100, null), 0.01)).toBe('blurry');
   });
 });
 
 describe('tier2Junk missing tier-2 metrics', () => {
   it('fires no rule when tier-2 metrics are null', () => {
     // prd 3.3: rules 3–5 run after tier 2; null is not 0
-    const p = photo({ sharpness: null, exposure: null, colorfulness: null, faces: null });
+    const p = photo({
+      sharpness: null,
+      sharpnessTileMax: null,
+      exposure: null,
+      colorfulness: null,
+      faces: null,
+    });
 
     expect(tier2Junk(p, null)).toBeNull();
   });
@@ -257,6 +291,13 @@ describe('classifyJunk', () => {
     const p = photo({ zeroShot: zeroShot(0.9) }, { format: 'png', device: null });
 
     expect(classifyJunk(p, SHARP)).toEqual({ kind: 'excluded', reason: 'screenshot' });
+  });
+
+  it('excludes a photo with no sharp region as blurry', () => {
+    // prd 3.15.2
+    const p = photo({ sharpnessTileMax: 10, faces: null });
+
+    expect(classifyJunk(p, 0.01)).toEqual({ kind: 'excluded', reason: 'blurry' });
   });
 
   it('marks a kept document photo as a suspect', () => {

@@ -5,12 +5,13 @@
  * Need the git-ignored weights (`tools/ml/install_app_models.py` or the T3 spike download); skipped
  * when absent. Runs ONNX Runtime Web's WASM backend in Node.
  */
+import { SUBJECT_LABELS } from '@trip-pack/core';
 import * as ort from 'onnxruntime-web';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { parseMlAssets } from '../src/embedding/assets';
 import { Embedder, ortWasmRuntime } from '../src/embedding/embedder';
-import { aestheticNorm, cosine } from '../src/embedding/scoring';
+import { cosine } from '../src/embedding/scoring';
 import { CLIP_B32_INT8, type EmbeddingModelSpec, loadEmbeddingModel } from '../src/models';
 import {
   FIXTURE_NAMES,
@@ -130,12 +131,20 @@ describe.skipIf(int8Dir === null)('embedding model int8 vs Python reference', ()
     expect(Math.abs((zs?.document ?? 0) - (py.document ?? 0))).toBeLessThan(0.1);
   });
 
-  it('maps the aesthetic head score like the Python reference', () => {
-    // prd 3.5
+  it('gives the raw aesthetic head score like the Python reference', () => {
+    // prd 3.5, prd 3.15.1: raw LAION score (0.05 of the old 0..1 mapping = 0.2 raw)
     const f = embedder.features(emb.landscape as Float32Array);
-    const py = aestheticNorm(ref.images.landscape?.aestheticScore ?? NaN);
+    const py = ref.images.landscape?.aestheticScore ?? NaN;
 
-    expect(Math.abs((f.aesthetic ?? -1) - py)).toBeLessThan(0.05);
+    expect(Math.abs((f.aesthetic ?? -100) - py)).toBeLessThan(0.2);
+  });
+
+  it('gives subject scores over all subject labels summing to 1', () => {
+    // prd 3.15.1
+    const s = embedder.features(emb.landscape as Float32Array).subject;
+
+    expect(Object.keys(s ?? {})).toEqual([...SUBJECT_LABELS]);
+    expect(Object.values(s ?? {}).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 5);
   });
 });
 

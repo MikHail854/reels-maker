@@ -40,9 +40,11 @@ function photos(n: number): MediaItem[] {
         dHash: BigInt(i + 1) * 0x9e37_79b9n,
         hist: new Float32Array(HIST_BINS).fill(1 / HIST_BINS),
         embedding,
-        aesthetic: i / 10,
+        aesthetic: 3 + (4 * i) / 10, // raw LAION score (prd 3.15.1)
         zeroShot: { travel: 0.9, screenshot: 0.03, document: 0.04, accidental: 0.03 },
+        subject: null,
         sharpness: 100 + i,
+        sharpnessTileMax: 200 + i,
         exposure: 0.7,
         colorfulness: 0.4,
         faces: { count: 0, boxes: [], smile: 0, eyesOpen: 0 },

@@ -320,6 +320,43 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** without `?debug=1` nothing is exposed (unit/e2e check); eval spec runs on `fixtures/private/trip/Кемер август 2026` with the Kemer golden set and writes the metrics; baseline recorded in `docs/eval.md` (numbers only, no file names); lint/typecheck/test green.
 **Done (2026-12-07):** `apps/web/src/debug/debugMode.ts` (+8 tests), `planInputOf` in session.ts, debug button in Review, hook in main.tsx, opt-in `apps/web/e2e/eval.spec.ts`, `docs/eval.md`. Code review APPROVED iter 1, test review APPROVED iter 1. **Baseline (trip A):** summaryRecall 0/25, carouselRecall 3/25, keptRecall 15/25, 9 golden excluded as `blurry`, summary = 7 food + 3 landscapes, aesthetic saturated 0.95–1.0, no faces. **Deferred:** eval spec — report golden basename collisions, comment/remove the dead reverse `duplicateOf` branch, zod-validate the golden file; tests — `downloadDebugReport`, exact top-level keys, split `?x=2&debug=1` case.
 
+## Task 25: analysis v2 — subject scores, raw aesthetic, tile sharpness
+**Status:** DONE
+**Depends on:** Task 24
+**Files:**
+- EDIT: `tools/ml/prompts_src.json`, `tools/ml/build_prompts.py`, `packages/assets/ml/prompts.json` — `subjects` prompt set → `subjectLabels`/`subjectEmbeddings`
+- EDIT: `packages/core/src/types/features.ts` — `ANALYSIS_VERSION = 2`, `SUBJECT_LABELS`, `subject`, raw `aesthetic`, `sharpnessTileMax`
+- EDIT: `packages/analysis-web/src/{metrics.ts,embedding/*,analyzeTrip.ts}` — compute them
+- EDIT: `packages/core` scoring — keep the old 0..1 aesthetic behaviour via `clamp((s−3)/4)` in core until T28; explain terms
+- EDIT: `apps/web/e2e/eval.spec.ts` — dump `.rows.json`
+**Done when:** prd 3.15.1 holds; plan output on the same photos is unchanged versus v1 semantics (tests); eval re-run on trip A gives the baseline numbers ±1 photo and writes the rows dump; lint/typecheck/test green.
+**Done (2026-12-07):** code review APPROVED iter 1, test review APPROVED iter 1; eval t25 = baseline exactly, cold run 2.0 min. **Deferred tests:** tier2Metrics decode failure, normalized vector in logit-scale test, typed tier2 helper instead of `as never`, debug-mode path with real subject scores.
+
+## Task 26: core — blur by sharpest region
+**Status:** DONE
+**Depends on:** Task 25
+**Files:** EDIT `packages/core/src/{quality/normalize.ts,quality/quality.ts,junk/junkRules.ts,plan/buildPlan.ts}` + tests
+**Done when:** prd 3.15.2; thresholds calibrated and recorded in planning.md; eval: keptRecall ≥ 22/25, 0 golden `blurry`.
+**Done (2026-12-07):** code review APPROVED iter 1 (3 doc MEDIUM fixed), test review APPROVED iter 1. Eval: keptRecall 25/25, blurry 204 → 8, carouselRecall 3 → 1 (ranking unchanged, 530 kept). **Deferred tests:** `toBeCloseTo` for sharpnessNorm, soft-trip case via buildPlan, named constants instead of 499.
+
+## Task 27: core — subject kind, penalties and quotas
+**Status:** IN PROGRESS
+**Depends on:** Task 26
+**Files:** NEW `packages/core/src/quality/subject.ts`; EDIT `carousel/select.ts`, `carousel/summary.ts`, `plan/buildPlan.ts`, `debug/explain.ts` + tests
+**Done when:** prd 3.15.3; eval: summary ≤ 1 food, ≥ 3 people slides.
+
+## Task 28: core — aesthetic relative to the trip
+**Status:** TODO
+**Depends on:** Task 27
+**Files:** EDIT `quality/quality.ts`, `carousel/select.ts`, `plan/buildPlan.ts` + tests
+**Done when:** prd 3.15.4; eval recorded.
+
+## Task 29: core — people as a bonus
+**Status:** TODO
+**Depends on:** Task 28
+**Files:** EDIT `quality/quality.ts`, `quality/subject.ts` + tests; `docs/eval.md` final table
+**Done when:** prd 3.15.5; eval: summaryRecall ≥ 5/25 (target) — owner reviews the summary.
+
 ---
 
 ## Summary
@@ -350,4 +387,9 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 22 | CI and deploy | MVP-1 | 11 | DONE | 100% |
 | 23 | core: explain plan | MVP-1.1 | 12 | DONE | 100% |
 | 24 | web: debug mode + eval spec | MVP-1.1 | 13 | DONE | 100% |
-| | **TOTAL** | | | | **100%** |
+| 25 | analysis v2 | MVP-1.2 | 14 | DONE | 100% |
+| 26 | core: blur | MVP-1.2 | 15 | DONE | 100% |
+| 27 | core: subjects + quotas | MVP-1.2 | 16 | IN PROGRESS | 50% |
+| 28 | core: aesthetic per trip | MVP-1.2 | 17 | TODO | 0% |
+| 29 | core: people bonus | MVP-1.2 | 18 | TODO | 0% |
+| | **TOTAL** | | | | **83%** |

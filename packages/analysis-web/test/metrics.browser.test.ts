@@ -71,6 +71,7 @@ describe('metrics worker (browser)', () => {
     const result = await measureTier2(pool, solidBitmap('#777', 512, 384));
 
     expect(result.sharpness).toBe(0);
+    expect(result.sharpnessTileMax).toBe(0); // prd 3.15.1
     expect(result.colorfulness).toBeCloseTo(0, 5);
     expect(result.exposure).toBeGreaterThan(0.5);
   });

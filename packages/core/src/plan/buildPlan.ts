@@ -23,11 +23,21 @@ import {
 import { findNearDuplicates, type NearDuplicate } from '../dedupe/nearDup';
 import { compareCaptureOrder } from '../ingest/limit';
 import { classifyJunk } from '../junk/junkRules';
-import { sharpnessNorm, sharpnessP95 } from '../quality/normalize';
-import { faceTerm, QUALITY_NO_METRICS, qualityScore } from '../quality/quality';
+import {
+  sharpnessNorm,
+  sharpnessP95,
+  sharpnessTileP50,
+  subjectSharpNorm,
+} from '../quality/normalize';
+import {
+  aestheticLegacyNorm,
+  faceTerm,
+  QUALITY_NO_METRICS,
+  qualityScore,
+} from '../quality/quality';
 import { mulberry32, shuffle } from '../rng';
 import type { OffsetResolver } from '../time/localWall';
-import type { ZeroShotScores } from '../types/features';
+import type { SubjectScores, ZeroShotScores } from '../types/features';
 import type { MediaItem, PhotoItem } from '../types/media';
 import {
   type Carousel,
@@ -90,11 +100,20 @@ const RESTORABLE: ReadonlySet<ExcludeReason> = new Set([
 
 /** Scoring inputs of one photo (prd 3.5); every value is `null` when unavailable. */
 export type PhotoTerms = {
-  /** `min(1, sharpness / P95)` 0..1 (prd 3.3). */
+  /** `min(1, sharpness / P95)` 0..1 (prd 3.3); debug comparison only since prd 3.15.2. */
   readonly sharpnessNorm: number | null;
+  /** `min(1, sharpnessTileMax / P50)` 0..1 — the sharpness metric of quality and `blurry` (prd 3.15.2). */
+  readonly subjectSharpNorm: number | null;
   readonly exposure: number | null;
   readonly colorfulness: number | null;
+  /** Aesthetic 0..1 actually used by quality/cover ({@link aestheticLegacyNorm}, prd 3.5). */
   readonly aesthetic: number | null;
+  /** Raw LAION score as stored in the features (prd 3.15.1). */
+  readonly aestheticRaw: number | null;
+  /** Subject softmax (prd 3.15.1). */
+  readonly subject: SubjectScores | null;
+  /** Raw max tile sharpness (prd 3.15.1). */
+  readonly sharpnessTileMax: number | null;
   /** {@link faceTerm} 0..1. */
   readonly face: number | null;
   readonly zeroShot: ZeroShotScores | null;
@@ -115,27 +134,33 @@ export type PhotoScore = {
 };
 
 /**
- * Scorer of photos against the trip's P95 sharpness (prd 3.3) computed over `photos` —
- * the photo set {@link buildPlan} analyses (items minus `preExcluded`). The returned function
- * gives quality (prd 3.5), cover (prd 3.7.2) and the raw terms of any photo.
+ * Scorer of photos against the trip's sharpness references computed over `photos` — the photo
+ * set {@link buildPlan} analyses (items minus `preExcluded`): P50 of `sharpnessTileMax`
+ * (prd 3.15.2, used by quality and `blurry`) and P95 of `sharpness` (prd 3.3, debug term only).
+ * The returned function gives quality (prd 3.5), cover (prd 3.7.2) and the raw terms of any photo.
  */
 export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem) => PhotoScore {
   const p95 = sharpnessP95(photos.map((p) => p.features?.sharpness ?? null)); // prd 3.3
+  const p50 = sharpnessTileP50(photos.map((p) => p.features?.sharpnessTileMax ?? null)); // prd 3.15.2
   return (photo) => {
     const f = photo.features;
-    const norm = sharpnessNorm(f?.sharpness ?? null, p95);
-    const quality = f === null ? QUALITY_NO_METRICS : qualityScore(f, norm);
-    const aesthetic = f?.aesthetic ?? null;
+    const subjectSharp = subjectSharpNorm(f?.sharpnessTileMax ?? null, p50);
+    const quality = f === null ? QUALITY_NO_METRICS : qualityScore(f, subjectSharp);
+    const aesthetic = aestheticLegacyNorm(f?.aesthetic ?? null);
     const faces = f?.faces ?? null;
     const hasFace = faces !== null && faces.count > 0;
     return {
       quality,
       cover: coverScore({ quality, aesthetic }),
       terms: {
-        sharpnessNorm: norm,
+        sharpnessNorm: sharpnessNorm(f?.sharpness ?? null, p95),
+        subjectSharpNorm: subjectSharp,
         exposure: f?.exposure ?? null,
         colorfulness: f?.colorfulness ?? null,
         aesthetic,
+        aestheticRaw: f?.aesthetic ?? null,
+        subject: f?.subject ?? null,
+        sharpnessTileMax: f?.sharpnessTileMax ?? null,
         face: faceTerm(faces),
         zeroShot: f?.zeroShot ?? null,
         faceCount: faces?.count ?? null,
@@ -160,7 +185,7 @@ function classifyPhotos(photos: ReadonlyArray<PhotoItem>, o: PlanOverrides): Pho
   const confirmed = new Set(o.confirmedSuspects);
   return photos.map((photo) => {
     const { quality, terms } = score(photo);
-    const verdict = classifyJunk(photo, terms.sharpnessNorm);
+    const verdict = classifyJunk(photo, terms.subjectSharpNorm);
     const state: PhotoState = {
       photo,
       quality,
@@ -224,7 +249,7 @@ function toCandidate(s: PhotoState, order: number, tieRank: number): CarouselCan
     id: s.photo.id,
     order,
     quality: s.quality,
-    aesthetic: f?.aesthetic ?? null,
+    aesthetic: aestheticLegacyNorm(f?.aesthetic ?? null),
     embedding: f?.embedding ?? null,
     dHash: f?.dHash ?? null,
     tieRank,
@@ -368,7 +393,7 @@ function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
 }
 
 /**
- * Builds the TripPlan (prd 2.3) from analysed items: P95 sharpness → quality (prd 3.5) → junk
+ * Builds the TripPlan (prd 2.3) from analysed items: P50 tile sharpness (prd 3.15.2) → quality (prd 3.5) → junk
  * and suspects (prd 3.3) → near-duplicates over dated kept photos (prd 3.4) → chapters
  * (prd 3.6) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b).
  * Overrides applied here: `restored` (prd 3.11.3: the item is kept but is not a carousel

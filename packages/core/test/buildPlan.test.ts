@@ -82,7 +82,7 @@ describe('buildPlan — plan structure', () => {
   // prd 3.7.2, prd 3.7.4
   it('puts the best cover first and the other slides in capture order', () => {
     const photos = makeDistinctPhotos(6, BASE_TIME_MS).map((p, i) =>
-      withFeatures(p, { aesthetic: i === 4 ? 0.95 : 0.5 }),
+      withFeatures(p, { aesthetic: i === 4 ? 6.8 : 5 }),
     );
 
     const slides = slideIds(buildPlan(input(photos)).chapters[0]);
@@ -165,7 +165,7 @@ describe('buildPlan — junk, duplicates and suspects', () => {
     const [first, second] = photos as [PhotoItem, PhotoItem];
     const copy = withFeatures(second, {
       embedding: first.features?.embedding ?? null,
-      aesthetic: 0.1,
+      aesthetic: 3.4,
     });
 
     const plan = buildPlan(input([first, copy, ...photos.slice(2)]));
@@ -231,7 +231,7 @@ describe('buildPlan — restore', () => {
   // prd 3.11.3
   it('keeps a restored blurry photo in its chapter alternates, not in the slides', () => {
     const photos = makeDistinctPhotos(5, BASE_TIME_MS);
-    const blurry = withFeatures(photos[2] as PhotoItem, { sharpness: 1 });
+    const blurry = withFeatures(photos[2] as PhotoItem, { sharpness: 1, sharpnessTileMax: 1 });
     const items = [photos[0], photos[1], blurry, photos[3], photos[4]] as PhotoItem[];
 
     const before = buildPlan(input(items, { settings }));
@@ -251,7 +251,7 @@ describe('buildPlan — restore', () => {
     const [first, second] = photos as [PhotoItem, PhotoItem];
     const copy = withFeatures(second, {
       embedding: first.features?.embedding ?? null,
-      aesthetic: 0.1,
+      aesthetic: 3.4,
     });
     const overrides = makeOverrides({ restored: [copy.id] });
 
@@ -278,7 +278,7 @@ describe('buildPlan — restore', () => {
 describe('buildPlan — determinism', () => {
   /** 8 photos with equal scores and orthogonal embeddings: MMR picks are pure ties. */
   function tiedPhotos(): PhotoItem[] {
-    return makeDistinctPhotos(8, BASE_TIME_MS).map((p) => withFeatures(p, { aesthetic: 0.5 }));
+    return makeDistinctPhotos(8, BASE_TIME_MS).map((p) => withFeatures(p, { aesthetic: 5 }));
   }
 
   // prd 2.1
@@ -320,7 +320,7 @@ describe('buildPlan — performance', () => {
         features: makeFeatures({
           dHash: (BigInt(Math.floor(rng() * 2 ** 32)) << 32n) | BigInt(Math.floor(rng() * 2 ** 32)),
           embedding: v.map((x) => x / norm),
-          aesthetic: rng(),
+          aesthetic: 3 + 4 * rng(),
           sharpness: 50 + rng() * 100,
         }),
       });

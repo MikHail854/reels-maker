@@ -45,7 +45,7 @@ function withFeatures(photo: PhotoItem, patch: Partial<ItemFeatures>): PhotoItem
 /**
  * Two days with `perDay` distinct photos (two chapters, carouselSize 3, summary). With
  * `suspect`, the last photo of day 1 is a document suspect; with `blurry`, the last photo of
- * day 2 is excluded as blurry (prd 3.3.5).
+ * day 2 is excluded as blurry (prd 3.15.2).
  */
 function trip(
   perDay = 6,
@@ -57,7 +57,10 @@ function trip(
     day1[perDay - 1] = withFeatures(day1[perDay - 1] as PhotoItem, { zeroShot: DOCUMENT });
   }
   if (options.blurry === true) {
-    day2[perDay - 1] = withFeatures(day2[perDay - 1] as PhotoItem, { sharpness: 1 });
+    day2[perDay - 1] = withFeatures(day2[perDay - 1] as PhotoItem, {
+      sharpness: 1,
+      sharpnessTileMax: 1,
+    });
   }
   const items = [...day1, ...day2];
   return { items, plan: build(items, makeOverrides(), options.seed) };
@@ -74,7 +77,7 @@ function nearDupTrip(
   const [first, second] = photos as [PhotoItem, PhotoItem];
   const copy = withFeatures(second, {
     embedding: first.features?.embedding ?? null,
-    aesthetic: 0.1,
+    aesthetic: 3.4,
   });
   const items = [first, copy, ...photos.slice(2)];
   const restored = restore ? [copy.id] : [];

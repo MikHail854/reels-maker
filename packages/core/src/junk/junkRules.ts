@@ -7,8 +7,10 @@ export const ACCIDENTAL_MAX_EXPOSURE = 0.1; // prd 3.3.3
 export const ACCIDENTAL_MAX_COLORFULNESS = 0.05; // prd 3.3.3
 /** Rule 4 `dark`: exposure strictly below this. */
 export const DARK_MAX_EXPOSURE = 0.15; // prd 3.3.4
-/** Rule 5 `blurry`: `sharpnessNorm` strictly below this … */
-export const BLURRY_MAX_SHARPNESS_NORM = 0.12; // prd 3.3.5
+/** Rule 5 `blurry`: raw `sharpnessTileMax` strictly below this … */
+export const BLUR_TILE_MAX_ABS = 500; // prd 3.15.2 (calibrated: planning.md "T26 blur calibration")
+/** … and `subjectSharpNorm` strictly below this (no sharp region anywhere) … */
+export const BLUR_TILE_MAX_REL = 0.05; // prd 3.15.2
 /** … unless a face box covers at least this fraction of the frame. */
 export const BLURRY_FACE_EXEMPT_MIN_AREA = 0.05; // prd 3.3.5
 /** Check 6: `zeroShot.document` at or above this marks a kept photo as a document suspect. */
@@ -50,7 +52,7 @@ export function tier1Suspect(photo: PhotoItem): SuspectReason | null {
   return document !== undefined && document >= DOCUMENT_SUSPECT_MIN_SCORE ? 'document' : null;
 }
 
-/** True when a face box (normalized, area = w·h) covers ≥ 5% of the frame (prd 3.3.5). */
+/** True when a face box (normalized, area = w·h) covers ≥ 5% of the frame (prd 3.3.5, 3.15.2). */
 function hasLargeFace(photo: PhotoItem): boolean {
   const faces = photo.features?.faces;
   if (faces === null || faces === undefined) return false; // face model failed: no exemption
@@ -58,14 +60,29 @@ function hasLargeFace(photo: PhotoItem): boolean {
 }
 
 /**
- * Rules 3–5 (prd 3.3.3–5, after tier 2) in PRD order: `accidental`, `dark`, `blurry`.
- * A rule whose metric is `null` (tier 2 not run) does not fire: `null` is not 0.
+ * Rule 5 `blurry` (prd 3.15.2, replaces 3.3.5): no sharp region anywhere —
+ * `sharpnessTileMax < 500` **and** `subjectSharpNorm < 0.05` — and no large face.
+ * Either metric `null` → does not fire.
+ */
+function isBlurry(photo: PhotoItem, subjectSharpNormValue: number | null): boolean {
+  const tileMax = photo.features?.sharpnessTileMax ?? null;
+  if (tileMax === null || subjectSharpNormValue === null) return false;
+  return (
+    tileMax < BLUR_TILE_MAX_ABS && subjectSharpNormValue < BLUR_TILE_MAX_REL && !hasLargeFace(photo)
+  );
+}
+
+/**
+ * Rules 3–5 (prd 3.3.3–5, after tier 2) in PRD order: `accidental`, `dark`, `blurry`
+ * (rule 5 per prd 3.15.2). A rule whose metric is `null` (tier 2 not run) does not fire:
+ * `null` is not 0.
  *
- * @param sharpnessNormValue `sharpnessNorm` of the photo (0..1) or `null` when unknown
+ * @param subjectSharpNormValue `subjectSharpNorm` of the photo (0..1, prd 3.15.2) or `null`
+ *   when unknown; the raw `sharpnessTileMax` is read from the photo's features
  */
 export function tier2Junk(
   photo: PhotoItem,
-  sharpnessNormValue: number | null,
+  subjectSharpNormValue: number | null,
 ): Tier2JunkReason | null {
   const exposure = photo.features?.exposure ?? null;
   const colorfulness = photo.features?.colorfulness ?? null;
@@ -78,13 +95,7 @@ export function tier2Junk(
     return 'accidental';
   }
   if (exposure !== null && exposure < DARK_MAX_EXPOSURE) return 'dark';
-  if (
-    sharpnessNormValue !== null &&
-    sharpnessNormValue < BLURRY_MAX_SHARPNESS_NORM &&
-    !hasLargeFace(photo)
-  ) {
-    return 'blurry';
-  }
+  if (isBlurry(photo, subjectSharpNormValue)) return 'blurry';
   return null;
 }
 
@@ -92,10 +103,11 @@ export function tier2Junk(
  * Full junk check of a photo in PRD order 1 → 6, first match wins (prd 3.3).
  * Videos are never junk-checked. With tier-2 metrics still `null` only rules 1 and 6 can apply.
  *
- * @param sharpnessNormValue `sharpnessNorm` of the photo (0..1) or `null` when unknown
+ * @param subjectSharpNormValue `subjectSharpNorm` of the photo (0..1, prd 3.15.2) or `null`
+ *   when unknown
  */
-export function classifyJunk(photo: PhotoItem, sharpnessNormValue: number | null): JunkVerdict {
-  const reason = tier1Junk(photo) ?? tier2Junk(photo, sharpnessNormValue);
+export function classifyJunk(photo: PhotoItem, subjectSharpNormValue: number | null): JunkVerdict {
+  const reason = tier1Junk(photo) ?? tier2Junk(photo, subjectSharpNormValue);
   if (reason !== null) return { kind: 'excluded', reason };
   const suspect = tier1Suspect(photo);
   return suspect !== null ? { kind: 'suspect', reason: suspect } : { kind: 'kept' };

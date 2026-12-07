@@ -56,7 +56,7 @@ function trip() {
   const day1 = makeDistinctPhotos(6, BASE_TIME_MS);
   const day2 = makeDistinctPhotos(6, BASE_TIME_MS + DAY_MS);
   const [first, second] = day1 as [PhotoItem, PhotoItem];
-  day1[1] = withFeatures(second, { embedding: first.features?.embedding ?? null, aesthetic: 0.1 });
+  day1[1] = withFeatures(second, { embedding: first.features?.embedding ?? null, aesthetic: 3.4 });
   day2[5] = withFeatures(day2[5] as PhotoItem, {
     zeroShot: { travel: 0.2, screenshot: 0.05, document: 0.7, accidental: 0.05 },
   });
@@ -135,13 +135,13 @@ describe('explainPlan', () => {
   // prd 3.7.2, prd 3.14.1
   it('reports cover as 0.6·aesthetic + 0.4·quality, and quality alone without aesthetic', () => {
     const [a, b] = makeDistinctPhotos(2, BASE_TIME_MS) as [PhotoItem, PhotoItem];
-    const data = input([withFeatures(a, { aesthetic: 0.8 }), withFeatures(b, { aesthetic: null })]);
+    const data = input([withFeatures(a, { aesthetic: 6.2 }), withFeatures(b, { aesthetic: null })]);
 
     const rows = explainPlan(data, buildPlan(data));
 
     const ra = rowOf(rows, a.id);
     const rb = rowOf(rows, b.id);
-    expect(ra?.terms.aesthetic).toBe(0.8);
+    expect(ra?.terms.aesthetic).toBeCloseTo(0.8, 12); // legacy (6.2 − 3) / 4
     expect(ra?.cover).toBeCloseTo(0.6 * 0.8 + 0.4 * (ra?.quality ?? NaN), 10);
     expect(rb?.terms.aesthetic).toBeNull();
     expect(rb?.cover).toBeCloseTo(rb?.quality ?? NaN, 10);
@@ -173,21 +173,24 @@ describe('explainPlan', () => {
     expect(rows.find((r) => r.role === 'kept')).toBeUndefined();
   });
 
-  // prd 3.3 (P95 over the analysed set), prd 3.5
-  it('computes quality against the P95 of photos without ingest exclusions', () => {
+  // prd 3.3 (P95), prd 3.15.2 (P50 tile) over the analysed set, prd 3.5
+  it('computes quality against the P50 tile sharpness of photos without ingest exclusions', () => {
     const photos = makeDistinctPhotos(4, BASE_TIME_MS).map((p, i) =>
-      withFeatures(p, { sharpness: 100 * (i + 1) }),
+      withFeatures(p, { sharpness: 100 * (i + 1), sharpnessTileMax: 100 * (i + 1) }),
     );
-    const sharp = makePhoto({ features: makeFeatures({ sharpness: 10_000 }) });
+    const sharp = makePhoto({
+      features: makeFeatures({ sharpness: 10_000, sharpnessTileMax: 10_000 }),
+    });
     const data = input([...photos, sharp], {
       preExcluded: [makeExcluded(sharp.id, 'out_of_range')],
     });
 
     const rows = explainPlan(data, buildPlan(data));
 
-    const p = photos[1] as PhotoItem;
+    const p = photos[0] as PhotoItem;
     const row = rowOf(rows, p.id);
-    expect(row?.terms.sharpnessNorm).toBe(0.5); // 200 / P95 400
+    expect(row?.terms.sharpnessNorm).toBe(0.25); // 100 / P95 400, debug only
+    expect(row?.terms.subjectSharpNorm).toBe(0.5); // 100 / P50 200 (with sharp: P50 300)
     expect(row?.quality).toBe(qualityScore(p.features ?? makeFeatures(), 0.5));
   });
 
@@ -208,9 +211,13 @@ describe('explainPlan', () => {
     });
     expect(rowOf(rows, bare.id)?.terms).toEqual({
       sharpnessNorm: null,
+      subjectSharpNorm: null,
       exposure: null,
       colorfulness: null,
       aesthetic: null,
+      aestheticRaw: null,
+      subject: null,
+      sharpnessTileMax: null,
       face: null,
       zeroShot: null,
       faceCount: null,
@@ -219,5 +226,32 @@ describe('explainPlan', () => {
     });
     expect(rowOf(rows, bare.id)?.quality).toBe(0);
     expect(rows.map((r) => r.role)).toEqual(['kept', 'kept']); // < 3 photos: no carousel
+  });
+
+  // prd 3.15.1
+  it('reports the raw aesthetic, subject scores and tile sharpness next to the used aesthetic', () => {
+    const subject = {
+      people: 0.7,
+      landscape: 0.1,
+      city: 0.05,
+      food: 0.05,
+      interior: 0.04,
+      utility: 0.03,
+      nightlife: 0.02,
+      animal: 0.01,
+    };
+    const photo = makePhoto({
+      features: makeFeatures({ aesthetic: 7.3, subject, sharpnessTileMax: 987 }),
+    });
+    const data = input([photo]);
+
+    const rows = explainPlan(data, buildPlan(data));
+
+    expect(rowOf(rows, photo.id)?.terms).toMatchObject({
+      aesthetic: 1, // legacy clamp((7.3 − 3) / 4, 0, 1)
+      aestheticRaw: 7.3,
+      subject,
+      sharpnessTileMax: 987,
+    });
   });
 });

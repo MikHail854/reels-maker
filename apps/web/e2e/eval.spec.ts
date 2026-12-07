@@ -3,7 +3,9 @@
  * and `EVAL_GOLDEN` (golden set = photos the user actually posted, `tools/ml/match_posted.py`)
  * are set. Opens `/?debug=1`, picks the folder, waits for review, reads `window.__tripPackDebug()`
  * and computes recall / rank metrics of the golden photos. Records only — no assertions on scores.
- * Writes the result to `EVAL_OUT` (default `test-results/eval.json`) and prints a short table.
+ * Writes the result to `EVAL_OUT` (default `test-results/eval.json`) and prints a short table;
+ * the full debug report goes next to it as `<EVAL_OUT without .json>.rows.json` (prd 3.15.1,
+ * offline calibration).
  * The output contains file names: keep it in `fixtures/private/` (never committed). See
  * `docs/eval.md`.
  *
@@ -21,6 +23,10 @@ import type { DebugReport, DebugTarget } from '../src/debug/debugMode';
 const TRIP_DIR = process.env['EVAL_TRIP_DIR'] ?? '';
 const GOLDEN = process.env['EVAL_GOLDEN'] ?? '';
 const OUT = process.env['EVAL_OUT'] ?? 'test-results/eval.json';
+/** Full debug report dump (prd 3.15.1): `.json` → `.rows.json`, else `.rows.json` appended. */
+const ROWS_OUT = OUT.endsWith('.json')
+  ? `${OUT.slice(0, -'.json'.length)}.rows.json`
+  : `${OUT}.rows.json`;
 
 // Same GPU setup as perf.spec.ts (headless Chromium otherwise falls back to SwiftShader).
 const GPU_ARGS = ['--enable-gpu', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])];
@@ -187,6 +193,7 @@ test.describe('selection eval (prd 3.14.3)', () => {
 
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, JSON.stringify(result, null, 2));
+    writeFileSync(ROWS_OUT, JSON.stringify(report, null, 2));
     console.log(
       `golden ${String(result.goldenCount)} · summaryRecall ${String(result.summaryRecall)} · ` +
         `carouselRecall ${String(result.carouselRecall)} · keptRecall ${String(result.keptRecall)} · ` +
@@ -202,6 +209,6 @@ test.describe('selection eval (prd 3.14.3)', () => {
         inCarousel,
       })),
     );
-    console.log(`written to ${OUT}`);
+    console.log(`written to ${OUT} and ${ROWS_OUT}`);
   });
 });

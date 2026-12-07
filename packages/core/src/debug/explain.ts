@@ -73,7 +73,7 @@ function planRoles(plan: TripPlan): Roles {
  * Explains a plan built by `buildPlan(input)` (prd 3.14.1): one row per photo of
  * `input.items`, in item order (videos are skipped), with its role, chapter, exclusion and the
  * exact quality/cover/terms `buildPlan` used. Takes the whole {@link BuildPlanInput} (not just
- * items) so the P95 sharpness reference is computed over the same photo set as `buildPlan`.
+ * items) so the sharpness references (P50 tile, P95) are computed over the same photo set as `buildPlan`.
  * Ingest-excluded photos are scored against that same reference.
  *
  * @param input the input `plan` was built from

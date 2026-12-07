@@ -12,6 +12,8 @@ import {
   hist64,
   type RgbaImage,
   sharpness,
+  SHARPNESS_TILE_GRID,
+  sharpnessTileMax,
   tier1Metrics,
   tier2Metrics,
 } from '../src/metrics';
@@ -247,6 +249,59 @@ describe('sharpness', () => {
   });
 });
 
+// --- sharpnessTileMax (prd 3.15.1) ---
+
+describe('sharpnessTileMax', () => {
+  it('uses a 4 × 4 tile grid', () => {
+    expect(SHARPNESS_TILE_GRID).toBe(4);
+  });
+
+  it('is 0 when the image is uniform', () => {
+    expect(sharpnessTileMax(gray(128, 64))).toBe(0);
+  });
+
+  it('is far above the global sharpness when only one corner tile has a sharp patch', () => {
+    // 64 px flat image, 14 px checker patch inside the top-left 16 px tile
+    const img = image(64, 64, (x, y) =>
+      x < 14 && y < 14 ? ((x + y) % 2 === 0 ? [0, 0, 0] : [255, 255, 255]) : [128, 128, 128],
+    );
+
+    const tileMax = sharpnessTileMax(img);
+
+    expect(tileMax).toBeGreaterThan(10 * sharpness(img));
+  });
+
+  it('equals the variance of the sharpest tile when the whole image is a checkerboard', () => {
+    // every interior Laplacian is ±4·255 → per-tile variance ≈ (4·255)²
+    expect(sharpnessTileMax(checkerboard(64))).toBeCloseTo((4 * 255) ** 2, -3);
+  });
+
+  it('includes the remainder pixels in the last row and column of tiles', () => {
+    // 15 px: tiles of 3 px, the last tile spans 9..14; detail only at x, y ≥ 13 (Laplacian ≠ 0
+    // only at 12..13, which lies beyond 4·3 = 12)
+    const img = image(15, 15, (x, y) =>
+      x >= 13 && y >= 13 ? ((x + y) % 2 === 0 ? [0, 0, 0] : [255, 255, 255]) : [128, 128, 128],
+    );
+
+    expect(sharpnessTileMax(img)).toBeGreaterThan(0);
+  });
+
+  it('skips tiles with fewer than 2 interior pixels', () => {
+    // 4 px: 1 px tiles, each of the 4 interior pixels alone in its tile → no tile counts
+    const img = checkerboard(4);
+
+    expect(sharpness(img)).toBeGreaterThan(0);
+    expect(sharpnessTileMax(img)).toBe(0);
+  });
+
+  it('throws E_INTERNAL when the image is malformed', () => {
+    expectAppError(
+      () => sharpnessTileMax({ data: new Uint8ClampedArray(3), width: 2, height: 2 }),
+      'E_INTERNAL',
+    );
+  });
+});
+
 // --- exposure (prd 3.5) ---
 
 describe('exposure', () => {
@@ -347,6 +402,7 @@ describe('tier2Metrics', () => {
 
     expect(m).toEqual({
       sharpness: sharpness(img),
+      sharpnessTileMax: sharpnessTileMax(img),
       exposure: exposure(img),
       colorfulness: colorfulness(img),
     });
@@ -360,6 +416,7 @@ describe('tier2Metrics', () => {
       const m = tier2Metrics(img);
 
       expect(m.sharpness).toBeGreaterThanOrEqual(0);
+      expect(m.sharpnessTileMax).toBeGreaterThanOrEqual(0);
       expect(m.exposure).toBeGreaterThanOrEqual(0);
       expect(m.exposure).toBeLessThanOrEqual(1);
       expect(m.colorfulness).toBeGreaterThanOrEqual(0);

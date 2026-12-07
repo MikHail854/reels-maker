@@ -1,6 +1,6 @@
 {
-  "$comment": "Zero-shot label prompt set for junk detection (prd 3.3). 'travel' is the catch-all 'keep' label and is intentionally broad. Edit here, then re-run tools/ml/build_prompts.py.",
-  "version": 1,
+  "$comment": "Zero-shot label prompt set for junk detection (prd 3.3) + subject labels (prd 3.15.1, an independent softmax). 'travel' is the catch-all 'keep' label and is intentionally broad. Edit here, then re-run tools/ml/build_prompts.py.",
+  "version": 2,
   "labels": {
     "travel": [
       "a travel photo",
@@ -44,6 +44,70 @@
       "a completely blurry photo of nothing",
       "an accidental photo of the ceiling",
       "a photo of the ground taken by mistake"
+    ]
+  },
+  "subjects": {
+    "people": [
+      "a photo of a person",
+      "a portrait of a person",
+      "a selfie",
+      "a photo of a woman posing",
+      "a photo of a man posing",
+      "a group photo of friends",
+      "a photo of people on vacation",
+      "a photo of a person on the beach",
+      "a photo of a child"
+    ],
+    "landscape": [
+      "a photo of a landscape",
+      "a photo of the sea",
+      "a photo of mountains",
+      "a photo of a sunset",
+      "a photo of the beach",
+      "a photo of a canyon",
+      "a photo of nature",
+      "a photo of the sky"
+    ],
+    "city": [
+      "a photo of a city street",
+      "a photo of a building",
+      "a photo of architecture",
+      "a photo of a town at night",
+      "a photo of a monument"
+    ],
+    "food": [
+      "a photo of food on a plate",
+      "a photo of a meal",
+      "a photo of a drink",
+      "a photo of dessert",
+      "a photo of a restaurant table with food"
+    ],
+    "interior": [
+      "a photo of a hotel room",
+      "a photo of a bedroom",
+      "a photo of a bathroom",
+      "a photo of a room interior",
+      "a photo of a hotel lobby"
+    ],
+    "utility": [
+      "a photo of a restaurant menu",
+      "a photo of a price list",
+      "a photo of an information board with text",
+      "a photo of a timetable",
+      "a photo of a product label",
+      "a photo of a map on a board",
+      "a close-up photo of a sign with text"
+    ],
+    "nightlife": [
+      "a photo of neon lights at night",
+      "a photo of an illuminated sign at night",
+      "a photo of a party venue at night",
+      "a photo of decorations with lights"
+    ],
+    "animal": [
+      "a photo of an animal",
+      "a photo of a cat",
+      "a photo of a dog"
     ]
   }
 }

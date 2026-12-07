@@ -1,7 +1,18 @@
-/** Vector math, zero-shot (prd 3.3) and aesthetic (prd 3.5) on L2-normalized embeddings. */
-import type { ZeroShotLabel, ZeroShotScores } from '@trip-pack/core';
+/**
+ * Vector math, zero-shot (prd 3.3), subject scores (prd 3.15.1) and aesthetic (prd 3.5) on
+ * L2-normalized embeddings.
+ */
+import type { SubjectLabel, SubjectScores, ZeroShotLabel, ZeroShotScores } from '@trip-pack/core';
 
-import { AESTHETIC_SCORE_OFFSET, AESTHETIC_SCORE_RANGE } from './constants';
+/** Subject label text embeddings (`prompts.json` `subjectLabels` + `subjectEmbeddings`). */
+export type SubjectSet = {
+  /** Labels in matrix row order; always `SUBJECT_LABELS` in that order (prd 3.15.1). */
+  readonly labels: ReadonlyArray<SubjectLabel>;
+  readonly logitScale: number;
+  /** Label-major matrix `labels.length × dim` of L2-normalized label centroids. */
+  readonly centroids: Float32Array;
+  readonly dim: number;
+};
 
 /** Zero-shot label text embeddings (parsed `prompts.json`, see `assets.ts`). */
 export type PromptSet = {
@@ -12,6 +23,8 @@ export type PromptSet = {
   /** Label-major matrix `labels.length × dim` of L2-normalized label centroids. */
   readonly centroids: Float32Array;
   readonly dim: number;
+  /** Subject labels (prd 3.15.1), scored by an independent softmax. */
+  readonly subjects: SubjectSet;
   readonly version: number;
   /** sha256 of the prompt source the centroids were built from. */
   readonly sha256: string;
@@ -46,6 +59,7 @@ export function l2Normalize(v: ArrayLike<number>): Float32Array {
 }
 
 function softmax(logits: readonly number[]): number[] {
+  if (logits.length === 0) return [];
   const max = Math.max(...logits);
   const exps = logits.map((l) => Math.exp(l - max));
   const sum = exps.reduce((a, b) => a + b, 0);
@@ -75,12 +89,36 @@ export function zeroShot(embedding: Float32Array, prompts: PromptSet): ZeroShotS
   return out;
 }
 
-/** Raw LAION aesthetic score (≈ 1..10) of an L2-normalized embedding. */
-export function aestheticScore(embedding: Float32Array, head: AestheticHead): number {
-  return dot(head.weights, embedding, 0, head.weights.length) + head.bias;
+/**
+ * `subject = softmax(logitScale · cos(embedding, subject centroid))` over the subject labels
+ * (prd 3.15.1): a second softmax, independent of {@link zeroShot}.
+ */
+export function subjectScores(embedding: Float32Array, set: SubjectSet): SubjectScores {
+  const probs = softmax(
+    set.labels.map(
+      (_, li) => set.logitScale * dot(embedding, set.centroids, li * set.dim, set.dim),
+    ),
+  );
+  const out: Record<SubjectLabel, number> = {
+    people: 0,
+    landscape: 0,
+    city: 0,
+    food: 0,
+    interior: 0,
+    utility: 0,
+    nightlife: 0,
+    animal: 0,
+  };
+  set.labels.forEach((label, li) => {
+    out[label] = probs[li] ?? 0;
+  });
+  return out;
 }
 
-/** Aesthetic 0..1 = `clamp((s − 3) / 4, 0, 1)` (prd 3.5). */
-export function aestheticNorm(score: number): number {
-  return Math.min(1, Math.max(0, (score - AESTHETIC_SCORE_OFFSET) / AESTHETIC_SCORE_RANGE));
+/**
+ * Raw LAION aesthetic score (≈ 1..10) of an L2-normalized embedding. Stored raw in the features
+ * (prd 3.15.1); core owns the mapping to 0..1.
+ */
+export function aestheticScore(embedding: Float32Array, head: AestheticHead): number {
+  return dot(head.weights, embedding, 0, head.weights.length) + head.bias;
 }

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  AESTHETIC_LEGACY_OFFSET,
+  AESTHETIC_LEGACY_RANGE,
+  aestheticLegacyNorm,
   faceTerm,
+  photoScorer,
   QUALITY_NO_METRICS,
   QUALITY_WEIGHT_AESTHETIC,
   QUALITY_WEIGHT_COLORFULNESS,
@@ -11,8 +15,11 @@ import {
   qualityScore,
   sharpnessNorm,
   sharpnessP95,
+  sharpnessTileP50,
+  SUBJECT_SHARPNESS_REFERENCE_PERCENTILE,
+  subjectSharpNorm,
 } from '../src/index';
-import { makeFaces, makeFeatures } from './factories';
+import { makeFaces, makeFeatures, makePhoto } from './factories';
 
 describe('sharpnessP95', () => {
   it('returns the nearest-rank 95th percentile when given 1..100', () => {
@@ -64,6 +71,97 @@ describe('sharpnessNorm', () => {
   });
 });
 
+describe('sharpnessTileP50', () => {
+  it('uses the 50th percentile', () => {
+    // prd 3.15.2
+    expect(SUBJECT_SHARPNESS_REFERENCE_PERCENTILE).toBe(0.5);
+  });
+
+  it('returns the middle value when n is odd', () => {
+    // prd 3.15.2 nearest rank: ceil(0.5 · 5) = 3
+    const p50 = sharpnessTileP50([50, 10, 40, 20, 30]);
+
+    expect(p50).toBe(30);
+  });
+
+  it('returns the lower middle value when n is even', () => {
+    // prd 3.15.2 nearest rank: ceil(0.5 · 4) = 2
+    const p50 = sharpnessTileP50([40, 10, 30, 20]);
+
+    expect(p50).toBe(20);
+  });
+
+  it('ignores null and non-finite values', () => {
+    // prd 3.15.2: photos without tier 2 do not count; [5, 7, 9] → rank 2
+    const p50 = sharpnessTileP50([null, 9, Number.NaN, 5, Number.POSITIVE_INFINITY, 7, null]);
+
+    expect(p50).toBe(7);
+  });
+
+  it('returns null when no value is available', () => {
+    expect(sharpnessTileP50([])).toBeNull();
+    expect(sharpnessTileP50([null, Number.NaN])).toBeNull();
+  });
+});
+
+describe('subjectSharpNorm', () => {
+  it('divides tileMax by P50', () => {
+    // prd 3.15.2
+    expect(subjectSharpNorm(250, 1000)).toBe(0.25);
+  });
+
+  it('caps at 1 when tileMax exceeds P50', () => {
+    // prd 3.15.2 min(1, …)
+    expect(subjectSharpNorm(3000, 1000)).toBe(1);
+  });
+
+  it('clamps a negative ratio to 0', () => {
+    expect(subjectSharpNorm(-5, 1000)).toBe(0);
+  });
+
+  it('returns null when tileMax or P50 is unknown', () => {
+    // prd 3.15.2 null-safe like 3.3
+    expect(subjectSharpNorm(null, 1000)).toBeNull();
+    expect(subjectSharpNorm(10, null)).toBeNull();
+  });
+
+  it('returns 1 when P50 is zero or negative', () => {
+    // prd 3.15.2: P50 ≤ 0 → 1
+    expect(subjectSharpNorm(0, 0)).toBe(1);
+    expect(subjectSharpNorm(5, -1)).toBe(1);
+  });
+});
+
+describe('photoScorer sharpness', () => {
+  it('gives full sharpness credit when tileMax reaches P50 despite low global sharpness', () => {
+    // prd 3.15.2: quality uses subjectSharpNorm, not sharpnessNorm
+    const soft = makePhoto({ features: makeFeatures({ sharpness: 10, sharpnessTileMax: 2000 }) });
+    const peers = [1000, 2000, 3000].map((tileMax) =>
+      makePhoto({ features: makeFeatures({ sharpness: 10_000, sharpnessTileMax: tileMax }) }),
+    );
+    const score = photoScorer([soft, ...peers]);
+
+    const { quality, terms } = score(soft);
+
+    expect(terms.subjectSharpNorm).toBe(1); // 2000 / P50 2000
+    expect(terms.sharpnessNorm).toBe(0.001); // 10 / P95 10 000, debug only
+    expect(quality).toBeCloseTo(qualityScore(soft.features ?? makeFeatures(), 1), 12);
+  });
+
+  it('scales the sharpness term by tileMax / P50 below the median', () => {
+    // prd 3.15.2
+    const photos = [500, 1000, 4000].map((tileMax) =>
+      makePhoto({ features: makeFeatures({ sharpnessTileMax: tileMax }) }),
+    );
+    const score = photoScorer(photos);
+
+    const { quality, terms } = score(photos[0] ?? makePhoto());
+
+    expect(terms.subjectSharpNorm).toBe(0.5); // 500 / P50 1000
+    expect(quality).toBeCloseTo(qualityScore(makeFeatures({ sharpnessTileMax: 500 }), 0.5), 12);
+  });
+});
+
 describe('faceTerm', () => {
   it('computes (0.5 + 0.5·smile) × eyesOpen when faces are found', () => {
     // prd 3.5 faceTerm
@@ -88,13 +186,38 @@ describe('faceTerm', () => {
   });
 });
 
+describe('aestheticLegacyNorm', () => {
+  // prd 3.5, prd 3.15.1: clamp((s − 3) / 4, 0, 1) of the raw LAION score
+  it.each([
+    [3, 0],
+    [5, 0.5],
+    [7, 1],
+    [2.5, 0],
+    [9.1, 1],
+  ])('maps raw score %s to %s', (raw, expected) => {
+    expect(aestheticLegacyNorm(raw)).toBeCloseTo(expected, 12);
+  });
+
+  it('uses offset 3 and range 4', () => {
+    // prd 3.5
+    expect([AESTHETIC_LEGACY_OFFSET, AESTHETIC_LEGACY_RANGE]).toEqual([3, 4]);
+  });
+
+  it.each([null, Number.NaN, Number.POSITIVE_INFINITY])(
+    'returns null when the score is %s',
+    (raw) => {
+      expect(aestheticLegacyNorm(raw)).toBeNull();
+    },
+  );
+});
+
 describe('qualityScore', () => {
   it('weights all five metrics when every metric is available', () => {
     // prd 3.5
     const features = makeFeatures({
       exposure: 0.8,
       colorfulness: 0.4,
-      aesthetic: 0.7,
+      aesthetic: 5.8, // raw; legacy 0.7
       faces: makeFaces({ smile: 1, eyesOpen: 1 }),
     });
 
@@ -150,7 +273,7 @@ describe('qualityScore', () => {
       exposure: null,
       colorfulness: null,
       faces: null,
-      aesthetic: 0.42,
+      aesthetic: 4.68, // raw; legacy 0.42
     });
 
     expect(qualityScore(features, null)).toBeCloseTo(0.42, 12);
@@ -172,13 +295,13 @@ describe('qualityScore', () => {
     const best = makeFeatures({
       exposure: 1,
       colorfulness: 1,
-      aesthetic: 1,
+      aesthetic: 9.5, // raw above the legacy clamp
       faces: makeFaces({ smile: 1, eyesOpen: 1 }),
     });
     const worst = makeFeatures({
       exposure: 0,
       colorfulness: 0,
-      aesthetic: 0,
+      aesthetic: 1.2, // raw below the legacy clamp
       faces: makeFaces({ smile: 0, eyesOpen: 0 }),
     });
 

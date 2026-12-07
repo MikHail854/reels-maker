@@ -57,8 +57,8 @@ saliency-based crop, editing of individual photos beyond crop mode and look.
 
 `ItemFeatures` (`analysisVersion: number` — bump invalidates cache):
 `dHash: bigint (64)`, `hist: Float32Array(64)`, `embedding: Float32Array(D) | null` (L2-normalized),
-`aesthetic: 0..1 | null`, `zeroShot: Record<JunkLabel | "travel", 0..1> | null`,
-`sharpness: raw number`, `exposure: 0..1`, `colorfulness: 0..1`,
+`aesthetic: raw LAION V1 score (finite, ≈ 1..10) | null` (since `analysisVersion` 2, 3.15.1; core maps it to 0..1), `zeroShot: Record<JunkLabel | "travel", 0..1> | null`,
+`subject: Record<SubjectLabel, 0..1> | null` (3.15.1), `sharpness: raw number`, `sharpnessTileMax: raw number | null` (3.15.1), `exposure: 0..1`, `colorfulness: 0..1`,
 `faces: { count, boxes: Rect[], smile: 0..1, eyesOpen: 0..1 } | null` (null = not analyzed / model unavailable).
 
 ### 2.3 Trip plan (`TripPlan`) — central contract (core → UI → export; later → reels, mobile, backend)
@@ -114,14 +114,14 @@ Evaluated in this order; first match wins:
 2. `document`: **not excluded** — see 6.
 3. `accidental`: `exposure < 0.10` and `colorfulness < 0.05`. No zero-shot term (T3: `zeroShot.accidental ≥ 0.60` flagged 150 of 416 photos, 0 of 46 reviewed were junk).
 4. `dark`: `exposure < 0.15`.
-5. `blurry`: `sharpnessNorm < 0.12` and no face with box area ≥ 5% of the frame. Face model unavailable (`faces = null`, 3.2.6) → no face exemption: soft portraits may be excluded (restorable); re-check in T21.
+5. `blurry`: replaced by 3.15.2 (`sharpnessTileMax < 500` and `subjectSharpNorm < 0.05`) and no face with box area ≥ 5% of the frame. Face model unavailable (`faces = null`, 3.2.6) → no face exemption: soft portraits may be excluded (restorable).
 6. Suspect `document` (owner decision 2026-12-06): `zeroShot.document ≥ 0.60` (documents, receipts, tickets, slides, whiteboards) on a photo that no rule 1–5 excluded → `TripPlan.suspects` with reason `document`.
    The photo stays kept but is not a carousel candidate (3.7, 3.7b); the user confirms or clears it (3.11.6). T3 precision was ≈ 0.4, too low for automatic exclusion.
 `zeroShot` = softmax over the label prompt set (`packages/assets/ml/prompts.json`; labels: `travel`, `screenshot`, `document`, `accidental`) with logit scale 100. Text embeddings are precomputed offline and shipped as JSON.
 All four labels stay in the softmax (the calibration used this set), even though only `document` is used by a rule.
 `sharpnessNorm = min(1, sharpness / P95(sharpness over all photos of the trip))`.
 Rule 1 and the suspect check 6 need only tier 1 and run before tier 2; rules 3–5 run after tier 2.
-`dark`, `accidental` and `blurry` thresholds are not calibrated: the real set had 1 dark and 1 blurry labelled photo (T3); re-check on a larger set (T21).
+`dark` and `accidental` thresholds are not calibrated: the real set had 1 dark labelled photo (T3); re-check on a larger set. `blurry` was recalibrated in T26 (3.15.2; planning.md "T26 blur calibration"); `sharpnessNorm` (P95) is a debug/comparison term only since then.
 
 ### 3.4 Near-duplicates and bursts
 Definition (owner decision 2026-12-04): a duplicate is a **repeat of the same shot** — bursts and re-shots with almost the same framing. Different shots of the same place/scene are NOT duplicates: they stay kept, and carousel selection (3.7) handles variety within a scene.
@@ -136,7 +136,7 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 `quality = Σ w·m / Σ w` over available metrics:
 | Metric m | w | Notes |
 |---|---|---|
-| `sharpnessNorm` | 0.25 | |
+| `subjectSharpNorm` | 0.25 | 3.15.2 (replaced `sharpnessNorm`, which stays a debug term) |
 | `exposure` | 0.15 | `(1 − |meanLuma − 0.45| / 0.55) × (1 − clippedFraction)` |
 | `colorfulness` | 0.10 | Hasler–Süsstrunk, `min(1, M/100)` |
 | `aesthetic` | 0.30 | LAION-style head on the embedding, score s∈[1,10] → `clamp((s − 3) / 4, 0, 1)`; skipped if null |
@@ -238,6 +238,46 @@ measure it against the owner's real Instagram posts (golden set, `fixtures/priva
    - `goldenRank` = rank of each golden photo by `cover` among kept photos (1 = best), median and per photo;
    - `summarySlides` = the summary slides with `terms` (to see what beat the golden photos).
    Writes the result JSON to `EVAL_OUT` (default `test-results/eval.json`) and prints a short table. Records only; no assertions on scores.
+
+### 3.15 Selection rework (MVP-1.2) — driven by the eval of 3.14
+Baseline (trip A, docs/eval.md): summaryRecall 0/25, keptRecall 15/25; causes: relative `blurry` rule, saturated aesthetic, no subject
+awareness, faces never rewarded. Offline probe on trip A CLIP embeddings (2026-12-07): the owner posts people, sea/sunsets **and** lit night
+decor/signs; a person at a café table scores `food` on CLIP while the face detector sees the face. Hence: soft penalties, never hard bans by
+CLIP subject; people = faces OR CLIP. Every step below is followed by the eval (3.14.3); numbers go to docs/eval.md.
+**Target:** summaryRecall ≥ 5/25 **and** ≥ 5 of the 10 summary slides are photos posted by the owner or of the same kind (people / landscape) —
+final judgement by the owner's eyes.
+
+1. **Analysis v2 (`ANALYSIS_VERSION = 2`, cold re-analysis):**
+   - `subject: SubjectScores | null` — `softmax(100 · cos(embedding, centroid))` over `SUBJECT_LABELS = people, landscape, city, food,
+     interior, utility, nightlife, animal` (a second, independent softmax; prompt set in `tools/ml/prompts_src.json` → `subjects`, shipped in
+     `prompts.json` as `subjectLabels` + `subjectEmbeddings`; prompts = the probe set of planning.md MVP-1.2). `null` when the embedding is null.
+   - `aesthetic` now stores the **raw** LAION V1 score `s` (≈ 1..10), not the clamped 0..1 (zod: finite number). Core normalizes per trip.
+   - `sharpnessTileMax: number | null` — tier 2: the 512 px luma split into a 4 × 4 grid, Laplacian variance per tile over the tile's pixels whose 4
+     neighbours lie inside the image (tile edges use neighbouring-tile pixels); tiles of `floor(size/4)` px, the last row/column take the
+     remainder; tiles with < 2 such pixels skipped; 0 when all are skipped; max over tiles. Null until tier 2.
+   - Debug rows (3.14.1) `terms` add `subject`, `aestheticRaw`, `sharpnessTileMax`, `subjectKind` (step 3). The eval spec additionally
+     writes the full debug report to `<EVAL_OUT without .json>.rows.json` (offline calibration).
+2. **Blur (replaces 3.3.5 and the `sharpnessNorm` of 3.3/3.5):**
+   - `subjectSharpNorm = min(1, sharpnessTileMax / P50(sharpnessTileMax over the trip photos))` (null-safe like 3.3; P50 ≤ 0 → 1). Used as the
+     sharpness metric of `quality` (3.5) instead of `sharpnessNorm`: "as sharp as a typical photo of the trip" gets full credit. Debug `terms` keep `sharpnessNorm` (P95, comparison only) and add `subjectSharpNorm`.
+   - `blurry` exclusion only when `sharpnessTileMax < BLUR_TILE_MAX_ABS` **and** `subjectSharpNorm < BLUR_TILE_MAX_REL` (no sharp region
+     anywhere) and no large face (3.3.5 face exemption kept). Calibrated on the trip-A dump (planning.md "T26 blur calibration"): `BLUR_TILE_MAX_ABS = 500`, `BLUR_TILE_MAX_REL = 0.05`.
+3. **Subject kind** (`subjectKind(features)` in core, pure): `people` when `faces.count > 0` with a face box ≥ 1 % of the frame **or**
+   `subject.people ≥ 0.35`; else the argmax label of `subject`; `null` without `subject` and faces.
+   - Cover/quality penalty factor `kindFactor`: `food` 0.75, `utility` 0.6, `interior` 0.8, everything else 1.0. Applied as
+     `cover = coverScore · kindFactor`; MMR uses `quality · kindFactor`.
+   - Summary quotas (3.7b): at most 1 `food`, at most 1 `utility`, at most 1 `interior` slide (enforced in the coverage pass and the MMR fill;
+     a chapter whose candidates are all over-quota uses its best anyway only when nothing else is left). Chapter carousels: at most
+     `ceil(N / 4)` `food` slides and at most 1 `utility` slide.
+   - If the trip has ≥ 3 `people` candidates, the summary contains at least `min(3, ⌊N/3⌋)` `people` slides (swap the lowest-scoring
+     non-people, non-cover slides). Chapter carousel with ≥ 2 people candidates: at least 2 people slides.
+4. **Aesthetic (replaces the 3.5 mapping and the 3.7.2 weights):** `aestheticNorm = percentile rank of s among the trip's photos with s`
+   (0..1, ties = mean rank; single photo → 0.5). Quality weight of aesthetic 0.30 → 0.20; cover = `0.35·aestheticNorm + 0.65·quality`.
+5. **People bonus (replaces faceTerm in 3.5):** `faceTerm = 0.6 + 0.4·(0.5·smile + 0.5·eyesOpen)` when faces are present (≥ 0.6, so
+   faces never lower quality below the skip case); weight 0.20 unchanged; additionally `kindFactor` of `people` = 1.15 (cover capped at 1).
+
+Each step changes only its own constants/functions; earlier steps stay. If a step lowers summaryRecall or keptRecall versus the previous run,
+stop and show the numbers to the owner before continuing.
 
 ## 4. Error table
 

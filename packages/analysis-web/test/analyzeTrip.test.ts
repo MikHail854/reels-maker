@@ -149,6 +149,22 @@ describe('analyzeTrip', () => {
     expect(result.stats).toEqual({ fromCache: 0, tier1: 0, tier2: 1 });
   });
 
+  it('runs only tier 2 when the cached features lack sharpnessTileMax (prd 3.15.1)', async () => {
+    const p = photo();
+    const cache = await openAnalysisCache({ modelTag: analysisModelTag(EXPECTED), dbName });
+    const first = await run([p], newCalls());
+    const noTileMax = { ...first.items[0]?.features, sharpnessTileMax: null };
+    await cache.putFeatures([{ itemId: p.id, features: noTileMax as never }]);
+    cache.close();
+    const calls = newCalls();
+
+    const result = await run([p], calls);
+
+    expect(calls.tier1).toEqual([]);
+    expect(calls.tier2).toEqual([p.id]);
+    expect(result.items[0]?.features?.sharpnessTileMax).toBe(300);
+  });
+
   it('excludes a photo as decode_failed and continues when it cannot be decoded (prd 3.2.4)', async () => {
     const bad = photo();
     const good = photo();
@@ -448,6 +464,18 @@ describe('analyzeTrip with degraded models (prd 3.2.6)', () => {
 
     expect(calls.tier1).toEqual([items[1]?.id, items[2]?.id]);
     expect(result.stats.fromCache).toBe(1);
+  });
+
+  it('caches tier-2 metrics incl. sharpnessTileMax as not run when faces were null (T14, prd 3.15.1)', async () => {
+    const items = [photo(), photo()];
+    await run(items, newCalls(), { size: 1, faces: { identity: FACES_ID, degradeAfter: 1 } });
+    const cache = await openAnalysisCache({ modelTag: analysisModelTag(EXPECTED), dbName });
+
+    const stored = (await cache.getFeatures([items[1]?.id ?? ''])).get(items[1]?.id ?? '');
+    cache.close();
+
+    expect(stored).toMatchObject({ sharpness: null, sharpnessTileMax: null, faces: null });
+    expect(stored?.dHash).toBeTypeOf('bigint');
   });
 
   it('re-runs only tier 2 when faces were null under a real face identity (T14)', async () => {

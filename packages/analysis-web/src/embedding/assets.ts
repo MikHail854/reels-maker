@@ -4,13 +4,19 @@
  * (prd 3.3), `aesthetic-head.json` (prd 3.5), `selfcheck.json` (load-time self-check).
  * They are untrusted input, so they are validated with zod and checked against the model spec.
  */
-import { AppError, ZERO_SHOT_LABELS, type ZeroShotLabel } from '@trip-pack/core';
+import {
+  AppError,
+  SUBJECT_LABELS,
+  type SubjectLabel,
+  ZERO_SHOT_LABELS,
+  type ZeroShotLabel,
+} from '@trip-pack/core';
 import { z } from 'zod';
 
 import type { EmbeddingModelSpec } from '../models';
 import { ZERO_SHOT_LOGIT_SCALE } from './constants';
 import { PROBE_HEIGHT_PX, PROBE_NAMES, PROBE_WIDTH_PX, type ProbeName } from './probes';
-import type { AestheticHead, PromptSet } from './scoring';
+import type { AestheticHead, PromptSet, SubjectSet } from './scoring';
 
 /** The ML assets as handed over by the app (parsed JSON, any shape until validated). */
 export type MlAssetsInput = {
@@ -35,6 +41,8 @@ const promptsSchema = z.object({
   logitScale: z.number(),
   labels: z.array(z.enum(ZERO_SHOT_LABELS)),
   labelEmbeddings: z.record(z.string(), vector),
+  subjectLabels: z.array(z.enum(SUBJECT_LABELS)),
+  subjectEmbeddings: z.record(z.string(), vector),
   promptsVersion: z.number().int(),
   promptsSha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
@@ -73,6 +81,40 @@ function parse<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   return r.data;
 }
 
+/** Label-major centroid matrix of `labels` from `embeddings`, each of `dim` values. */
+function centroidMatrix(
+  labels: ReadonlyArray<string>,
+  embeddings: Readonly<Record<string, ReadonlyArray<number>>>,
+  dim: number,
+  what: string,
+): Float32Array {
+  const centroids = new Float32Array(labels.length * dim);
+  labels.forEach((label, li) => {
+    const v = embeddings[label];
+    check(
+      v?.length === dim,
+      `prompts.json: ${what} ${label} embedding must have ${String(dim)} values`,
+    );
+    centroids.set(v ?? [], li * dim);
+  });
+  return centroids;
+}
+
+/** Subject set (prd 3.15.1): labels must be exactly {@link SUBJECT_LABELS}, in that order. */
+function parseSubjects(p: z.infer<typeof promptsSchema>, spec: EmbeddingModelSpec): SubjectSet {
+  const labels: ReadonlyArray<SubjectLabel> = p.subjectLabels;
+  check(
+    labels.length === SUBJECT_LABELS.length && labels.every((l, i) => l === SUBJECT_LABELS[i]),
+    `prompts.json subjectLabels must be exactly ${SUBJECT_LABELS.join(', ')}`,
+  );
+  return {
+    labels,
+    logitScale: p.logitScale,
+    centroids: centroidMatrix(labels, p.subjectEmbeddings, spec.dim, 'subject'),
+    dim: spec.dim,
+  };
+}
+
 function parsePrompts(value: unknown, spec: EmbeddingModelSpec): PromptSet {
   const p = parse(promptsSchema, value, 'prompts.json');
   check(p.modelId === spec.id, `prompts.json is for ${p.modelId}, not ${spec.id}`);
@@ -84,21 +126,14 @@ function parsePrompts(value: unknown, spec: EmbeddingModelSpec): PromptSet {
     labels.length === p.labels.length && labels.length === ZERO_SHOT_LABELS.length,
     `prompts.json labels must be exactly ${ZERO_SHOT_LABELS.join(', ')}`,
   );
-  const centroids = new Float32Array(labels.length * spec.dim);
-  labels.forEach((label, li) => {
-    const v = p.labelEmbeddings[label];
-    check(
-      v?.length === spec.dim,
-      `prompts.json: ${label} embedding must have ${String(spec.dim)} values`,
-    );
-    centroids.set(v ?? [], li * spec.dim);
-  });
+  const centroids = centroidMatrix(labels, p.labelEmbeddings, spec.dim, 'label');
   return {
     modelId: p.modelId,
     labels,
     logitScale: p.logitScale,
     centroids,
     dim: spec.dim,
+    subjects: parseSubjects(p, spec),
     version: p.promptsVersion,
     sha256: p.promptsSha256,
   };
