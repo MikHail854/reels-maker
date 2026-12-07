@@ -114,8 +114,8 @@ export function summaryEligible<T extends SummaryCandidate>(
  * distinct candidates remain. When that leaves fewer than 3 slides, the eligible set is widened by
  * the next candidate in cover order (tie → earliest) and the selection re-run until it has 3 slides
  * or the candidates run out (prd 3.16.5: the summary always has N ≥ 3; main-session decision); a
- * summary with ≥ 3 slides is never widened. Order: strong start and end (prd 3.16.6, see
- * `orderFromCover`).
+ * summary with ≥ 3 slides is never widened. Order: strong start, strong second slide (prd 3.16.6,
+ * see `orderFromCover`).
  *
  * The ≥ 2 chapter-carousels condition (prd 3.7b.1) is checked by the caller.
  *

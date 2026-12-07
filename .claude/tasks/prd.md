@@ -74,7 +74,7 @@ saliency-based crop, editing of individual photos beyond crop mode and look.
 
 `Chapter`: `{ id, title, place: { name: string | null, country: string | null } | null, dateFrom, dateTo, itemIds: string[] (kept photos, chronological), videoIds: string[] (kept videos; disjoint from itemIds, never in carousels), carousel: Carousel | null, alternates: string[] }`.
 A country-only place (3.10) is `{ name: null, country }`; at least one of `name`/`country` is non-empty. Dates are epoch ms.
-`Carousel`: `{ coverId, slides: Slide[] }` (slides[0] is the cover).
+`Carousel`: `{ coverId, slides: Slide[], coverOptions: string[] }` (slides[0] is the cover; `coverOptions` ≤ 5 slide ids of the automatic order, 3.16.7; default `[]`, plan `version` stays 1).
 `Slide`: `{ itemId, mode: "crop" | "fit", crop: Rect (normalized source coords; for "fit" — full frame), color: { wbGain: [r,g,b], exposureGain } }`.
 `ExcludeReason`: `"exact_duplicate" | "near_duplicate" | "screenshot" | "document" | "blurry" | "dark" | "accidental" | "out_of_range" | "unsupported" | "decode_failed"`.
 
@@ -350,13 +350,25 @@ recognition; carousel length 3–10.
    - Coverage pass, quotas and the people minimum (3.7b.5, 3.15.3) work inside the eligible set only; a chapter without eligible photos is not
      covered. The people minimum never adds a photo below the floor.
    - `carouselSize` is the maximum; the UI label reads «до N фото».
-6. **Order: strong start and end (replaces 3.7.4 and 3.7b.7).** For N slides:
-   1. slot 1 = the cover (max strength);
-   2. slot N (N ≥ 3) = the strongest remaining slide;
-   3. slots 2…N−1, greedy left to right: `argmax 0.5·strength + 0.3·contrast + 0.2·colorFlow`, where `contrast` = 1 when the slide's group
-      (`people` vs scene) differs from the previous slide, else 0; `colorFlow` = `1 − min(1, L1(hist_prev, hist) / 2)` over the 3.2.1 colour
-      histograms; a slide with `cosine ≥ 0.80` to the previous slide is skipped while another is available. Ties → earliest.
+6. **Order: strong start, strong second slide (replaces 3.7.4 and 3.7b.7).** Owner review of t36 (2026-12-08): a strong last slide is
+   wasted — fewer viewers reach it, and Instagram reportedly re-shows an unswiped carousel from slide 2, so slide 2 is a second cover.
+   `strength` = cover score (3.7.2, kind-weighted); group = `people` vs scene (any other kind or none). For N slides:
+   1. slot 1 = the cover;
+   2. slot 2 (N ≥ 2) = the strongest remaining slide whose group differs from the cover's; none → the strongest remaining. A slide
+      with `similarity ≥ 0.80` (3.7.3 `sim`) to the cover is skipped while another is available;
+   3. slots 3…N, greedy left to right: `argmax 0.5·strength + 0.3·contrast + 0.2·colorFlow`, where `contrast` = 1 when the slide's
+      group differs from the previous slide, else 0; `colorFlow` = `1 − min(1, L1(hist_prev, hist) / 2)` over the 3.2.1 colour
+      histograms (no histogram → 0.5). Two soft constraints filter the remaining slides, in this order of preference: (a) *run
+      limit* — a slide of the same `kind` (3.15.3; `null` never matches) as each of the two previous slides is skipped; (b) a slide
+      with `similarity ≥ 0.80` to the previous slide is skipped. Candidates passing both are used; else those passing (a); else
+      those passing (b); else all.
+   Ties → earliest. No slot is reserved for the end: the weaker slides go last.
    User reordering (overrides) still wins.
+7. **Cover options (owner decision 2026-12-08).** The cover is the most personal choice and the scores do not predict it (on trip A
+   the owner's own post covers rank 135–255 of 530 by cover score). Each carousel (chapter and summary) carries `coverOptions` =
+   the first 5 slide ids of the automatic order (3.16.6: the cover, then the strong, varied slots 2–5). The carousel editor
+   (3.11.2) shows a row «Другие варианты обложки» above the slides: up to 4 thumbnails = `coverOptions` that are still slides and
+   are not the current cover, in that order; one tap = «Сделать обложкой» (the same override as ★). Hidden when the row is empty.
 
 Each step is measured with eval v2 on trip A; a drop of `summarySceneRecall` or `carouselSceneRecall` versus the previous run stops the work
 and the numbers go to the owner. The stage ends with the owner reviewing the summary and two chapter carousels by eye.

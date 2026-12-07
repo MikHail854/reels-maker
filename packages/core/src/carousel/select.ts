@@ -1,7 +1,7 @@
 /**
- * Chapter carousel selection (prd 3.7): cover, greedy MMR for variety, slide order (strong start
- * and end, prd 3.16.6, see `./order`) and alternates, with subject-kind penalties and quotas
- * (prd 3.15.3).
+ * Chapter carousel selection (prd 3.7): cover, greedy MMR for variety, slide order (strong start,
+ * strong second slide, prd 3.16.6, see `./order`) and alternates, with subject-kind penalties and
+ * quotas (prd 3.15.3).
  * Works on ids + scores only; slides (framing, color) are built by the caller.
  */
 import {
@@ -313,10 +313,10 @@ export function ensurePeople<T extends CarouselCandidate>(
  * by greedy MMR with kind caps (food `ceil(N / 4)`, utility 1; filled ignoring the caps when
  * short); at least 2 `people` slides when ≥ 2 eligible candidates are `people` and N ≥ 3 (never a
  * below-floor one); no slide near-identical to another (prd 3.16.2: the carousel is shorter than
- * N when too few distinct candidates remain); order = strong start and end (prd 3.16.6: cover
- * first, strongest remaining last, the middle by strength / contrast / colour flow, see
- * `orderFromCover`). Dropping a carousel shorter than {@link CAROUSEL_MIN_SLIDES} is the caller's
- * job.
+ * N when too few distinct candidates remain); order = strong start, strong second slide
+ * (prd 3.16.6: cover first, slot 2 the strongest of the other people/scene group, the rest by
+ * strength / contrast / colour flow, weaker slides last, see `orderFromCover`). Dropping a
+ * carousel shorter than {@link CAROUSEL_MIN_SLIDES} is the caller's job.
  *
  * @param candidates the chapter's candidates (kept photos minus uncleared suspects, prd 3.7.0)
  * @param floor `F_chapter` (see {@link strengthFloor}); `null` = no floor
