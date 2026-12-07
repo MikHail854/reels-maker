@@ -29,6 +29,15 @@ const DHASH_BITS = 64; // prd 3.7.3
 export const SLIDE_MAX_SIMILARITY = 0.88; // prd 3.16.2
 /** Without embeddings: a candidate within this dHash Hamming distance of a slide is skipped. */
 export const SLIDE_MAX_HAMMING = 12; // prd 3.16.2
+/**
+ * Percentile of the trip's carousel-candidate strengths (cover scores) a photo must reach to be a
+ * chapter slide (`F_chapter`). Calibrated on trip A (see planning.md).
+ */
+export const CHAPTER_FLOOR_PERCENTILE = 0.5; // prd 3.16.5
+/** Percentile of the same strengths a photo must reach to be a summary slide (`F_summary`). */
+export const SUMMARY_FLOOR_PERCENTILE = 0.9; // prd 3.16.5
+/** A chapter carousel with fewer slides is dropped (`carousel = null`); summary fallback size. */
+export const CAROUSEL_MIN_SLIDES = 3; // prd 3.16.5
 
 /** A photo that may become a slide, with everything selection needs. */
 export type CarouselCandidate = {
@@ -69,6 +78,27 @@ export function coverScore(c: CoverInput): number {
       ? c.quality
       : COVER_WEIGHT_AESTHETIC * c.aesthetic + COVER_WEIGHT_QUALITY * c.quality;
   return base * (c.kindFactor ?? 1);
+}
+
+/**
+ * Quality floor (prd 3.16.5): nearest-rank percentile `p` (0..1) of `strengths` (cover scores
+ * 0..1) — sorted ascending, `sorted[min(n − 1, floor(p · n))]`; `null` (no floor) when empty.
+ */
+export function strengthFloor(strengths: ReadonlyArray<number>, p: number): number | null {
+  if (strengths.length === 0) return null;
+  const sorted = [...strengths].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? null;
+}
+
+/**
+ * Candidates at or above the quality floor (prd 3.16.5): `coverScore(c) ≥ floor`; all of them
+ * when `floor` is `null`.
+ */
+export function aboveFloor<T extends CarouselCandidate>(
+  candidates: ReadonlyArray<T>,
+  floor: number | null,
+): T[] {
+  return floor === null ? [...candidates] : candidates.filter((c) => coverScore(c) >= floor);
 }
 
 function popcount32(x: number): number {
@@ -275,32 +305,37 @@ export function ensurePeople<T extends CarouselCandidate>(
 }
 
 /**
- * Chapter carousel (prd 3.7.1–3.7.4, prd 3.15.3): `N = min(carouselSize, candidates)`; cover by
- * the kind-weighted cover score (tie → earliest); the rest by greedy MMR with kind caps (food
- * `ceil(N / 4)`, utility 1; filled ignoring the caps when short); at least 2 `people` slides when
- * the chapter has ≥ 2 `people` candidates and N ≥ 3; no slide near-identical to another
- * (prd 3.16.2: the carousel is shorter than N when too few distinct candidates remain); cover
- * first, then chronological.
+ * Chapter carousel (prd 3.16.5, prd 3.7.2–3.7.4, prd 3.15.3): only candidates with
+ * `coverScore ≥ floor` (`F_chapter`) are eligible; `N = min(carouselSize, eligible)`
+ * (`carouselSize` is a maximum); cover by the kind-weighted cover score (tie → earliest); the rest
+ * by greedy MMR with kind caps (food `ceil(N / 4)`, utility 1; filled ignoring the caps when
+ * short); at least 2 `people` slides when ≥ 2 eligible candidates are `people` and N ≥ 3 (never a
+ * below-floor one); no slide near-identical to another (prd 3.16.2: the carousel is shorter than
+ * N when too few distinct candidates remain); cover first, then chronological. Dropping a carousel
+ * shorter than {@link CAROUSEL_MIN_SLIDES} is the caller's job.
  *
  * @param candidates the chapter's candidates (kept photos minus uncleared suspects, prd 3.7.0)
- * @returns the slides in order (empty when there are no candidates)
+ * @param floor `F_chapter` (see {@link strengthFloor}); `null` = no floor
+ * @returns the slides in order (empty when no candidate is eligible)
  */
 export function selectChapterCarousel<T extends CarouselCandidate>(
   candidates: ReadonlyArray<T>,
   carouselSize: number,
+  floor: number | null = null,
 ): T[] {
-  const cover = pickCover(candidates);
+  const eligible = aboveFloor(candidates, floor); // prd 3.16.5
+  const cover = pickCover(eligible);
   if (cover === undefined) return [];
-  const n = Math.min(carouselSize, candidates.length);
+  const n = Math.min(carouselSize, eligible.length);
   const rest = mmrSelectCapped(
     [cover],
-    candidates.filter((c) => c !== cover),
+    eligible.filter((c) => c !== cover),
     n - 1,
     chapterKindCaps(n),
   );
-  const people = candidates.filter((c) => c.kind === 'people').length;
+  const people = eligible.filter((c) => c.kind === 'people').length;
   const min = people >= CHAPTER_PEOPLE_MIN_POOL && n >= 3 ? CHAPTER_PEOPLE_MIN : 0; // prd 3.15.3
-  return storyOrder(cover, ensurePeople(cover, rest, candidates, min));
+  return storyOrder(cover, ensurePeople(cover, rest, eligible, min));
 }
 
 /** An alternate: id, quality and capture order (tie-break). */

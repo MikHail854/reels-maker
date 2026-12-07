@@ -63,7 +63,12 @@ function chapterOf(plan: TripPlan, itemId: string): Chapter | undefined {
 
 /** Two days of 6 distinct photos each: two chapters with carousels (prd 3.6). */
 function twoDays(): [PhotoItem[], PhotoItem[]] {
-  return [makeDistinctPhotos(6, BASE_TIME_MS), makeDistinctPhotos(6, BASE_TIME_MS + DAY_MS)];
+  return [makeDistinctPhotos(6, BASE_TIME_MS), makeDistinctPhotos(6, BASE_TIME_MS + DAY_MS, {}, 6)];
+}
+
+/** Equal raw aesthetic: equal cover scores, so every candidate passes the floors (prd 3.16.5). */
+function flat(photos: ReadonlyArray<PhotoItem>): PhotoItem[] {
+  return photos.map((p) => withFeatures(p, { aesthetic: 5 }));
 }
 
 beforeEach(() => {
@@ -155,6 +160,94 @@ describe('buildPlan — plan structure', () => {
   });
 });
 
+/**
+ * Days 1–2: 6 distinct photos each (raw aesthetic 6.6 … 6.4); day 3: `strong` photos above every
+ * other (raw 7.0) and `weak` ones below (raw 3.0). Embeddings are distinct across days.
+ */
+function floorTrip(strong: number, weak: number): PhotoItem[] {
+  const [day1, day2] = twoDays();
+  const day3 = makeDistinctPhotos(strong + weak, BASE_TIME_MS + 2 * DAY_MS, {}, 12).map((p, i) =>
+    withFeatures(p, { aesthetic: i < strong ? 7 : 3 }),
+  );
+  return [...day1, ...day2, ...day3];
+}
+
+describe('buildPlan — quality floor (prd 3.16.5)', () => {
+  // prd 3.16.5: F_chapter = P50 over all 15 candidates = the third-best of days 1–2
+  it('keeps below-floor photos out of the chapter slides', () => {
+    const photos = floorTrip(2, 1);
+
+    const plan = buildPlan(
+      input(photos, { settings: { carouselSize: 6, look: 'natural', seed: 7 } }),
+    );
+
+    for (const day of [0, 1]) {
+      const slides = slideIds(plan.chapters[day]);
+      expect(slides).toHaveLength(3); // carouselSize 6 is a maximum
+      for (const id of slides) expect(photos.findIndex((p) => p.id === id) % 6).toBeLessThan(3);
+    }
+  });
+
+  // prd 3.16.5, prd 3.7.5
+  it('drops the carousel of a chapter with 2 eligible photos but lists all its photos as alternates', () => {
+    const photos = floorTrip(2, 1);
+    const day3 = photos.slice(12);
+
+    const plan = buildPlan(input(photos));
+
+    const chapter = chapterOf(plan, day3[0]?.id ?? '');
+    expect(chapter?.carousel).toBeNull();
+    expect(chapter?.alternates).toEqual(day3.map((p) => p.id)); // quality desc
+    expect(plan.excluded).toEqual([]);
+  });
+
+  // prd 3.16.5, prd 3.7b.1: chapter carousels counted after the floor
+  it('builds the summary when 2 chapter carousels survive the floor', () => {
+    const plan = buildPlan(input(floorTrip(2, 1)));
+
+    expect(plan.chapters.filter((c) => c.carousel !== null)).toHaveLength(2);
+    expect(plan.summary?.carousel.slides).toHaveLength(3);
+  });
+
+  // prd 3.16.5, prd 3.7b.1
+  it('returns summary = null when the floor leaves only 1 chapter carousel', () => {
+    const [day1] = twoDays();
+    const day2 = makeDistinctPhotos(4, BASE_TIME_MS + DAY_MS, {}, 6).map((p) =>
+      withFeatures(p, { aesthetic: 3 }),
+    );
+
+    const plan = buildPlan(input([...day1, ...day2]));
+
+    expect(plan.chapters.map((c) => c.carousel !== null)).toEqual([true, false]);
+    expect(plan.summary).toBeNull();
+  });
+
+  // prd 3.16.5: F_summary = P90; only 2 photos reach it → the top 3 by strength
+  it('builds the summary from the top 3 when fewer than 3 photos reach F_summary', () => {
+    const photos = floorTrip(2, 1);
+    const [day1, day3] = [photos.slice(0, 6), photos.slice(12)];
+
+    const plan = buildPlan(
+      input(photos, { settings: { carouselSize: 10, look: 'natural', seed: 7 } }),
+    );
+
+    const summary = plan.summary?.carousel.slides.map((s) => s.itemId) ?? [];
+    expect([...summary].sort()).toEqual([day3[0]?.id, day3[1]?.id, day1[0]?.id].sort());
+  });
+
+  // prd 3.16.5: the floors do not depend on carouselSize
+  it('keeps the same chapter carousels eligible for every carouselSize', () => {
+    const photos = floorTrip(2, 1);
+    const carousels = (carouselSize: number) =>
+      buildPlan(
+        input(photos, { settings: { carouselSize, look: 'natural', seed: 7 } }),
+      ).chapters.map((c) => c.carousel !== null);
+
+    expect(carousels(3)).toEqual([true, true, false]);
+    expect(carousels(20)).toEqual([true, true, false]);
+  });
+});
+
 describe('buildPlan — junk, duplicates and suspects', () => {
   // prd 3.3.4
   it('excludes a dark photo with its reason', () => {
@@ -169,7 +262,7 @@ describe('buildPlan — junk, duplicates and suspects', () => {
 
   // prd 3.16.2, prd 3.7.5
   it('offers a near-identical photo minutes after a slide as an alternate, not a slide', () => {
-    const photos = makeDistinctPhotos(6, BASE_TIME_MS);
+    const photos = flat(makeDistinctPhotos(6, BASE_TIME_MS));
     const first = photos[0] as PhotoItem;
     // 3 min after the cover: outside the 60 s near-dup window (prd 3.4.1), cosine 0.9 < 0.93
     const similar = withFeatures(photos[3] as PhotoItem, {
@@ -226,7 +319,7 @@ describe('buildPlan — junk, duplicates and suspects', () => {
 
   // prd 3.11.6
   it('makes a cleared suspect a regular candidate', () => {
-    const photos = makeDistinctPhotos(4, BASE_TIME_MS);
+    const photos = makeDistinctPhotos(6, BASE_TIME_MS); // top 3 pass the P50 floor (prd 3.16.5)
     const suspect = withFeatures(photos[0] as PhotoItem, {
       zeroShot: { travel: 0.2, screenshot: 0.05, document: 0.7, accidental: 0.05 },
     });
@@ -258,7 +351,7 @@ describe('buildPlan — restore', () => {
 
   // prd 3.11.3
   it('keeps a restored blurry photo in its chapter alternates, not in the slides', () => {
-    const photos = makeDistinctPhotos(5, BASE_TIME_MS);
+    const photos = flat(makeDistinctPhotos(5, BASE_TIME_MS));
     const blurry = withFeatures(photos[2] as PhotoItem, { sharpness: 1, sharpnessTileMax: 1 });
     const items = [photos[0], photos[1], blurry, photos[3], photos[4]] as PhotoItem[];
 
@@ -275,7 +368,7 @@ describe('buildPlan — restore', () => {
 
   // prd 3.11.3
   it('keeps a restored near-duplicate as a kept alternate', () => {
-    const photos = makeDistinctPhotos(4, BASE_TIME_MS);
+    const photos = flat(makeDistinctPhotos(4, BASE_TIME_MS));
     const [first, second] = photos as [PhotoItem, PhotoItem];
     const copy = withFeatures(second, {
       embedding: first.features?.embedding ?? null,
@@ -310,10 +403,13 @@ function subjectOf(label: SubjectKind): SubjectScores {
   ) as unknown as SubjectScores;
 }
 
-/** Two days: each day 4 strong food photos and 3 weaker landscapes (prd 3.15.3). */
+/**
+ * Two days: each day 4 strong food photos and 5 weaker landscapes (prd 3.15.3). Landscapes are
+ * the majority, so they pass the P50 floor too (prd 3.16.5) and the food cap has to bind.
+ */
 function foodTrip(): PhotoItem[] {
   return [0, 1].flatMap((day) =>
-    makeDistinctPhotos(7, BASE_TIME_MS + day * DAY_MS).map((p, i) =>
+    makeDistinctPhotos(9, BASE_TIME_MS + day * DAY_MS, {}, day * 9).map((p, i) =>
       withFeatures(p, {
         subject: subjectOf(i < 4 ? 'food' : 'landscape'),
         aesthetic: i < 4 ? 6.6 : 5,
@@ -332,18 +428,16 @@ function kindsOf(ids: ReadonlyArray<string>, photos: ReadonlyArray<PhotoItem>): 
 describe('buildPlan — subject kinds (prd 3.15.3)', () => {
   const settings = { carouselSize: 4, look: 'natural', seed: 5 } as const;
 
-  // prd 3.15.3: chapter food cap ceil(4/4) = 1, summary food cap 1
-  it('caps food slides in chapter carousels and the summary', () => {
+  // prd 3.15.3: chapter food cap ceil(4/4) = 1 (summary caps: carousel.test.ts)
+  it('caps food slides in chapter carousels', () => {
     const photos = foodTrip();
 
     const plan = buildPlan(input(photos, { settings }));
 
     for (const ch of plan.chapters) {
+      expect(slideIds(ch)).toHaveLength(4);
       expect(kindsOf(slideIds(ch), photos).filter((k) => k === 'food')).toHaveLength(1);
     }
-    const summary = plan.summary?.carousel.slides.map((s) => s.itemId) ?? [];
-    expect(summary).toHaveLength(4);
-    expect(kindsOf(summary, photos).filter((k) => k === 'food')).toHaveLength(1);
   });
 
   // prd 2.1, prd 3.15.3

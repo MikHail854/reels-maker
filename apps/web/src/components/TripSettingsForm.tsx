@@ -99,12 +99,12 @@ export function TripSettingsForm() {
           id={ids.size}
           value={settings.carouselSize}
           onChange={(e) => changeSettings({ carouselSize: Number(e.target.value) })}
-          className={`${INPUT} w-24`}
+          className={`${INPUT} w-32`}
           data-testid="carousel-size"
         >
           {SIZES.map((n) => (
             <option key={n} value={n}>
-              {n}
+              {t('settings.carouselSizeOption', { n })}
             </option>
           ))}
         </select>

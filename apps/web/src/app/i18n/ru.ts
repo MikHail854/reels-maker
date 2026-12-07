@@ -83,6 +83,7 @@ export const ru = {
   'settings.dateTo': 'По дату',
   'settings.dateHint': 'Пусто — все даты',
   'settings.carouselSize': 'Фото в карусели',
+  'settings.carouselSizeOption': 'до {n} фото', // prd 3.16.5: carouselSize is a maximum
   'settings.look': 'Цвет',
   'settings.rebuild': 'Пересобрать',
   'settings.apply': 'Применить',
@@ -116,7 +117,7 @@ export const ru = {
   // --- Review (T20b, prd 3.11.1–3.11.6) ---
   'review.summaryBadge': 'Итоги поездки',
   'review.counts': 'Фото: {photos} · Видео: {videos} · Исключено: {excluded}',
-  'review.noCarousel': 'Меньше 3 фото — карусель не собрана, фото сохранятся как оригиналы',
+  'review.noCarousel': 'Меньше 3 удачных фото — карусель не собрана, фото сохранятся как оригиналы', // prd 3.6.5, 3.16.5
   'review.rename': 'Название главы',
   'review.excludeFromExport': 'Не сохранять эту карусель',
   'review.carousel': 'Карусель: {n} фото',

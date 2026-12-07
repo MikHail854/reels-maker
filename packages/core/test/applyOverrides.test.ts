@@ -52,7 +52,7 @@ function trip(
   options: { suspect?: boolean; blurry?: boolean; seed?: number } = {},
 ): Trip {
   const day1 = makeDistinctPhotos(perDay, BASE_TIME_MS);
-  const day2 = makeDistinctPhotos(perDay, BASE_TIME_MS + DAY_MS);
+  const day2 = makeDistinctPhotos(perDay, BASE_TIME_MS + DAY_MS, {}, perDay);
   if (options.suspect === true) {
     day1[perDay - 1] = withFeatures(day1[perDay - 1] as PhotoItem, { zeroShot: DOCUMENT });
   }

@@ -151,7 +151,7 @@ describe('debugReport', () => {
   });
 
   it('explains the effective plan when a carousel edit changed the cover', () => {
-    const items = photos(4);
+    const items = photos(6); // 3 photos at or above the P50 floor build a carousel (prd 3.16.5)
     const chapter = session(items).plan.chapters[0];
     const order = chapter?.carousel?.slides.map((sl) => sl.itemId) ?? [];
     const newCover = order.at(-1) ?? '';

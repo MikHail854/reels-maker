@@ -16,7 +16,14 @@ const DAYS = [
   { date: '2026:07:14', gps: { lat: 41.0082, lon: 28.9784 } },
   { date: '2026:07:15', gps: { lat: 38.4237, lon: 27.1428 } },
 ] as const;
-const PHOTOS_PER_DAY = 6;
+const PHOTOS_PER_DAY = 9;
+/**
+ * Paint seed of the first photo. With the quality floor (prd 3.16.5) only photos at or above the
+ * trip's P50 cover score are slides and near-identical ones are skipped (prd 3.16.2): with these
+ * seeds each day keeps ≥ 3 distinct strong photos (both chapters get a carousel) — chosen
+ * empirically with the shipped models.
+ */
+const FIRST_SEED = 19;
 const TZ = '+03:00';
 /** Fixed mtime (seconds) of every written file: stable item ids across picks. */
 const MTIME_SEC = Date.UTC(2026, 6, 20, 12) / 1000;
@@ -193,13 +200,16 @@ function write(dir: string, name: string, bytes: Buffer): string {
 }
 
 /**
- * Writes the trip (2 days × 6 photos, a dark photo, an exact copy) to a new temp folder.
+ * Writes the trip (2 days × 9 photos, a dark photo, an exact copy) to a new temp folder.
  * `page` only draws pixels; it must be on an origin with OffscreenCanvas (any page works).
  */
 export async function writeSyntheticTrip(page: Page): Promise<SyntheticTrip> {
   const dir = mkdtempSync(join(tmpdir(), 'trip-pack-e2e-'));
   const total = DAYS.length * PHOTOS_PER_DAY;
-  const paints: Paint[] = Array.from({ length: total }, (_, i) => ({ seed: i + 1, dark: false }));
+  const paints: Paint[] = Array.from({ length: total }, (_, i) => ({
+    seed: i + FIRST_SEED,
+    dark: false,
+  }));
   const jpegs = await paintJpegs(page, [...paints, { seed: 999, dark: true }]);
   const files: string[] = [];
   DAYS.forEach((day, d) => {

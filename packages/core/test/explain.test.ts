@@ -57,11 +57,12 @@ function rowOf(rows: ReadonlyArray<DebugRow>, id: string | undefined): DebugRow 
 
 /**
  * Two days of distinct photos (two chapter carousels + summary), a near-duplicate of the first
- * photo, a document suspect, an ingest-excluded copy, an undated photo and a video.
+ * photo, a document suspect, an ingest-excluded copy, an undated photo and a video. Day 1 has 7
+ * photos so each chapter keeps ≥ 3 candidates at or above the P50 floor (prd 3.16.5).
  */
 function trip() {
-  const day1 = makeDistinctPhotos(6, BASE_TIME_MS);
-  const day2 = makeDistinctPhotos(6, BASE_TIME_MS + DAY_MS);
+  const day1 = makeDistinctPhotos(7, BASE_TIME_MS);
+  const day2 = makeDistinctPhotos(6, BASE_TIME_MS + DAY_MS, {}, 7);
   const [first, second] = day1 as [PhotoItem, PhotoItem];
   day1[1] = withFeatures(second, { embedding: first.features?.embedding ?? null, aesthetic: 3.4 });
   day2[5] = withFeatures(day2[5] as PhotoItem, {
@@ -287,8 +288,9 @@ describe('explainPlan', () => {
   // prd 3.15.3, prd 3.14.1: explain covers equal the scores the plan selected by
   it('reports kind-weighted covers under which the summary cover is the global best', () => {
     const t = trip();
+    // faces on odd items: both chapters keep ≥ 3 candidates above the P50 floor (prd 3.16.5)
     const items = t.input.items.map((i, n) =>
-      i.kind === 'photo' && i.features !== null && n % 2 === 0
+      i.kind === 'photo' && i.features !== null && n % 2 === 1
         ? { ...i, features: { ...i.features, faces: makeFaces() } }
         : i,
     );

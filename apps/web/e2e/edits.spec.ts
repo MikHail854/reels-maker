@@ -31,7 +31,7 @@ test.describe('review edits', () => {
     const carouselIndex = 1; // carousel 0 is «Итоги поездки» (summary card comes first)
     await expect(page.getByTestId('summary-card')).toBeVisible();
     const initial = await slideIds(page, carouselIndex);
-    expect(initial.length).toBeGreaterThanOrEqual(4);
+    expect(initial.length).toBeGreaterThanOrEqual(3); // variable length, ≥ 3 slides (prd 3.16.5)
 
     // Reorder: move the first slide right.
     await chapter.getByTestId('slide-right').first().click();

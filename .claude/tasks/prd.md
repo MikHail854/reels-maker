@@ -339,12 +339,14 @@ recognition; carousel length 3–10.
    sunset was still replaced (t34b). The awkward-face penalty is not applied (inert on trip A, its only hit was a golden photo).
    Instead the owner added an `animal` summary cap and a larger summary people minimum (3.15.3).
 5. **Variable length and a quality floor (replaces 3.7.1 and 3.7b.2).** `strength` = cover score (3.7.2, kind-weighted). Trip floors over all
-   carousel candidates: `F_chapter` = P70 of strength, `F_summary` = P90 (initial; T35 calibrates on trip A so that ≥ 80 % of scene-found
-   golden photos stay above `F_chapter`).
+   carousel candidates: `F_chapter` = P50 of strength, `F_summary` = P90 (T35 calibration on trip A: P70 kept only 56 % of the golden scenes above
+   `F_chapter`, P50 keeps 80 %; percentile = nearest rank `sorted[min(n − 1, floor(p·n))]` over the trip's carousel candidates).
    - Chapter: eligible = candidates with `strength ≥ F_chapter`; `N = min(carouselSize, eligible)`; `N < 3` → `carousel = null` (the photos
      remain in originals and in the chapter UI).
    - Summary: eligible = candidates with `strength ≥ F_summary`; `N = min(carouselSize, eligible)`; `N < 3` → take the top 3 by strength
-     (a trip with ≥ 2 chapter carousels always has a summary).
+     (a trip with ≥ 2 chapter carousels always has a summary). If the selection from the eligible set still yields < 3 slides
+     (near-identical skip, caps), the next candidates by strength are added one at a time until 3 slides or no candidates are left;
+     a summary with ≥ 3 slides is never widened. Chapters are never widened.
    - Coverage pass, quotas and the people minimum (3.7b.5, 3.15.3) work inside the eligible set only; a chapter without eligible photos is not
      covered. The people minimum never adds a photo below the floor.
    - `carouselSize` is the maximum; the UI label reads «до N фото».

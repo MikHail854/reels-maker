@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CAROUSEL_MIN_SLIDES,
   type CarouselCandidate,
+  CHAPTER_FLOOR_PERCENTILE,
   COVER_WEIGHT_AESTHETIC,
   COVER_WEIGHT_QUALITY,
   coverScore,
@@ -17,10 +19,13 @@ import {
   similarity,
   SLIDE_MAX_HAMMING,
   SLIDE_MAX_SIMILARITY,
+  strengthFloor,
   type SubjectKind,
   SUMMARY_ALTERNATES_MAX,
+  SUMMARY_FLOOR_PERCENTILE,
   type SummaryCandidate,
   summaryAlternates,
+  summaryEligible,
   summaryPlaces,
   summaryTitle,
   tooSimilarSlides,
@@ -127,6 +132,97 @@ describe('similarity', () => {
 
   it('is 0 when there is nothing to compare', () => {
     expect(similarity(cand(0), cand(1))).toBe(0);
+  });
+});
+
+describe('strengthFloor', () => {
+  // prd 3.16.5
+  it('uses P50 for chapters, P90 for the summary and 3 slides minimum', () => {
+    expect([CHAPTER_FLOOR_PERCENTILE, SUMMARY_FLOOR_PERCENTILE, CAROUSEL_MIN_SLIDES]).toEqual([
+      0.5, 0.9, 3,
+    ]);
+  });
+
+  // prd 3.16.5: nearest rank sorted[min(n − 1, floor(p · n))]
+  it('returns the nearest-rank percentile of unsorted strengths', () => {
+    const strengths = [0.7, 0.1, 1, 0.4, 0.9, 0.2, 0.6, 0.3, 0.8, 0.5];
+
+    expect(strengthFloor(strengths, 0.5)).toBe(0.6); // sorted[5]
+    expect(strengthFloor(strengths, 0.9)).toBe(1); // sorted[9]
+    expect(strengthFloor([0.1, 0.2, 0.3], 0.5)).toBe(0.2); // sorted[1]
+  });
+
+  // prd 3.16.5
+  it('returns null when there are no strengths', () => {
+    expect(strengthFloor([], 0.5)).toBeNull();
+  });
+
+  // prd 3.16.5
+  it('returns the only strength when there is one', () => {
+    expect(strengthFloor([0.42], 0.9)).toBe(0.42);
+  });
+
+  // prd 3.16.5: p · n = n clamps to the last rank
+  it('clamps p = 1 to the maximum', () => {
+    expect(strengthFloor([0.3, 0.1], 1)).toBe(0.3);
+  });
+
+  // prd 3.16.5
+  it('returns the tied value when strengths tie at the rank', () => {
+    expect(strengthFloor([0.5, 0.5, 0.5, 0.2], 0.5)).toBe(0.5);
+  });
+});
+
+describe('selectChapterCarousel — quality floor (prd 3.16.5)', () => {
+  // prd 3.16.5
+  it('never takes a candidate below the floor', () => {
+    const pool = [0.9, 0.8, 0.7, 0.4, 0.3].map((q, i) => cand(i, { quality: q }));
+
+    const slides = selectChapterCarousel(pool, 10, 0.7);
+
+    expect(ids(slides)).toEqual(['p0', 'p1', 'p2']);
+  });
+
+  // prd 3.16.5: carouselSize is a maximum
+  it('returns as many slides as eligible candidates when carouselSize is larger', () => {
+    const strong = Array.from({ length: 6 }, (_, i) => cand(i, { quality: 0.9 - i * 0.01 }));
+    const weak = Array.from({ length: 4 }, (_, i) => cand(10 + i, { quality: 0.2 }));
+
+    expect(selectChapterCarousel([...strong, ...weak], 10, 0.5)).toHaveLength(6);
+  });
+
+  // prd 3.16.5, prd 3.15.3
+  it('never swaps in a people photo below the floor', () => {
+    const cover = cand(0, { quality: 0.9, ...kind('landscape') });
+    const city = [0.8, 0.79, 0.78].map((q, i) => cand(1 + i, { quality: q }));
+    const people = [
+      cand(6, { quality: 0.3, ...kind('people') }),
+      cand(7, { quality: 0.2, ...kind('people') }),
+    ];
+
+    const slides = selectChapterCarousel([cover, ...city, ...people], 4, 0.5);
+
+    expect(ids(slides)).toEqual(['p0', 'p1', 'p2', 'p3']);
+  });
+
+  // prd 3.16.5, prd 3.15.3: the people pool counts eligible candidates only
+  it('applies the people minimum to eligible people photos', () => {
+    const cover = cand(0, { quality: 0.9, ...kind('landscape') });
+    const city = [0.8, 0.79, 0.78].map((q, i) => cand(1 + i, { quality: q }));
+    const people = [
+      cand(6, { quality: 0.6, ...kind('people') }),
+      cand(7, { quality: 0.55, ...kind('people') }),
+      cand(8, { quality: 0.2, ...kind('people') }),
+    ];
+
+    const slides = selectChapterCarousel([cover, ...city, ...people], 4, 0.5);
+
+    expect(ids(slides)).toEqual(['p0', 'p1', 'p6', 'p7']);
+  });
+
+  // prd 3.16.5
+  it('returns no slides when no candidate reaches the floor', () => {
+    expect(selectChapterCarousel([cand(0, { quality: 0.2 })], 10, 0.5)).toEqual([]);
   });
 });
 
@@ -501,6 +597,115 @@ describe('selectSummaryCarousel', () => {
     ];
 
     expect(ids(selectSummaryCarousel(pool, 3))).toEqual(['p10', 'p0', 'p11']);
+  });
+});
+
+describe('selectSummaryCarousel — quality floor (prd 3.16.5)', () => {
+  // prd 3.16.5
+  it('takes the top 3 by cover score when fewer than 3 candidates reach the floor', () => {
+    const pool = [
+      inChapter(0, 0, { quality: 0.9 }),
+      inChapter(0, 1, { quality: 0.1 }),
+      inChapter(1, 10, { quality: 0.8 }),
+      inChapter(1, 11, { quality: 0.2 }),
+      inChapter(1, 12, { quality: 0.3 }),
+    ];
+
+    expect(ids(summaryEligible(pool, 0.85))).toEqual(['p0', 'p10', 'p12']);
+    expect(ids(selectSummaryCarousel(pool, 10, 0.85))).toEqual(['p0', 'p10', 'p12']);
+  });
+
+  // prd 3.16.5
+  it('keeps every candidate at or above the floor as eligible', () => {
+    const pool = [0.9, 0.6, 0.5, 0.4].map((q, i) => inChapter(i % 2, i, { quality: q }));
+
+    expect(ids(summaryEligible(pool, 0.5))).toEqual(['p0', 'p1', 'p2']);
+    expect(ids(summaryEligible(pool, null))).toEqual(['p0', 'p1', 'p2', 'p3']);
+  });
+
+  // prd 3.16.5
+  it('never takes a candidate below the floor when enough candidates reach it', () => {
+    const pool = [
+      ...[0.9, 0.8, 0.3, 0.2].map((q, i) => inChapter(0, i, { quality: q })),
+      ...[0.7, 0.6, 0.1].map((q, i) => inChapter(1, 10 + i, { quality: q })),
+    ];
+
+    const slides = selectSummaryCarousel(pool, 10, 0.5);
+
+    expect(ids(slides).sort()).toEqual(['p0', 'p1', 'p10', 'p11']);
+  });
+
+  // prd 3.16.5, prd 3.7b.5
+  it('does not cover a chapter without an eligible photo', () => {
+    const pool = [
+      ...[0.9, 0.85, 0.8].map((q, i) => inChapter(0, i, { quality: q })),
+      inChapter(1, 10, { quality: 0.3 }),
+      inChapter(2, 20, { quality: 0.7 }),
+    ];
+
+    const slides = selectSummaryCarousel(pool, 3, 0.5);
+
+    expect(slides.filter((s) => s.chapterIndex === 1)).toEqual([]);
+    expect(ids(slides)).toEqual(['p0', 'p1', 'p20']);
+  });
+
+  // prd 3.16.5: N ≥ 3 — a near-identical P90 set is widened in cover order
+  it('widens the eligible set to 3 distinct slides when near-identical photos collapse it', () => {
+    const pool = [
+      inChapter(0, 0, { quality: 0.9, embedding: unitVector(0) }),
+      inChapter(1, 10, { quality: 0.89, embedding: embeddingWithCosine(unitVector(0), 0.95, 7) }),
+      inChapter(1, 11, { quality: 0.88, embedding: embeddingWithCosine(unitVector(0), 0.9, 6) }),
+      inChapter(0, 1, { quality: 0.6, embedding: unitVector(2) }),
+      inChapter(1, 12, { quality: 0.5, embedding: unitVector(3) }),
+      inChapter(0, 2, { quality: 0.4, embedding: unitVector(4) }),
+    ];
+
+    const slides = selectSummaryCarousel(pool, 10, 0.85);
+
+    expect(ids(slides)).toEqual(['p0', 'p1', 'p12']);
+  });
+
+  // prd 3.16.5
+  it('does not widen a summary that already has 3 slides', () => {
+    const pool = [
+      ...[0.9, 0.88].map((q, i) => inChapter(0, i, { quality: q, embedding: unitVector(i) })),
+      inChapter(1, 10, { quality: 0.87, embedding: unitVector(2) }),
+      inChapter(1, 11, { quality: 0.86, embedding: embeddingWithCosine(unitVector(2), 0.95, 7) }),
+      inChapter(1, 12, { quality: 0.5, embedding: unitVector(4) }),
+    ];
+
+    const slides = selectSummaryCarousel(pool, 10, 0.85);
+
+    expect(ids(slides)).toEqual(['p0', 'p1', 'p10']);
+  });
+
+  // prd 3.16.5, prd 3.15.3: summary quotas inside the eligible set
+  it('caps food inside the eligible set', () => {
+    const pool = [0, 1].flatMap((ch) => [
+      ...[0, 1].map((i) => inChapter(ch, ch * 100 + i, { quality: 1, ...kind('food') })),
+      ...[2, 3].map((i) => inChapter(ch, ch * 100 + i, { quality: 0.7 })),
+      ...[4, 5].map((i) => inChapter(ch, ch * 100 + i, { quality: 0.1 })),
+    ]);
+
+    const slides = selectSummaryCarousel(pool, 4, 0.5);
+
+    expect(slides).toHaveLength(4);
+    expect(countKind(slides, 'food')).toBe(1);
+    expect(slides.every((s) => s.quality >= 0.5)).toBe(true);
+  });
+
+  // prd 3.16.5, prd 3.15.3
+  it('never swaps in a people photo below the floor', () => {
+    const pool = [
+      ...[0.9, 0.85].map((q, i) => inChapter(0, i, { quality: q, ...kind('landscape') })),
+      ...[0.8, 0.75].map((q, i) => inChapter(1, 10 + i, { quality: q, ...kind('landscape') })),
+      ...[0, 1, 2].map((i) => inChapter(1, 20 + i, { quality: 0.2, ...kind('people') })),
+    ];
+
+    const slides = selectSummaryCarousel(pool, 4, 0.5);
+
+    expect(countKind(slides, 'people')).toBe(0);
+    expect(slides).toHaveLength(4);
   });
 });
 

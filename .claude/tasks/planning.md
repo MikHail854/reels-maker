@@ -247,6 +247,19 @@ so the following core steps re-run on the cache.
   Cover weights stay .35/.65: the .50/.50 gain (102 → 96) is within the noise of 25 golden photos. Prompt rank alone is rejected:
   it drops people from the top 20 (MVP-1 failure mode).
 - **Floors (T35)** and **slide similarity (T31)** calibrated on trip A dumps; numbers recorded here.
+- **Floor calibration (T35, trip A, t34c rows, 507 carousel candidates, 25 golden):** a golden photo is "above" when the best
+  strength in its scene (itself, ambiguous runner-up, near-dup partners, scene siblings of 3.16.1) ≥ the floor.
+
+  | Percentile | Floor | Golden scenes above | Chapters with ≥ 3 eligible (of 10) |
+  |---|---|---|---|
+  | P50 | 0.523 | 20/25 (80 %) | 8 |
+  | P60 | 0.570 | 18/25 | 8 |
+  | P70 | 0.628 | 14/25 (56 %) | 8 |
+  | P80 | 0.688 | 12/25 | 6 |
+  | P90 | 0.793 | 9/25 | 4 |
+
+  **`F_chapter` = P50** (the only value meeting ≥ 80 %); the two smallest chapters (7 and 9 candidates, 2 eligible each) lose their
+  carousel and keep alternates. **`F_summary` = P90** kept: ~50 photos above it, so the summary stays at 10 slides on trip A.
 - **Slide similarity calibration (T31, trip A, t29v2 dump):** slide-vs-candidate pairs with Δt > 1 min, contact sheets of 8 random
   pairs per band. `SLIDE_MAX_SIMILARITY = 0.88` kept.
 

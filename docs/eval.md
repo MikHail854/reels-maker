@@ -113,6 +113,7 @@ The eval also writes the full debug report next to `EVAL_OUT` as `<name>.rows.js
 | 2026-12-07 | T34 (aesthetic v2: mean of LAION and prompt ranks, t34) | trip A | 25 | 0.00 (0/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 139 of 530 | **0.00 (0/25)** | 0.20 (5/25) | 0 of 11 (strangerSlides 0) |
 | 2026-12-07 | T34b (prompt rank weight 0.25 + animal cap + people min 4) | trip A | 25 | 0.00 (0/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 169 of 530 | 0.00 (0/25) | 0.20 (5/25) | 0 of 11 |
 | 2026-12-07 | T34c (shipped: LAION rank only + animal cap + people min 4; summary identical to t33b) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 11 |
+| 2026-12-08 | T35 (quality floor: chapters P50, summary P90; 3–10 slides) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 9 |
 
 Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 395 kept; 102 chapter slides + 10 summary slides):
 - The summary is 7 food photos + 3 landscapes, no people — reproduces the owner's complaint.
@@ -136,3 +137,6 @@ After T33 (prd 3.16.3, t33b): 284 detected faces, 85 clustered (199 without a cl
 2 trip members (62 and 20 faces). Contact sheet per cluster: both member clusters pure (the owner; the companion) — accuracy gate
 (purity ≥ 90 %) passed. strangerSlides 0 in all 11 carousels; scene recall unchanged; median rank 161 → 164. Summary = 5 people,
 2 landscape, 1 food, 1 cat, 1 night decor.
+After T35 (prd 3.16.5, t35): 9 carousels instead of 11 — the two smallest chapters (2 photos above `F_chapter` each) have no
+carousel and keep their photos as alternates; slide counts 10, 7, 10×6, 7 (summary 10). Scene recall and median rank unchanged.
+Floor calibration table: planning.md.

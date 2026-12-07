@@ -8,10 +8,14 @@ import type { GeoDataset } from '../chapters/geo';
 import { segmentChapters } from '../chapters/segment';
 import { buildSlide } from '../carousel/framing';
 import {
+  CAROUSEL_MIN_SLIDES,
   type CarouselCandidate,
+  CHAPTER_FLOOR_PERCENTILE,
   coverScore,
   rankAlternates,
   selectChapterCarousel,
+  strengthFloor,
+  SUMMARY_FLOOR_PERCENTILE,
 } from '../carousel/select';
 import {
   SUMMARY_MIN_CHAPTER_CAROUSELS,
@@ -329,6 +333,14 @@ type Context = {
   readonly carouselSize: number;
 };
 
+/** Trip quality floors (prd 3.16.5); `null` = no floor (no carousel candidates). */
+type Floors = {
+  /** `F_chapter` = P50 of the strengths of all carousel candidates. */
+  readonly chapter: number | null;
+  /** `F_summary` = P90 of the same strengths. */
+  readonly summary: number | null;
+};
+
 function buildContext(
   states: ReadonlyArray<PhotoState>,
   dups: ReadonlyArray<NearDuplicate>,
@@ -376,6 +388,21 @@ function candidatesOf(ctx: Context, ids: ReadonlyArray<string>): CarouselCandida
   });
 }
 
+/**
+ * Quality floors (prd 3.16.5) over the trip-wide carousel candidates — the union of the chapter
+ * carousel candidates of every chapter eligible for a carousel (prd 3.6.5) — with strength =
+ * the cover score selection uses. Independent of `carouselSize`.
+ */
+function tripFloors(ctx: Context, drafts: ReadonlyArray<ChapterDraft>): Floors {
+  const strengths = drafts
+    .filter((d) => d.hasCarousel)
+    .flatMap((d) => candidatesOf(ctx, d.itemIds).map(coverScore));
+  return {
+    chapter: strengthFloor(strengths, CHAPTER_FLOOR_PERCENTILE),
+    summary: strengthFloor(strengths, SUMMARY_FLOOR_PERCENTILE),
+  };
+}
+
 function toCarousel(ctx: Context, ids: ReadonlyArray<string>): Carousel | null {
   const slides = ids.flatMap((id) => {
     const s = ctx.states.get(id);
@@ -386,18 +413,19 @@ function toCarousel(ctx: Context, ids: ReadonlyArray<string>): Carousel | null {
 }
 
 /**
- * Chapter with carousel (prd 3.7) and alternates (prd 3.7.5); `< 3` photos → neither (prd 3.6.5).
- * A chapter eligible for a carousel whose candidates were all filtered out (e.g. all `stranger`,
- * prd 3.16.3) gets no carousel but still lists its alternates.
+ * Chapter with carousel (prd 3.7, prd 3.16.5) and alternates (prd 3.7.5); `< 3` photos → neither
+ * (prd 3.6.5). A chapter eligible for a carousel with fewer than 3 slides above `F_chapter`
+ * (prd 3.16.5) or whose candidates were all filtered out (e.g. all `stranger`, prd 3.16.3) gets
+ * no carousel but still lists its alternates.
  */
-function fillChapter(ctx: Context, draft: ChapterDraft): Chapter {
+function fillChapter(ctx: Context, floor: number | null, draft: ChapterDraft): Chapter {
   const { id, title, place, dateFrom, dateTo, itemIds, videoIds } = draft;
   const base = { id, title, place, dateFrom, dateTo, itemIds, videoIds };
   if (!draft.hasCarousel) return { ...base, carousel: null, alternates: [] }; // prd 3.6.5
-  const picked = selectChapterCarousel(candidatesOf(ctx, draft.itemIds), ctx.carouselSize);
+  const picked = selectChapterCarousel(candidatesOf(ctx, draft.itemIds), ctx.carouselSize, floor);
   const carousel = toCarousel(
     ctx,
-    picked.map((c) => c.id),
+    picked.length < CAROUSEL_MIN_SLIDES ? [] : picked.map((c) => c.id), // prd 3.16.5
   );
   const slideIds = new Set(carousel?.slides.map((s) => s.itemId) ?? []);
   const altIds = [
@@ -413,9 +441,14 @@ function fillChapter(ctx: Context, draft: ChapterDraft): Chapter {
   return { ...base, carousel, alternates };
 }
 
-/** Trip summary (prd 3.7b), `null` with fewer than 2 chapter carousels (prd 3.7b.1). */
+/**
+ * Trip summary (prd 3.7b, prd 3.16.5), `null` with fewer than 2 chapter carousels (prd 3.7b.1,
+ * counted after the chapter floor). Slides come from the photos at or above `floor` (`F_summary`),
+ * else the top 3; alternates may be below the floor.
+ */
 function buildSummary(
   ctx: Context,
+  floor: number | null,
   drafts: ReadonlyArray<ChapterDraft>,
   chapters: ReadonlyArray<Chapter>,
 ): TripSummary | null {
@@ -426,7 +459,7 @@ function buildSummary(
   );
   const carousel = toCarousel(
     ctx,
-    selectSummaryCarousel(pool, ctx.carouselSize).map((c) => c.id),
+    selectSummaryCarousel(pool, ctx.carouselSize, floor).map((c) => c.id),
   );
   if (carousel === null) return null;
   const kept = chapters.flatMap((ch) =>
@@ -470,8 +503,8 @@ function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
 /**
  * Builds the TripPlan (prd 2.3) from analysed items: P50 tile sharpness (prd 3.15.2) → quality (prd 3.5) → junk
  * and suspects (prd 3.3) → near-duplicates over dated kept photos (prd 3.4) → chapters
- * (prd 3.6) → trip members and strangers over the kept photos (prd 3.16.3) → chapter carousels
- * and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b). `stranger` photos are no carousel
+ * (prd 3.6) → trip members and strangers over the kept photos (prd 3.16.3) → quality floors
+ * (prd 3.16.5) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b). `stranger` photos are no carousel
  * candidates but stay in the chapter and summary alternates.
  * Overrides applied here: `restored` (prd 3.11.3: the item is kept but is not a carousel
  * candidate — it lands in its chapter's alternates), `clearedSuspects` (regular kept photo) and
@@ -496,14 +529,15 @@ export function buildPlan(input: BuildPlanInput): TripPlan {
   const { carouselSize, look, seed } = input.settings;
   const identities = keptIdentities(photos, excludedIds); // prd 3.16.3
   const ctx = buildContext(states, dups, identities, seed, carouselSize);
-  const chapters = drafts.map((d) => fillChapter(ctx, d));
+  const floors = tripFloors(ctx, drafts); // prd 3.16.5
+  const chapters = drafts.map((d) => fillChapter(ctx, floors.chapter, d));
   return parseTripPlan({
     version: 1,
     seed,
     look,
     carouselSize,
     chapters,
-    summary: buildSummary(ctx, drafts, chapters),
+    summary: buildSummary(ctx, floors.summary, drafts, chapters),
     excluded: excludedList(input.preExcluded, states),
     undated: unique(input.undated),
     suspects: suspectList(states),

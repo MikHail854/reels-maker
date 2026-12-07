@@ -27,7 +27,7 @@ export const BASE_TIME_MS = Date.UTC(2024, 4, 1, 8, 0, 0);
 /** Capture-time step between consecutively generated items. */
 export const ITEM_STEP_MS = 60_000;
 /** Dimension of synthetic embeddings. */
-export const EMBEDDING_DIM = 8;
+export const EMBEDDING_DIM = 16;
 
 let counter = 0;
 
@@ -327,20 +327,23 @@ const DISTINCT_HASHES = [0n, 0xffff_ffff_ffff_ffffn] as const;
 
 /**
  * `count` photos one minute apart from `startMs` that are not near-duplicates of each other
- * (prd 3.4): alternating opposite dHashes and one-hot embeddings along different axes. Aesthetic
- * decreases with the index (raw `6.6 − 0.04·i`, so its trip rank too, prd 3.15.4): the first photo is the best cover (prd 3.7.2).
+ * (prd 3.4): alternating opposite dHashes and one-hot embeddings along axes `firstAxis + i`
+ * (pass a different `firstAxis` per day so photos of different days are distinct slides too,
+ * prd 3.16.2). Aesthetic decreases with the index (raw `6.6 − 0.04·i`, so its trip rank too,
+ * prd 3.15.4): the first photo is the best cover (prd 3.7.2).
  */
 export function makeDistinctPhotos(
   count: number,
   startMs: number,
   overrides: Partial<PhotoItem> = {},
+  firstAxis = 0,
 ): PhotoItem[] {
   return Array.from({ length: count }, (_, i) =>
     makePhoto({
       capturedAt: startMs + i * ITEM_STEP_MS,
       features: makeFeatures({
         dHash: DISTINCT_HASHES[i % 2] ?? 0n,
-        embedding: unitVector(i),
+        embedding: unitVector(firstAxis + i),
         aesthetic: 6.6 - 0.04 * i, // raw; strictly decreasing
       }),
       ...overrides,

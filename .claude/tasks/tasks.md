@@ -413,11 +413,12 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Status note (2026-12-07):** probe recorded (planning). Blend (mean) → eval t34 summaryScene 1 → 0/25, summary lost people + palm sunset, gained shop interior + 2 cats; owner reviewed the sheet. Weight 0.25 → t34b, palm sunset still replaced. **Owner decision:** prompt aesthetic not scored (debug only), awkward-face penalty not applied; summary `animal` cap 1 and people minimum `min(4, ceil(N/3))` (prd 3.15.3). Eval t34c: summary identical to t33b, scene recall 1/25 and 5/25, median 164. Code review APPROVED (blend iter 1; final caps diff iter 1, code + tests in one pass). **Deferred tests:** summary people minimum at N = 1..3 with a people-rich pool.
 
 ## Task 35: core — variable length and quality floor
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 34
 **Files:**
 - EDIT: `packages/core/src/carousel/{select,summary}.ts`, `plan/buildPlan.ts` (+ tests); `apps/web` carousel-size label «до N фото»
 **Done when:** prd 3.16.5; floors calibrated and recorded; eval: slide counts 3–10, scene recall not lower.
+**Done (2026-12-08):** calibration on t34c rows (planning): `F_chapter` = P50 (P70 kept only 14/25 golden scenes above), `F_summary` = P90. Main-session decision: the summary widens by the next candidate in cover order until 3 slides (prd 3.16.5). Code review APPROVED iter 1 (MEDIUM: widening skips near-identical candidates — fixed in the main session), test review APPROVED iter 1. Eval t35: 9 carousels (two smallest chapters below 3 eligible → no carousel), slide counts 10/7/10×6/7, scene recall unchanged (1/25, 5/25), median rank 164. E2E synthetic trip: 9 photos/day, `FIRST_SEED = 19` (seed-tuned to current models). **Deferred:** UI to see/pick the alternates of a chapter without a carousel (also T33); tests — «до N фото» label and `review.noCarousel` text, comment on the widening expectation, explicit faces in explain.test, widening with candidates exhausted, E2E painter with a deterministic strong/weak group instead of seed luck; floors in the debug report.
 
 ## Task 36: core — order: strong start and end
 **Status:** TODO
@@ -466,6 +467,6 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 32 | analysis v3 | MVP-1.3 | 20 | DONE | 100% |
 | 33 | core: strangers | MVP-1.3 | 21 | DONE | 100% |
 | 34 | core: aesthetic v2 | MVP-1.3 | 21 | DONE | 100% |
-| 35 | core: length + floor | MVP-1.3 | 22 | TODO | 0% |
+| 35 | core: length + floor | MVP-1.3 | 22 | DONE | 100% |
 | 36 | core: order | MVP-1.3 | 23 | TODO | 0% |
-| | **TOTAL** | | | | **92%** |
+| | **TOTAL** | | | | **97%** |

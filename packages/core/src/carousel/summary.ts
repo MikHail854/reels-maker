@@ -16,6 +16,8 @@ import {
   SUMMARY_PEOPLE_MIN_POOL,
 } from '../quality/subject';
 import {
+  aboveFloor,
+  CAROUSEL_MIN_SLIDES,
   type CarouselCandidate,
   compareCover,
   distinctFromSlides,
@@ -84,40 +86,84 @@ function summaryPeopleMin(candidates: ReadonlyArray<CarouselCandidate>, n: numbe
 }
 
 /**
- * Summary slides (prd 3.7b.2–3.7b.7, prd 3.15.3): `N = min(carouselSize, candidates)`; cover =
- * global best kind-weighted cover score (tie → earliest); coverage pass (one best photo per
- * chapter that fits the kind caps — at most 1 food, 1 utility, 1 interior, 1 animal slide —
- * strongest chapters first, the weakest skipped when chapters outnumber `N − 1`); MMR fill (λ 0.6)
- * with the same kind caps and a per-chapter cap `ceil(N / chapterCount) + 1`, where
- * `chapterCount` = chapters that have candidates; when the kind caps leave the summary short,
- * the rest is filled ignoring them (per-chapter cap still honoured). When the per-chapter cap
- * leaves too few takeable candidates the summary has fewer than `N` slides. With ≥ 3 `people`
- * candidates, at least `min(4, ceil(N / 3))` people slides are swapped in (see `ensurePeople`).
- * No slide is near-identical to another (prd 3.16.2) in any pass; the summary is shorter than
- * `N` when too few distinct candidates remain. Order: cover first, then chronological.
+ * Summary eligible set (prd 3.16.5): candidates with `coverScore ≥ floor` (`F_summary`); when
+ * fewer than {@link CAROUSEL_MIN_SLIDES} pass, the top 3 candidates by cover score (tie → earliest).
+ */
+export function summaryEligible<T extends SummaryCandidate>(
+  candidates: ReadonlyArray<T>,
+  floor: number | null,
+): T[] {
+  const eligible = aboveFloor(candidates, floor);
+  if (eligible.length >= CAROUSEL_MIN_SLIDES) return eligible;
+  return [...candidates].sort(compareCover).slice(0, CAROUSEL_MIN_SLIDES);
+}
+
+/**
+ * Summary slides (prd 3.16.5, prd 3.7b.3–3.7b.7, prd 3.15.3): eligible = {@link summaryEligible}
+ * (`F_summary`, else the top 3); everything below works inside the eligible set only.
+ * `N = min(carouselSize, eligible)` (`carouselSize` is a maximum); cover = best kind-weighted cover
+ * score (tie → earliest); coverage pass (one best photo per chapter that has an eligible photo and
+ * fits the kind caps — at most 1 food, 1 utility, 1 interior, 1 animal slide — strongest chapters
+ * first, the weakest skipped when chapters outnumber `N − 1`); MMR fill (λ 0.6) with the same kind
+ * caps and a per-chapter cap `ceil(N / chapterCount) + 1`, where `chapterCount` = chapters that
+ * have eligible photos; when the kind caps leave the summary short, the rest is filled ignoring
+ * them (per-chapter cap still honoured). When the per-chapter cap leaves too few takeable
+ * candidates the summary has fewer than `N` slides. With ≥ 3 eligible `people` candidates, at
+ * least `min(4, ceil(N / 3))` people slides are swapped in (see `ensurePeople`). No slide is
+ * near-identical to another (prd 3.16.2) in any pass; the summary is shorter than `N` when too few
+ * distinct candidates remain. When that leaves fewer than 3 slides, the eligible set is widened by
+ * the next candidate in cover order (tie → earliest) and the selection re-run until it has 3 slides
+ * or the candidates run out (prd 3.16.5: the summary always has N ≥ 3; main-session decision); a
+ * summary with ≥ 3 slides is never widened. Order: cover first, then chronological.
  *
  * The ≥ 2 chapter-carousels condition (prd 3.7b.1) is checked by the caller.
  *
  * @param candidates kept photos of the whole trip minus uncleared suspects (prd 3.7b.3)
+ * @param floor `F_summary` (see `strengthFloor`); `null` = no floor
  * @returns slides in order; empty without candidates
  */
 export function selectSummaryCarousel<T extends SummaryCandidate>(
   candidates: ReadonlyArray<T>,
   carouselSize: number,
+  floor: number | null = null,
 ): T[] {
-  const cover = pickCover(candidates);
+  const eligible = summaryEligible(candidates, floor); // prd 3.16.5
+  let slides = selectFromEligible(eligible, carouselSize);
+  if (slides.length >= CAROUSEL_MIN_SLIDES) return slides;
+  // prd 3.16.5 (main-session decision): widen by the next candidate in cover order until 3 slides
+  const ranked = [...candidates].sort(compareCover);
+  for (let k = eligible.length + 1; k <= ranked.length; k++) {
+    // A weaker candidate near-identical to a current slide cannot add a slide: skip the re-run
+    // (bounds the cost when a large top set collapses to < 3 distinct photos).
+    const added = ranked[k - 1];
+    if (added === undefined || !distinctFromSlides(added, slides)) continue;
+    slides = selectFromEligible(ranked.slice(0, k), carouselSize);
+    if (slides.length >= CAROUSEL_MIN_SLIDES) break;
+  }
+  return slides;
+}
+
+/**
+ * Summary selection (prd 3.7b.3–3.7b.7, prd 3.15.3) inside `eligible`
+ * (see {@link selectSummaryCarousel}).
+ */
+function selectFromEligible<T extends SummaryCandidate>(
+  eligible: ReadonlyArray<T>,
+  carouselSize: number,
+): T[] {
+  const cover = pickCover(eligible);
   if (cover === undefined) return [];
-  const n = Math.min(carouselSize, candidates.length);
-  const covered = coveragePass(cover, candidates, n, SUMMARY_KIND_CAPS);
-  const chapterCount = new Set(candidates.map((c) => c.chapterIndex)).size;
+  const n = Math.min(carouselSize, eligible.length);
+  const covered = coveragePass(cover, eligible, n, SUMMARY_KIND_CAPS);
+  const chapterCount = new Set(eligible.map((c) => c.chapterIndex)).size;
   const cap = Math.ceil(n / chapterCount) + 1; // prd 3.7b.6
   const perChapter: CanTake<T> = (c, picked) =>
     picked.filter((p) => p.chapterIndex === c.chapterIndex).length < cap;
   const inSummary = new Set<T>(covered);
-  const pool = candidates.filter((c) => !inSummary.has(c));
+  const pool = eligible.filter((c) => !inSummary.has(c));
   const filled = mmrSelectCapped(covered, pool, n - covered.length, SUMMARY_KIND_CAPS, perChapter);
-  const min = summaryPeopleMin(candidates, n); // prd 3.15.3
-  const rest = ensurePeople(cover, [...covered.slice(1), ...filled], candidates, min, perChapter);
+  const min = summaryPeopleMin(eligible, n); // prd 3.15.3
+  const rest = ensurePeople(cover, [...covered.slice(1), ...filled], eligible, min, perChapter);
   return storyOrder(cover, rest);
 }
 

@@ -46,7 +46,7 @@ test.describe('happy path', () => {
     const slides = Number(
       await page.getByTestId('export-summary-slides').getAttribute('data-count'),
     );
-    expect(slides).toBeGreaterThanOrEqual(9); // ≥ 3 carousels × ≥ 3 slides
+    expect(slides).toBeGreaterThanOrEqual(9); // ≥ 3 carousels × ≥ 3 slides each (prd 3.16.5)
     const downloading = page.waitForEvent('download');
     await page.getByTestId('export-start').click();
     const download = await downloading;
