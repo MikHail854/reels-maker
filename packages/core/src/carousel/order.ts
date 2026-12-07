@@ -86,16 +86,37 @@ function extendsRun(placed: ReadonlyArray<CarouselCandidate>, c: CarouselCandida
 }
 
 /**
+ * Run-limit lookahead (prd 3.16.6, constraint (a)): `true` when, after placing `c`, every non-null
+ * kind K among the other `remaining` slides can still avoid a run of three:
+ * `ceil(count_K / ORDER_MAX_KIND_RUN) ≤ others_K + 1`, where `others_K` = remaining slides not of
+ * kind K (`null` kinds included). An approximation of real feasibility: it ignores a K run already
+ * ending at the boundary (the last placed slides, including `c`).
+ */
+function keepsRunsAvoidable(
+  remaining: ReadonlyArray<CarouselCandidate>,
+  c: CarouselCandidate,
+): boolean {
+  const left = remaining.filter((r) => r !== c);
+  const counts = new Map<string, number>();
+  for (const r of left) if (r.kind !== null) counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
+  for (const count of counts.values()) {
+    if (Math.ceil(count / ORDER_MAX_KIND_RUN) > left.length - count + 1) return false;
+  }
+  return true;
+}
+
+/**
  * Candidates for the next greedy slot (prd 3.16.6): those passing both soft constraints — (a) run
- * limit, (b) `similarity < 0.80` to the previous slide; else those passing (a); else those passing
- * (b); else all.
+ * limit (does not extend a run of {@link ORDER_MAX_KIND_RUN} and keeps runs avoidable for the
+ * remaining slides, see `keepsRunsAvoidable`), (b) `similarity < 0.80` to the previous slide; else
+ * those passing (a); else those passing (b); else all.
  */
 function nextPool<T extends CarouselCandidate>(
   placed: ReadonlyArray<T>,
   remaining: ReadonlyArray<T>,
 ): ReadonlyArray<T> {
   const prev = placed[placed.length - 1] as T;
-  const passA = remaining.filter((c) => !extendsRun(placed, c));
+  const passA = remaining.filter((c) => !extendsRun(placed, c) && keepsRunsAvoidable(remaining, c));
   const passB = (list: ReadonlyArray<T>) =>
     list.filter((c) => similarity(prev, c) < ORDER_MAX_ADJACENT_SIMILARITY);
   const both = passB(passA);
@@ -133,7 +154,8 @@ function pickNext<T extends CarouselCandidate>(
  * with `similarity < 0.80` to the cover (all when none; the strongest of that pool when no slide
  * of the other group is in it). Slots 3…N greedily left to right: max
  * `0.5·strength + 0.3·contrast + 0.2·colorFlow` vs the previous slide over the candidates that
- * pass the run limit (no third slide of one non-null kind in a row) and the 0.80 similarity skip
+ * pass the run limit (no third slide of one non-null kind in a row, nor a slide that would leave
+ * the remaining slides unable to avoid such a run) and the 0.80 similarity skip
  * vs the previous slide — falling back to the run limit only, then the similarity skip only, then
  * all; ties → earliest. Nothing is reserved for the end. The caller passes the picked cover so
  * later swaps (people minimum) never move it. Inputs are not mutated.

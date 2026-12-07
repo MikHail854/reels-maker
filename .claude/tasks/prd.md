@@ -359,7 +359,10 @@ recognition; carousel length 3–10.
    3. slots 3…N, greedy left to right: `argmax 0.5·strength + 0.3·contrast + 0.2·colorFlow`, where `contrast` = 1 when the slide's
       group differs from the previous slide, else 0; `colorFlow` = `1 − min(1, L1(hist_prev, hist) / 2)` over the 3.2.1 colour
       histograms (no histogram → 0.5). Two soft constraints filter the remaining slides, in this order of preference: (a) *run
-      limit* — a slide of the same `kind` (3.15.3; `null` never matches) as each of the two previous slides is skipped; (b) a slide
+      limit* — a slide of the same `kind` (3.15.3; `null` never matches) as each of the two previous slides is skipped; a slide is also
+      skipped when, after placing it, some kind K among the remaining slides could no longer avoid a run of three:
+      `ceil(count_K / 2) > others_K + 1` (`others_K` = remaining slides not of kind K, `null` kinds included; t36b showed the greedy
+      deferring all weak food to the end, where nothing was left to separate it); (b) a slide
       with `similarity ≥ 0.80` to the previous slide is skipped. Candidates passing both are used; else those passing (a); else
       those passing (b); else all.
    Ties → earliest. No slot is reserved for the end: the weaker slides go last.

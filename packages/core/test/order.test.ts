@@ -407,6 +407,62 @@ describe('orderSlides — slots 3…N', () => {
   });
 });
 
+describe('orderSlides — run-limit lookahead', () => {
+  /** `true` when some 3 consecutive slides share a non-null kind. */
+  function hasKindRunOfThree(list: ReadonlyArray<CarouselCandidate>): boolean {
+    return list.some(
+      (c, i) =>
+        i >= 2 && c.kind !== null && list[i - 1]?.kind === c.kind && list[i - 2]?.kind === c.kind,
+    );
+  }
+
+  // prd 3.16.6 (a): lookahead — eval t36b ended a chapter with food, food, food
+  it('pulls a weak food slide forward so three food slides never end the carousel', () => {
+    const k = (kind: CarouselCandidate['kind']) => ({ kind, kindFactor: 1 });
+    const slides = [
+      cand(0, { quality: 0.95, ...k('landscape') }),
+      cand(1, { quality: 0.9, ...k('city') }),
+      cand(2, { quality: 0.88, ...people }),
+      cand(3, { quality: 0.85, ...k('landscape') }),
+      cand(4, { quality: 0.82, ...k('city') }),
+      cand(5, { quality: 0.8 }),
+      cand(6, { quality: 0.78, ...people }),
+      cand(7, { quality: 0.3, ...food }),
+      cand(8, { quality: 0.29, ...food }),
+      cand(9, { quality: 0.28, ...food }),
+    ];
+
+    const ordered = orderSlides(slides);
+
+    expect(ordered).toHaveLength(10);
+    expect(hasKindRunOfThree(ordered)).toBe(false);
+    expect(ordered.findIndex((c) => c.kind === 'food')).toBeLessThan(7);
+  });
+
+  // prd 3.16.6: infeasible pool → fallback chain still orders every slide
+  it('orders every slide by strength when only food slides follow the cover', () => {
+    const slides = [
+      cand(0, { quality: 0.95, kind: 'city', kindFactor: 1 }),
+      ...[0.8, 0.7, 0.6, 0.5].map((q, i) => cand(1 + i, { quality: q, ...food })),
+    ];
+
+    expect(ids(orderSlides(slides))).toEqual(['p0', 'p1', 'p2', 'p3', 'p4']);
+  });
+
+  // prd 3.16.6: others_K includes null kinds
+  it('counts a slide without a kind as an other slide for the lookahead', () => {
+    const slides = [
+      cand(0, { quality: 0.95, kind: 'city', kindFactor: 1 }),
+      cand(1, { quality: 0.9, kind: 'city', kindFactor: 1 }),
+      cand(2, { quality: 0.85, kind: 'landscape', kindFactor: 1 }),
+      cand(3, { quality: 0.2 }),
+      ...[0.15, 0.14, 0.13].map((q, i) => cand(4 + i, { quality: q, ...food })),
+    ];
+
+    expect(ids(orderSlides(slides))).toEqual(['p0', 'p1', 'p2', 'p4', 'p3', 'p5', 'p6']);
+  });
+});
+
 describe('orderFromCover', () => {
   // prd 3.16.6: the picked cover stays in slot 1
   it('keeps the given cover first even when a rest slide is stronger', () => {

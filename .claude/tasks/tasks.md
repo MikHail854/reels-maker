@@ -426,7 +426,19 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Files:**
 - NEW: `packages/core/src/carousel/order.ts` (+ tests); EDIT `select.ts`, `summary.ts`
 **Done when:** prd 3.16.6; eval recorded; owner reviews the summary and two chapter carousels.
-**Status note (2026-12-08):** code review APPROVED iter 1, test review APPROVED iter 1. Eval t36: slide sets and covers identical to t35, metrics unchanged; before/after sheet `fixtures/private/eval/kemer/t36_order_before_after.png`. Gate: owner reviews the order. Observed: the weakest slides (often food) cluster just before the last slot. **Deferred:** MEDIUM import cycle `select.ts` ↔ `order.ts` (move cover/similarity helpers into `carousel/score.ts`); tests — slot N excluded from middle scoring, similarity exactly 0.80, summary contrast case, input not mutated, shared `cand`/`ids` test helpers.
+**Status note (2026-12-08):** code review APPROVED iter 1, test review APPROVED iter 1. Eval t36: slide sets and covers identical to t35, metrics unchanged; before/after sheet `fixtures/private/eval/kemer/t36_order_before_after.png`. Gate: owner reviews the order. Observed: the weakest slides (often food) cluster just before the last slot.
+**Rework (2026-12-08, owner review of t36):** no strong last slot; slot 2 = strongest of the other group (Instagram re-shows from slide 2); run limit — no 3 slides of one kind in a row (prd 3.16.6 rewritten). Cover choice split into T37. Rework code review APPROVED iter 1, test review APPROVED iter 1; lookahead follow-up (t36b ended a chapter with three food) APPROVED iter 1 (code + tests in one pass). Eval t36c: same slides and covers, longest same-kind run 2 in every carousel. Gate: owner looks at the new order and the cover row. **Deferred:** exact run feasibility including the trailing run (`count_K ≤ (2 − r) + 2·others_K`, needs a prd tweak); a mixed infeasible lookahead test; `as T` casts in order.ts → guards/comments; identity.test.ts 5 s perf limit flaky under parallel load. **Deferred:** MEDIUM import cycle `select.ts` ↔ `order.ts` (move cover/similarity helpers into `carousel/score.ts`); tests — slot N excluded from middle scoring, similarity exactly 0.80, summary contrast case, input not mutated, shared `cand`/`ids` test helpers.
+
+## Task 37: cover options
+**Status:** DONE
+**Depends on:** Task 36 (order of slots 2–5)
+**Files:**
+- EDIT: `packages/core/src/types/plan.ts` — `Carousel.coverOptions` (≤ 5 ids, default `[]`, version stays 1)
+- EDIT: `packages/core/src/plan/buildPlan.ts`, `plan/applyOverrides.ts` — fill and keep `coverOptions`
+- EDIT: `apps/web/src/components/CarouselEditor.tsx`, `apps/web/src/app/i18n/ru.ts` — row «Другие варианты обложки»
+- NEW: tests (core + web)
+**Done when:** prd 3.16.7; one tap on an option makes it the cover (same override as ★); the row hides when empty; lint/typecheck/test green.
+**Done (2026-12-08):** code review APPROVED iter 1 (batched with the T36 rework), test review APPROVED iter 1. SlideThumb got testId props so e2e `slide-open` still targets slides. **Deferred tests:** assert the group role + accessible name in the browser test.
 
 ---
 
@@ -470,4 +482,5 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 34 | core: aesthetic v2 | MVP-1.3 | 21 | DONE | 100% |
 | 35 | core: length + floor | MVP-1.3 | 22 | DONE | 100% |
 | 36 | core: order | MVP-1.3 | 23 | IN_REVIEW | 90% |
+| 37 | cover options | MVP-1.3 | 23 | DONE | 100% |
 | | **TOTAL** | | | | **97%** |

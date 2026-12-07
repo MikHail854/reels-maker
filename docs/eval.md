@@ -115,6 +115,7 @@ The eval also writes the full debug report next to `EVAL_OUT` as `<name>.rows.js
 | 2026-12-07 | T34c (shipped: LAION rank only + animal cap + people min 4; summary identical to t33b) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 11 |
 | 2026-12-08 | T35 (quality floor: chapters P50, summary P90; 3–10 slides) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 9 |
 | 2026-12-08 | T36 (order: strong start and end) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 9 |
+| 2026-12-08 | T36c (order: strong second slide, kind run limit with lookahead) + T37 cover options | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 9 |
 
 Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 395 kept; 102 chapter slides + 10 summary slides):
 - The summary is 7 food photos + 3 landscapes, no people — reproduces the owner's complaint.
@@ -145,3 +146,6 @@ After T36 (prd 3.16.6, t36): slide sets and covers identical to t35 in all 9 car
 strongest remaining slide last, people/scene alternating in the middle). Metrics unchanged by construction. Side effect seen on the
 before/after sheet: the weakest slides (often food) gather in the slots just before the last one, because the middle is filled greedily
 by strength.
+After the owner review of t36: no strong last slot; slot 2 = strongest of the other people/scene group (t36b), plus a run limit
+(no three slides of one kind in a row) with a lookahead (t36c) — t36b still ended one chapter with three food photos. t36c: same
+slide sets and covers as t35 in all 9 carousels, longest same-kind run 2 everywhere (t36b: 3 in two chapters).
