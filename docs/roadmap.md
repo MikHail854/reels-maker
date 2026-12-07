@@ -8,6 +8,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 |---|---|---|---|
 | 0 | Spikes: image I/O throughput, ML quality/speed | done | `.claude/tasks/prd.md`, `tasks.md` (T1–T3) |
 | MVP-1 | Trip culling → chapters → carousels per chapter + "Итоги поездки" (web) | done (2026-12-07; deploy pending Cloudflare secrets, perf in `docs/perf.md`) | `.claude/tasks/prd.md`, `tasks.md` (T4–T22) |
+| MVP-1.1–1.3 | Selection rework after the real-trip test: eval, subjects, strangers, floor, order, cover options | done (2026-12-08) | `.claude/tasks/prd.md` 3.14–3.16, `tasks.md` (T23–T37) |
 | MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
 | 4 | Editor and formats | backlog | below |

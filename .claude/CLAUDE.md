@@ -11,7 +11,7 @@ All processing is **in the browser**: no accounts, no server, files never leave 
 - Progress report: `.claude/tasks/report.html` (data: `report-data.js`)
 - All phases, product decisions, competitors: `docs/roadmap.md`
 - Skills/agents and the dev process (human-readable guide): `docs/ai-workflow.md`
-- Status: MVP-1 done (T1–T22, 2026-12-07). Deploy = Cloudflare Pages from CI (`docs/deploy.md`, needs secrets); perf vs prd §5 in `docs/perf.md`. Next: MVP-1 hardening sub-tasks (tasks.md T21 notes) or MVP-2.
+- Status: MVP-1 done (T1–T22, 2026-12-07); selection rework MVP-1.1–1.3 done (T23–T37, 2026-12-08, eval in `docs/eval.md`). Deploy = Cloudflare Pages from CI (`docs/deploy.md`, needs secrets); perf vs prd §5 in `docs/perf.md`. Next: MVP-1 hardening sub-tasks (tasks.md T21 notes) or MVP-2.
 
 ## Tech Stack
 TypeScript (strict, ESM) · pnpm workspaces + Turborepo · React 19 + Vite + Zustand + Tailwind · Web Workers + Comlink ·

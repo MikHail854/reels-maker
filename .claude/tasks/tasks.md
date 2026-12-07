@@ -421,13 +421,13 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-08):** calibration on t34c rows (planning): `F_chapter` = P50 (P70 kept only 14/25 golden scenes above), `F_summary` = P90. Main-session decision: the summary widens by the next candidate in cover order until 3 slides (prd 3.16.5). Code review APPROVED iter 1 (MEDIUM: widening skips near-identical candidates — fixed in the main session), test review APPROVED iter 1. Eval t35: 9 carousels (two smallest chapters below 3 eligible → no carousel), slide counts 10/7/10×6/7, scene recall unchanged (1/25, 5/25), median rank 164. E2E synthetic trip: 9 photos/day, `FIRST_SEED = 19` (seed-tuned to current models). **Deferred:** UI to see/pick the alternates of a chapter without a carousel (also T33); tests — «до N фото» label and `review.noCarousel` text, comment on the widening expectation, explicit faces in explain.test, widening with candidates exhausted, E2E painter with a deterministic strong/weak group instead of seed luck; floors in the debug report.
 
 ## Task 36: core — order: strong start and end
-**Status:** IN_REVIEW
+**Status:** DONE
 **Depends on:** Task 35
 **Files:**
 - NEW: `packages/core/src/carousel/order.ts` (+ tests); EDIT `select.ts`, `summary.ts`
 **Done when:** prd 3.16.6; eval recorded; owner reviews the summary and two chapter carousels.
 **Status note (2026-12-08):** code review APPROVED iter 1, test review APPROVED iter 1. Eval t36: slide sets and covers identical to t35, metrics unchanged; before/after sheet `fixtures/private/eval/kemer/t36_order_before_after.png`. Gate: owner reviews the order. Observed: the weakest slides (often food) cluster just before the last slot.
-**Rework (2026-12-08, owner review of t36):** no strong last slot; slot 2 = strongest of the other group (Instagram re-shows from slide 2); run limit — no 3 slides of one kind in a row (prd 3.16.6 rewritten). Cover choice split into T37. Rework code review APPROVED iter 1, test review APPROVED iter 1; lookahead follow-up (t36b ended a chapter with three food) APPROVED iter 1 (code + tests in one pass). Eval t36c: same slides and covers, longest same-kind run 2 in every carousel. Gate: owner looks at the new order and the cover row. **Deferred:** exact run feasibility including the trailing run (`count_K ≤ (2 − r) + 2·others_K`, needs a prd tweak); a mixed infeasible lookahead test; `as T` casts in order.ts → guards/comments; identity.test.ts 5 s perf limit flaky under parallel load. **Deferred:** MEDIUM import cycle `select.ts` ↔ `order.ts` (move cover/similarity helpers into `carousel/score.ts`); tests — slot N excluded from middle scoring, similarity exactly 0.80, summary contrast case, input not mutated, shared `cand`/`ids` test helpers.
+**Rework (2026-12-08, owner review of t36):** no strong last slot; slot 2 = strongest of the other group (Instagram re-shows from slide 2); run limit — no 3 slides of one kind in a row (prd 3.16.6 rewritten). Cover choice split into T37. Rework code review APPROVED iter 1, test review APPROVED iter 1; lookahead follow-up (t36b ended a chapter with three food) APPROVED iter 1 (code + tests in one pass). Eval t36c: same slides and covers, longest same-kind run 2 in every carousel. Owner gate passed 2026-12-08 («гораздо лучше»). **Deferred:** exact run feasibility including the trailing run (`count_K ≤ (2 − r) + 2·others_K`, needs a prd tweak); a mixed infeasible lookahead test; `as T` casts in order.ts → guards/comments; identity.test.ts 5 s perf limit flaky under parallel load. **Deferred:** MEDIUM import cycle `select.ts` ↔ `order.ts` (move cover/similarity helpers into `carousel/score.ts`); tests — slot N excluded from middle scoring, similarity exactly 0.80, summary contrast case, input not mutated, shared `cand`/`ids` test helpers.
 
 ## Task 37: cover options
 **Status:** DONE
@@ -481,6 +481,6 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 33 | core: strangers | MVP-1.3 | 21 | DONE | 100% |
 | 34 | core: aesthetic v2 | MVP-1.3 | 21 | DONE | 100% |
 | 35 | core: length + floor | MVP-1.3 | 22 | DONE | 100% |
-| 36 | core: order | MVP-1.3 | 23 | IN_REVIEW | 90% |
+| 36 | core: order | MVP-1.3 | 23 | DONE | 100% |
 | 37 | cover options | MVP-1.3 | 23 | DONE | 100% |
-| | **TOTAL** | | | | **97%** |
+| | **TOTAL** | | | | **100%** |
