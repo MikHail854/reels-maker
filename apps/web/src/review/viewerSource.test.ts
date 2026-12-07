@@ -20,11 +20,15 @@ const PLAN: Pick<TripPlan, 'chapters' | 'summary' | 'suspects'> = {
       dateTo: 0,
       itemIds: ['a', 'b', 'c', 's'],
       videoIds: [],
-      carousel: { coverId: 'b', slides: [slide('b'), slide('a')] },
+      carousel: { coverOptions: [], coverId: 'b', slides: [slide('b'), slide('a')] },
       alternates: ['c'],
     },
   ],
-  summary: { title: 'Итоги', carousel: { coverId: 'a', slides: [slide('a')] }, alternates: ['b'] },
+  summary: {
+    title: 'Итоги',
+    carousel: { coverOptions: [], coverId: 'a', slides: [slide('a')] },
+    alternates: ['b'],
+  },
   suspects: [{ itemId: 's', reason: 'document' }],
 };
 

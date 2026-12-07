@@ -37,6 +37,9 @@ type SlideThumbProps = {
   /** Accessible name of the button (e.g. «Слайд 2 из 10»). */
   readonly label: string;
   readonly onOpen: () => void;
+  /** Test ids of the button and its canvas (defaults: `slide-open`, `slide-canvas`). */
+  readonly testId?: string;
+  readonly canvasTestId?: string;
 };
 
 /**
@@ -44,7 +47,14 @@ type SlideThumbProps = {
  * framing, colour and look LUT as the exported JPEG. Re-renders only when the slide content or the
  * look changes (not on unrelated plan edits). Clicking opens the full-screen preview (prd 3.11.5).
  */
-export function SlideThumb({ slide, look, label, onOpen }: SlideThumbProps) {
+export function SlideThumb({
+  slide,
+  look,
+  label,
+  onOpen,
+  testId = 'slide-open',
+  canvasTestId = 'slide-canvas',
+}: SlideThumbProps) {
   const service = useMediaService();
   const slideKey = JSON.stringify(slide);
   const load = useMemo<BitmapLoader | null>(() => {
@@ -58,9 +68,9 @@ export function SlideThumb({ slide, look, label, onOpen }: SlideThumbProps) {
       onClick={onOpen}
       aria-label={label}
       className={TILE_BUTTON}
-      data-testid="slide-open"
+      data-testid={testId}
     >
-      <LazyImage load={load} className="block aspect-[4/5] w-full" testId="slide-canvas" />
+      <LazyImage load={load} className="block aspect-[4/5] w-full" testId={canvasTestId} />
     </button>
   );
 }

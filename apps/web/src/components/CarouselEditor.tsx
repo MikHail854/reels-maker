@@ -1,8 +1,9 @@
 import type { Carousel, Look } from '@trip-pack/core';
-import { type DragEvent, useState } from 'react';
+import { type DragEvent, useId, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
+import { visibleCoverOptions } from '../review/coverOptions';
 import { type CarouselKey, moveSlide, removeSlide, setCover, setSlideMode } from '../review/edits';
 import { SlideThumb } from './SlideThumb';
 
@@ -21,8 +22,9 @@ type CarouselEditorProps = {
 
 /**
  * Carousel editor (prd 3.11.2): a swipeable row of slides rendered like the export (prd 3.11.1);
- * per slide: move left/right (keyboard alternative to drag), set cover, crop/fit, replace from the
- * alternates, remove. Slides can also be reordered by drag and drop (pointer devices).
+ * above it, the «Другие варианты обложки» row (prd 3.16.7: one tap = the same override as ★,
+ * hidden when empty); per slide: move left/right (keyboard alternative to drag), set cover,
+ * crop/fit, replace from the alternates, remove. Slides can also be reordered by drag and drop (pointer devices).
  */
 export function CarouselEditor({
   carouselKey,
@@ -35,6 +37,8 @@ export function CarouselEditor({
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const order = carousel.slides.map((s) => s.itemId);
   const total = order.length;
+  const coverOptions = visibleCoverOptions(carousel);
+  const coverOptionsLabelId = useId();
 
   const move = (from: number, to: number): void => {
     setOverrides((o) => moveSlide(o, carouselKey, order, from, to));
@@ -46,8 +50,49 @@ export function CarouselEditor({
     setDragFrom(null);
   };
 
+  const makeCover = (itemId: string): void => {
+    setOverrides((o) => setCover(o, carouselKey, order, itemId));
+  };
+
   return (
     <div className="flex flex-col gap-1">
+      {coverOptions.length > 0 && (
+        <div
+          role="group"
+          aria-labelledby={coverOptionsLabelId}
+          className="flex flex-col gap-1"
+          data-testid="cover-options"
+        >
+          <p id={coverOptionsLabelId} className="text-xs text-neutral-600">
+            {t('review.coverOptions')}
+          </p>
+          <ul className="flex gap-2 overflow-x-auto pb-1">
+            {coverOptions.map(({ itemId, index }) => {
+              const slide = carousel.slides[index];
+              if (slide === undefined) return null;
+              return (
+                <li
+                  key={itemId}
+                  className="w-13 shrink-0"
+                  data-testid="cover-option"
+                  data-item-id={itemId}
+                >
+                  <SlideThumb
+                    slide={slide}
+                    look={look}
+                    label={t('review.coverOption', { n: index + 1 })}
+                    onOpen={() => {
+                      makeCover(itemId);
+                    }}
+                    testId="cover-option-set"
+                    canvasTestId="cover-option-canvas"
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       <ol
         className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2"
         aria-label={t('review.carousel', { n: total })}
@@ -127,7 +172,7 @@ export function CarouselEditor({
                   className={ICON_BUTTON}
                   disabled={index === 0}
                   onClick={() => {
-                    setOverrides((o) => setCover(o, carouselKey, order, slide.itemId));
+                    makeCover(slide.itemId);
                   }}
                   aria-label={t('review.slide.setCover')}
                   title={t('review.slide.setCover')}

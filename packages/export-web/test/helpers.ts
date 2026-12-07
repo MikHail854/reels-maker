@@ -60,7 +60,11 @@ function chapter(spec: ChapterSpec, index: number): Chapter {
     carousel:
       slides.length === 0
         ? null
-        : { coverId: slides[0] as string, slides: slides.map((id) => cropSlide(id)) },
+        : {
+            coverId: slides[0] as string,
+            slides: slides.map((id) => cropSlide(id)),
+            coverOptions: slides.slice(0, 5),
+          },
     alternates: [],
   };
 }
@@ -83,6 +87,7 @@ export function makePlan(
           carousel: {
             coverId: summarySlides[0] as string,
             slides: summarySlides.map((id) => fitSlide(id)),
+            coverOptions: summarySlides.slice(0, 5),
           },
           alternates: [],
         };

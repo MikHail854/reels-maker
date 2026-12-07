@@ -24,6 +24,7 @@ import {
   summaryAlternates,
   summaryTitle,
 } from '../carousel/summary';
+import { COVER_OPTIONS_MAX } from '../constants';
 import { findNearDuplicates, type NearDuplicate } from '../dedupe/nearDup';
 import { compareCaptureOrder } from '../ingest/limit';
 import { classifyJunk } from '../junk/junkRules';
@@ -404,13 +405,19 @@ function tripFloors(ctx: Context, drafts: ReadonlyArray<ChapterDraft>): Floors {
   };
 }
 
+/**
+ * Carousel of `ids` in their automatic order; `coverOptions` = the first
+ * {@link COVER_OPTIONS_MAX} slide ids of that order (prd 3.16.7).
+ */
 function toCarousel(ctx: Context, ids: ReadonlyArray<string>): Carousel | null {
   const slides = ids.flatMap((id) => {
     const s = ctx.states.get(id);
     return s === undefined ? [] : [buildSlide(s.photo)];
   });
   const first = slides[0];
-  return first === undefined ? null : { coverId: first.itemId, slides };
+  if (first === undefined) return null;
+  const coverOptions = slides.slice(0, COVER_OPTIONS_MAX).map((s) => s.itemId); // prd 3.16.7
+  return { coverId: first.itemId, slides, coverOptions };
 }
 
 /**

@@ -61,7 +61,9 @@ function withChapter(plan: TripPlan, index: number, patch: Partial<Chapter>): Tr
 
 /** Plan whose first chapter's carousel is the single `slide`. */
 function withSingleSlide(slide: Slide): TripPlan {
-  return withChapter(makePlan(), 0, { carousel: { coverId: slide.itemId, slides: [slide] } });
+  return withChapter(makePlan(), 0, {
+    carousel: { coverOptions: [], coverId: slide.itemId, slides: [slide] },
+  });
 }
 
 function firstChapter(plan: TripPlan): Chapter {
@@ -101,7 +103,11 @@ describe('tripPlanSchema — valid plans', () => {
   it('accepts a fit slide when its crop is the full frame', () => {
     const chapter = firstChapter(makePlan());
     const plan = withChapter(makePlan(), 0, {
-      carousel: { coverId: 'ch1-p1', slides: [makeFitSlide('ch1-p1'), makeSlide('ch1-p2')] },
+      carousel: {
+        coverOptions: [],
+        coverId: 'ch1-p1',
+        slides: [makeFitSlide('ch1-p1'), makeSlide('ch1-p2')],
+      },
       alternates: chapter.itemIds.slice(2),
     });
 
@@ -255,7 +261,11 @@ describe('tripPlanSchema — carousels', () => {
   // prd 2.3
   it('rejects the plan when coverId differs from the first slide', () => {
     const plan = withChapter(makePlan(), 0, {
-      carousel: { coverId: 'ch1-p2', slides: [makeSlide('ch1-p1'), makeSlide('ch1-p2')] },
+      carousel: {
+        coverOptions: [],
+        coverId: 'ch1-p2',
+        slides: [makeSlide('ch1-p1'), makeSlide('ch1-p2')],
+      },
     });
 
     expect(planIssues(plan)).toContain('coverId must equal slides[0].itemId');
@@ -263,7 +273,9 @@ describe('tripPlanSchema — carousels', () => {
 
   // prd 2.3
   it('rejects the plan when a carousel has no slides', () => {
-    const plan = withChapter(makePlan(), 0, { carousel: { coverId: 'ch1-p1', slides: [] } });
+    const plan = withChapter(makePlan(), 0, {
+      carousel: { coverOptions: [], coverId: 'ch1-p1', slides: [] },
+    });
 
     expect(planIssueKeys(plan)).toContain('chapters.0.carousel.slides: too_small');
   });
@@ -271,7 +283,11 @@ describe('tripPlanSchema — carousels', () => {
   // prd 2.3
   it('rejects the plan when slide itemIds repeat within a carousel', () => {
     const plan = withChapter(makePlan(), 0, {
-      carousel: { coverId: 'ch1-p1', slides: [makeSlide('ch1-p1'), makeSlide('ch1-p1')] },
+      carousel: {
+        coverOptions: [],
+        coverId: 'ch1-p1',
+        slides: [makeSlide('ch1-p1'), makeSlide('ch1-p1')],
+      },
     });
 
     expect(planIssues(plan)).toContain('carousel slide itemIds must be unique');
@@ -280,7 +296,11 @@ describe('tripPlanSchema — carousels', () => {
   // prd 2.3
   it('rejects the plan when a chapter slide is not a kept photo of that chapter', () => {
     const plan = withChapter(makePlan(), 0, {
-      carousel: { coverId: 'ch1-p1', slides: [makeSlide('ch1-p1'), makeSlide('ch2-p1')] },
+      carousel: {
+        coverOptions: [],
+        coverId: 'ch1-p1',
+        slides: [makeSlide('ch1-p1'), makeSlide('ch2-p1')],
+      },
     });
 
     expect(planIssues(plan)).toContain('carousel slide must be a kept photo of its chapter');

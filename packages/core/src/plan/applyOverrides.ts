@@ -103,7 +103,9 @@ function editCarousel(
   const slideIds = new Set(w.slides.map((s) => s.itemId));
   const alts = [...new Set(w.alternates)].filter((id) => !slideIds.has(id));
   const coverId = w.slides[0]?.itemId ?? carousel.coverId;
-  return { carousel: { coverId, slides: w.slides }, alternates: alts.slice(0, maxAlternates) };
+  // prd 3.16.7: coverOptions record the automatic order and survive every edit.
+  const edited = { coverId, slides: w.slides, coverOptions: carousel.coverOptions };
+  return { carousel: edited, alternates: alts.slice(0, maxAlternates) };
 }
 
 function editChapter(chapter: Chapter, o: CarouselOverride | undefined, ctx: EditContext): Chapter {

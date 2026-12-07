@@ -126,6 +126,8 @@ export const ru = {
   'review.slide.left': 'Сдвинуть влево',
   'review.slide.right': 'Сдвинуть вправо',
   'review.slide.setCover': 'Сделать обложкой',
+  'review.coverOptions': 'Другие варианты обложки', // prd 3.16.7
+  'review.coverOption': 'Сделать обложкой: слайд {n}', // prd 3.16.7
   'review.slide.fit': 'Целиком с размытым фоном',
   'review.slide.toFit': 'Показать целиком с размытым фоном',
   'review.slide.toCrop': 'Кадрировать 4:5',

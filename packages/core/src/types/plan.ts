@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  COVER_OPTIONS_MAX,
   EXPOSURE_GAIN_MAX,
   EXPOSURE_GAIN_MIN,
   SUMMARY_ALTERNATES_MAX,
@@ -73,11 +74,17 @@ export const slideSchema = z
     path: ['crop'],
   });
 
-/** Carousel (prd 2.3): `slides[0]` is the cover, so `coverId === slides[0].itemId`; ids unique. */
+/**
+ * Carousel (prd 2.3): `slides[0]` is the cover, so `coverId === slides[0].itemId`; ids unique.
+ * `coverOptions` (prd 3.16.7) = the first ≤ {@link COVER_OPTIONS_MAX} slide ids of the automatic
+ * order, unique, default `[]` (older persisted shapes parse). They are not required to be current
+ * slides: user overrides may remove slides, and the UI filters the options.
+ */
 export const carouselSchema = z
   .object({
     coverId: itemIdSchema,
     slides: z.array(slideSchema).min(1),
+    coverOptions: z.array(itemIdSchema).max(COVER_OPTIONS_MAX).default([]),
   })
   .superRefine((c, ctx) => {
     if (c.slides[0]?.itemId !== c.coverId) {
@@ -92,6 +99,12 @@ export const carouselSchema = z
       ctx,
       ['slides'],
       'carousel slide itemIds must be unique',
+    );
+    addDuplicateIssues(
+      c.coverOptions,
+      ctx,
+      ['coverOptions'],
+      'carousel coverOptions must be unique', // prd 3.16.7
     );
   });
 

@@ -55,6 +55,9 @@ export const GEO_COUNTRY_FALLBACK_KM = 300; // prd 3.10
 /** Maximum alternates of the trip summary carousel. */
 export const SUMMARY_ALTERNATES_MAX = 30; // prd 3.7b.9
 
+/** Maximum `Carousel.coverOptions`: the first slides of the automatic order. */
+export const COVER_OPTIONS_MAX = 5; // prd 3.16.7
+
 /** Length of the colour histogram in `ItemFeatures.hist`. */
 export const HIST_BINS = 64; // prd 2.2
 

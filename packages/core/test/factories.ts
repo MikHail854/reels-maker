@@ -8,6 +8,7 @@ import {
   ANALYSIS_VERSION,
   type Carousel,
   type Chapter,
+  COVER_OPTIONS_MAX,
   FULL_FRAME,
   HIST_BINS,
   type ExcludedItem,
@@ -233,11 +234,15 @@ export function makeFitSlide(itemId: string): Slide {
   return makeSlide(itemId, { mode: 'fit', crop: FULL_FRAME });
 }
 
-/** Carousel of `itemIds` in the given order; the first id is the cover. */
+/**
+ * Carousel of `itemIds` in the given order; the first id is the cover and `coverOptions` are the
+ * first ids, as `buildPlan` fills them (prd 3.16.7).
+ */
 export function makeCarousel(itemIds: ReadonlyArray<string>): Carousel {
   const [coverId] = itemIds;
   if (coverId === undefined) throw new Error('makeCarousel: at least one item is required');
-  return { coverId, slides: itemIds.map((id) => makeSlide(id)) };
+  const coverOptions = [...new Set(itemIds)].slice(0, COVER_OPTIONS_MAX);
+  return { coverId, slides: itemIds.map((id) => makeSlide(id)), coverOptions };
 }
 
 /**

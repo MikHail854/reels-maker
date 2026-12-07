@@ -68,7 +68,7 @@ const PLAN: TripPlan = {
       dateTo: ITEMS[4]?.capturedAt ?? 0,
       itemIds: ['a', 'b', 'c', 'd', 'e'],
       videoIds: [],
-      carousel: { coverId: 'a', slides: ['a', 'b', 'c'].map(slide) },
+      carousel: { coverOptions: [], coverId: 'a', slides: ['a', 'b', 'c'].map(slide) },
       alternates: ['d', 'e'],
     },
   ],

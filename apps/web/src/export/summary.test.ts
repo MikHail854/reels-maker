@@ -24,7 +24,11 @@ function chapter(id: string, photos: string[], videos: string[], slides: number)
     carousel:
       slides === 0
         ? null
-        : { coverId: photos[0] ?? '', slides: photos.slice(0, slides).map(slide) },
+        : {
+            coverOptions: [],
+            coverId: photos[0] ?? '',
+            slides: photos.slice(0, slides).map(slide),
+          },
     alternates: [],
   };
 }
@@ -43,7 +47,7 @@ function plan(): TripPlan {
     ],
     summary: {
       title: 'Итоги',
-      carousel: { coverId: 'a1', slides: [slide('a1'), slide('b1')] },
+      carousel: { coverOptions: [], coverId: 'a1', slides: [slide('a1'), slide('b1')] },
       alternates: [],
     },
     excluded: [{ itemId: 'x', reason: 'blurry' }],
