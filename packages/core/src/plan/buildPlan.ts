@@ -109,6 +109,8 @@ export type PhotoTerms = {
   readonly aesthetic: number | null;
   /** Raw LAION score as stored in the features (prd 3.15.1). */
   readonly aestheticRaw: number | null;
+  /** Prompt aesthetic 0..1 as stored (prd 3.16.4); debug/eval only until T34 picks the input. */
+  readonly aestheticPrompt: number | null;
   /** Subject softmax (prd 3.15.1). */
   readonly subject: SubjectScores | null;
   /** Raw max tile sharpness (prd 3.15.1). */
@@ -121,6 +123,8 @@ export type PhotoTerms = {
   readonly smile: number | null;
   /** 0..1, `null` without faces. */
   readonly eyesOpen: number | null;
+  /** 0..1, `null` without faces (prd 3.16.4); debug/eval only until T34. */
+  readonly jawOpen: number | null;
   /** Subject kind (prd 3.15.3), `null` without subject scores and qualifying faces. */
   readonly subjectKind: SubjectKind | null;
   /** Penalty factor of `subjectKind` applied to cover and MMR quality (prd 3.15.3); 1 for `null`. */
@@ -166,6 +170,7 @@ export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem
         colorfulness: f?.colorfulness ?? null,
         aesthetic,
         aestheticRaw: f?.aesthetic ?? null,
+        aestheticPrompt: f?.aestheticPrompt ?? null,
         subject: f?.subject ?? null,
         sharpnessTileMax: f?.sharpnessTileMax ?? null,
         face: faceTerm(faces),
@@ -173,6 +178,7 @@ export function photoScorer(photos: ReadonlyArray<PhotoItem>): (photo: PhotoItem
         faceCount: faces?.count ?? null,
         smile: hasFace ? faces.smile : null,
         eyesOpen: hasFace ? faces.eyesOpen : null,
+        jawOpen: hasFace ? faces.jawOpen : null,
         subjectKind: kind,
         kindFactor: factor,
       },

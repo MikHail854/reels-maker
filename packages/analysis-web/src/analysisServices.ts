@@ -17,7 +17,10 @@ import {
   expectedEmbeddingIdentity,
   FACE_DETECTOR_FULL_RANGE,
   FACE_LANDMARKER_V1,
+  faceIdentityModelTag,
   faceModelIdentity,
+  facesIdentity,
+  SFACE_FP32,
 } from './models';
 import type { PoolSizeEnv } from './pool';
 
@@ -63,6 +66,9 @@ export function createAnalysisServices(options: AnalysisServicesOptions): Analys
 export function expectedModelIdentities(assets: MlAssetsInput): ModelIdentities {
   return {
     embedding: expectedEmbeddingIdentity(assets),
-    faces: faceModelIdentity(FACE_DETECTOR_FULL_RANGE, FACE_LANDMARKER_V1),
+    faces: facesIdentity(
+      faceModelIdentity(FACE_DETECTOR_FULL_RANGE, FACE_LANDMARKER_V1),
+      faceIdentityModelTag(SFACE_FP32),
+    ),
   };
 }

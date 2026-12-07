@@ -6,15 +6,24 @@
 import { AppError } from '@trip-pack/core';
 
 /**
+ * `details.asset` of face-identity-model warnings (analysis-web `SFACE_FP32.id`,
+ * `sface-2021dec`; prd 3.16.3): faces are still used, only strangers are not told apart.
+ * Checked before {@link FACE_ASSET}, which it would match too.
+ */
+const IDENTITY_ASSET = /^sface/i;
+
+/**
  * `details.asset` of face-model warnings (analysis-web: `'faces'`, the detector
  * `blaze-face-full-range`, the landmarker `face-landmarker`); every other asset is the embedding.
  */
 const FACE_ASSET = /face/i;
 
 /** The model an `E_MODEL_LOAD_FAILED` warning is about. */
-export function modelKindOf(error: AppError): 'faces' | 'embedding' {
+export function modelKindOf(error: AppError): 'identity' | 'faces' | 'embedding' {
   const asset = error.details?.['asset'];
-  return typeof asset === 'string' && FACE_ASSET.test(asset) ? 'faces' : 'embedding';
+  if (typeof asset !== 'string') return 'embedding';
+  if (IDENTITY_ASSET.test(asset)) return 'identity';
+  return FACE_ASSET.test(asset) ? 'faces' : 'embedding';
 }
 
 /** Dedupe key of a warning: one entry per code and message variant. */

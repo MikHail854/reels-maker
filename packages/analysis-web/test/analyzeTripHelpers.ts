@@ -218,6 +218,7 @@ export const ML: MlFeatures = {
     animal: 0.01,
   },
   aesthetic: 5.0,
+  aestheticPrompt: 0.55,
 };
 
 /** One face, as a ready face client returns it. */
@@ -226,6 +227,8 @@ export const ONE_FACE: Faces = {
   boxes: [{ x: 0.4, y: 0.3, w: 0.2, h: 0.3 }],
   smile: 0.8,
   eyesOpen: 1,
+  jawOpen: 0.2,
+  identities: [null],
 };
 
 /** Behaviour of a fake model client. */

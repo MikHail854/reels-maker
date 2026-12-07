@@ -14,6 +14,19 @@ export type SubjectSet = {
   readonly dim: number;
 };
 
+/**
+ * Aesthetic prompt text embeddings (`prompts.json` `aestheticPrompts` + `aestheticEmbeddings`,
+ * prd 3.16.4): one L2-normalized vector per prompt, the good prompts first.
+ */
+export type AestheticPromptSet = {
+  readonly logitScale: number;
+  /** Prompt-major matrix `(goodCount + badCount) × dim`; rows `0..goodCount−1` are the good set. */
+  readonly vectors: Float32Array;
+  readonly goodCount: number;
+  readonly badCount: number;
+  readonly dim: number;
+};
+
 /** Zero-shot label text embeddings (parsed `prompts.json`, see `assets.ts`). */
 export type PromptSet = {
   readonly modelId: string;
@@ -25,6 +38,8 @@ export type PromptSet = {
   readonly dim: number;
   /** Subject labels (prd 3.15.1), scored by an independent softmax. */
   readonly subjects: SubjectSet;
+  /** Aesthetic prompt sets (prd 3.16.4), scored by a third, independent softmax. */
+  readonly aesthetic: AestheticPromptSet;
   readonly version: number;
   /** sha256 of the prompt source the centroids were built from. */
   readonly sha256: string;
@@ -121,4 +136,20 @@ export function subjectScores(embedding: Float32Array, set: SubjectSet): Subject
  */
 export function aestheticScore(embedding: Float32Array, head: AestheticHead): number {
   return dot(head.weights, embedding, 0, head.weights.length) + head.bias;
+}
+
+/**
+ * Prompt aesthetic 0..1 (prd 3.16.4): `softmax(logitScale · cos(embedding, prompt))` over every
+ * good and bad prompt vector, summed over the good prompts.
+ */
+export function aestheticPromptScore(embedding: Float32Array, set: AestheticPromptSet): number {
+  const count = set.goodCount + set.badCount;
+  const probs = softmax(
+    Array.from(
+      { length: count },
+      (_, i) => set.logitScale * dot(embedding, set.vectors, i * set.dim, set.dim),
+    ),
+  );
+  const good = probs.slice(0, set.goodCount).reduce((a, b) => a + b, 0);
+  return Math.min(1, Math.max(0, good));
 }

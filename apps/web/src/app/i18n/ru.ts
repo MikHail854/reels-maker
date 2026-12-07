@@ -27,6 +27,8 @@ export const ru = {
   'error.E_NO_VALID_MEDIA': 'Нет подходящих фото и видео',
   'error.E_MODEL_LOAD_FAILED': 'ИИ-модель недоступна — отбор будет проще',
   'error.E_MODEL_LOAD_FAILED.faces': 'Модель лиц недоступна — лица не учитываются',
+  'error.E_MODEL_LOAD_FAILED.identity':
+    'Модель узнавания людей недоступна — случайные люди в кадре не распознаются',
   'error.E_STORAGE_QUOTA': 'Не хватает места для кэша — повторный анализ будет дольше',
   'error.E_STORAGE_QUOTA.quota': 'Не хватает места для кэша — повторный анализ будет дольше',
   'error.E_STORAGE_QUOTA.unavailable':
@@ -246,8 +248,10 @@ export const ru = {
     'Распознавание содержания фото (скриншоты, документы, похожие кадры). Карточка модели называет «развёрнутое использование» вне рамок — это не часть лицензии MIT; решение будет пересмотрено до публичного запуска.',
   'about.notice.aesthetic': 'Оценка привлекательности кадра.',
   'about.notice.faces': 'Поиск лиц, улыбок и открытых глаз.',
+  'about.notice.sface':
+    'Узнавание участников поездки по лицам — только на устройстве, данные лиц не покидают браузер и не попадают в экспорт.',
   'about.notice.mediapipe': 'Среда выполнения моделей лиц (с файлом NOTICE пакета).',
-  'about.notice.onnx': 'Среда выполнения модели CLIP.',
+  'about.notice.onnx': 'Среда выполнения моделей CLIP и SFace.',
   'about.notice.libheif':
     'Чтение HEIC там, где браузер не умеет. Загружается отдельным модулем; исходный код и тексты лицензий — по ссылкам.',
   'about.notice.luts': 'Цветовые стили — собственная работа, общественное достояние.',
@@ -304,10 +308,13 @@ export function errorText(error: AppError): string {
   switch (error.code) {
     case 'E_TOO_MANY_FILES':
       return t('error.E_TOO_MANY_FILES', { n: detail(error, 'total') ?? '?' });
-    case 'E_MODEL_LOAD_FAILED':
-      return modelKindOf(error) === 'faces'
+    case 'E_MODEL_LOAD_FAILED': {
+      const kind = modelKindOf(error);
+      if (kind === 'identity') return t('error.E_MODEL_LOAD_FAILED.identity'); // prd 3.16.3
+      return kind === 'faces'
         ? t('error.E_MODEL_LOAD_FAILED.faces')
         : t('error.E_MODEL_LOAD_FAILED');
+    }
     case 'E_STORAGE_QUOTA': {
       const key = `error.E_STORAGE_QUOTA.${detail(error, 'reason') ?? ''}`;
       return t(hasKey(key) ? key : 'error.E_STORAGE_QUOTA');

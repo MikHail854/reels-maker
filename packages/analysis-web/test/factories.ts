@@ -3,7 +3,7 @@
  * Every builder returns `itemFeaturesSchema`-valid data; pass overrides for the fields a test
  * cares about.
  */
-import { ANALYSIS_VERSION, HIST_BINS, type ItemFeatures } from '@trip-pack/core';
+import { ANALYSIS_VERSION, FACE_IDENTITY_DIM, HIST_BINS, type ItemFeatures } from '@trip-pack/core';
 
 /** Largest unsigned 64-bit dHash. */
 export const DHASH_MAX = (1n << 64n) - 1n;
@@ -13,6 +13,11 @@ export function hist(seed = 1): Float32Array {
   return Float32Array.from({ length: HIST_BINS }, (_, i) => ((i * seed) % 7) / 97 + 1e-7 * i);
 }
 
+/** A 128-d L2-normalised face identity (prd 3.16.3). */
+export const IDENTITY: ReadonlyArray<number> = Array.from({ length: FACE_IDENTITY_DIM }, (_, i) =>
+  i === 0 ? 0.6 : i === 1 ? 0.8 : 0,
+);
+
 /** Tier-1-only features (tier-2 fields null). */
 export function tier1(overrides: Partial<ItemFeatures> = {}): ItemFeatures {
   return {
@@ -21,6 +26,7 @@ export function tier1(overrides: Partial<ItemFeatures> = {}): ItemFeatures {
     hist: hist(),
     embedding: Float32Array.from([0.6, 0.8, 0, -0.1234567]),
     aesthetic: 5.4321,
+    aestheticPrompt: 0.625,
     zeroShot: { travel: 0.7, screenshot: 0.1, document: 0.1, accidental: 0.1 },
     subject: {
       people: 0.3,
@@ -48,7 +54,14 @@ export function tier2(overrides: Partial<ItemFeatures> = {}): ItemFeatures {
     sharpnessTileMax: 2345.5,
     exposure: 0.83,
     colorfulness: 0.27,
-    faces: { count: 1, boxes: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }], smile: 0.9, eyesOpen: 1 },
+    faces: {
+      count: 1,
+      boxes: [{ x: 0.1, y: 0.2, w: 0.3, h: 0.4 }],
+      smile: 0.9,
+      eyesOpen: 1,
+      jawOpen: 0.25,
+      identities: [IDENTITY], // prd 3.16.3: cached on the device like the CLIP embedding
+    },
     ...overrides,
   });
 }

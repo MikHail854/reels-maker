@@ -26,8 +26,9 @@ The app's "About / Licences" output must include this entry and both licence tex
 | MediaPipe Face Detector, BlazeFace full-range float16 v1 | Apache-2.0 ([model card](https://huggingface.co/litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range)) | `/models/mediapipe/blaze_face_full_range.tflite`, same-origin, not committed |
 | MediaPipe Face Landmarker float16 v1 (`face_landmarker.task`) | Apache-2.0 ([MediaPipe models](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker#models)) | `/models/mediapipe/face_landmarker.task`, same-origin, not committed |
 | MediaPipe Tasks Vision 1.3.0 (`@mediapipe/tasks-vision`, JS + wasm) | Apache-2.0 | npm dependency of analysis-web; wasm served same-origin under `/models/mediapipe/wasm-1.3.0/` |
+| SFace face recognition, OpenCV Zoo `face_recognition_sface_2021dec` fp32 ONNX (HF `opencv/face_recognition_sface` @ `3d70824`, = opencv_zoo @ `eb9f4f2`) | Apache-2.0 ([LICENSE](https://github.com/opencv/opencv_zoo/blob/eb9f4f2d4b79b58e5513b5d25d5f0243a8357bf4/models/face_recognition_sface/LICENSE)); training-data provenance (MS-Celeb-1M-derived) noted in `ml/models.md` for the public-launch review | `/models/sface/face_recognition_sface_2021dec.onnx.part0..1` (24 MiB parts), same-origin, not committed |
 
-The app's "About / Licences" output must list the models, the head and MediaPipe (with its NOTICE) (app task).
+The app's "About / Licences" output must list the models (incl. SFace), the head and MediaPipe (with its NOTICE) (app task).
 
 ## Own-work media samples
 

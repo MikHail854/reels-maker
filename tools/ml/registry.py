@@ -178,6 +178,40 @@ FACE_MODELS: list[dict] = [
 ]
 
 
+# Face identity model (task T32, prd 3.16.3). OpenCV Zoo SFace, pinned on the Hugging Face mirror of the zoo
+# (`opencv/face_recognition_sface`, files identical to github.com/opencv/opencv_zoo@SFACE_GITHUB_COMMIT
+# models/face_recognition_sface/, LFS oids checked 2026-12-07). tools/ml/build_face_model.py checks the licence and
+# compares the variants; install_app_models.py ships `shipped`.
+_SF_REV = "3d7082438a6e4551e840c9b2bb60b71e8da4b524"
+_SF = f"{HF}/opencv/face_recognition_sface/resolve/{_SF_REV}"
+SFACE_GITHUB_COMMIT = "eb9f4f2d4b79b58e5513b5d25d5f0243a8357bf4"
+FACE_IDENTITY_MODEL: dict = {
+    "id": "sface-2021dec",
+    "title": "SFace (MobileFaceNet, SFace loss), OpenCV Zoo face_recognition_sface_2021dec",
+    "repo": "opencv/face_recognition_sface",
+    "revision": _SF_REV,
+    "dir": "sface",
+    "variants": {
+        "fp32": {"file": "face_recognition_sface_2021dec.onnx", "url": f"{_SF}/face_recognition_sface_2021dec.onnx"},
+        "int8": {"file": "face_recognition_sface_2021dec_int8.onnx", "url": f"{_SF}/face_recognition_sface_2021dec_int8.onnx"},
+        "int8bq": {"file": "face_recognition_sface_2021dec_int8bq.onnx", "url": f"{_SF}/face_recognition_sface_2021dec_int8bq.onnx"},
+    },
+    # T32 decision (build_face_model.py, packages/assets/ml/models.md): fp32, served as 2 parts. `int8` (static,
+    # QLinear*) gives cos 0.954 to fp32 and our dynamic uint8 0.979 (gate 0.98); `int8bq` (0.996) declares its
+    # 29 original weights as dangling graph inputs, so ORT demands a feed for each and it cannot run as published.
+    "shipped": "fp32",
+    "license": {
+        "spdx": "Apache-2.0",
+        "licenseFileUrl": f"{_SF}/LICENSE",
+        "licenseFileSha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+        "readmeUrl": f"{_SF}/README.md",
+        "readmeStatement": "All files in this directory are licensed under [Apache 2.0 License](./LICENSE).",
+        "verdict": "allowed",
+        "note": "Weights trained on MS-Celeb-1M-derived data (SFace paper); record for the public-launch licence review.",
+    },
+}
+
+
 def by_id(model_id: str) -> dict:
     for entry in EMBEDDING_MODELS:
         if entry["id"] == model_id:
@@ -214,4 +248,8 @@ EXPECTED_SHA256: dict[str, str] = {
         "3698b18f063835bc609069ef052228fbe86d9c9a6dc8dcb7c7c2d69aed2b181b",
     "https://raw.githubusercontent.com/LAION-AI/aesthetic-predictor/6d122adad522ab246644d9dc1c6d7a3810ee255f/sa_0_4_vit_b_32_linear.pth":
         "c7b14cead230694acc7b9447974d3cad78003c72da032e402a303b6c2429e85f",
+    # T32: SFace (HF LFS sha256 = GitHub LFS oid at SFACE_GITHUB_COMMIT, checked 2026-12-07)
+    f"{_SF}/face_recognition_sface_2021dec.onnx": "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+    f"{_SF}/face_recognition_sface_2021dec_int8.onnx": "2b0e941e6f16cc048c20aee0c8e31f569118f65d702914540f7bfdc14048d78a",
+    f"{_SF}/face_recognition_sface_2021dec_int8bq.onnx": "fb143eea07838aa532d1c95df5f69899974ea0140e1fba05e94204be13ed74ee",
 }

@@ -30,11 +30,32 @@ async function syntheticJpegs(page: Page, count: number): Promise<string[]> {
       gradient.addColorStop(1, `hsl(${String(i * 45 + 120)}, 60%, 35%)`);
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, 640, 480);
+      // A different pattern family per photo: one family embeds so close together that
+      // near-identical-slide filtering (prd 3.16.2) would leave a single slide.
+      const style = i % 4;
       for (let k = 0; k < 40; k++) {
-        ctx.fillStyle = `hsl(${String((i * 37 + k * 23) % 360)}, 80%, ${String(30 + (k % 5) * 10)}%)`;
+        const hsl = `hsl(${String((i * 37 + k * 23) % 360)}, 80%, ${String(30 + (k % 5) * 10)}%)`;
+        ctx.fillStyle = hsl;
+        ctx.strokeStyle = hsl;
+        ctx.lineWidth = 12;
         ctx.beginPath();
-        ctx.arc((k * 97 + i * 13) % 640, (k * 53 + i * 29) % 480, 10 + (k % 7) * 6, 0, Math.PI * 2);
-        ctx.fill();
+        if (style === 0) {
+          ctx.arc(
+            (k * 97 + i * 13) % 640,
+            (k * 53 + i * 29) % 480,
+            10 + (k % 7) * 6,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        } else if (style === 1 && k < 10) {
+          ctx.fillRect(0, k * 48, 640, 24);
+        } else if (style === 2 && k < 35) {
+          ctx.fillRect((k % 7) * 92, Math.floor(k / 7) * 96, 92, 96);
+        } else if (style === 3 && k < 20) {
+          ctx.arc(320, 240, 16 + k * 16, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
       const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -97,6 +118,7 @@ test.describe('pipeline workers', () => {
     ).toBe(true);
     expect(ok(/mediapipe\/wasm-[\d.]+\/vision_wasm_module_internal\.wasm$/)).toBe(true);
     expect(ok(/blaze_face_full_range\.tflite$/)).toBe(true);
+    expect(ok(/sface\/face_recognition_sface_2021dec\.onnx\.part\d+$/)).toBe(true); // T32
     await expect(
       page.locator('[data-testid="warning"][data-code="E_MODEL_LOAD_FAILED"]'),
     ).toHaveCount(0);

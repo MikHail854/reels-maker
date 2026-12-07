@@ -1,6 +1,7 @@
 # ML models and assets — sources, licences, hashes
 
-Used by `@trip-pack/analysis-web` (task T13: embeddings, zero-shot, aesthetics; prd 3.2.1, 3.3, 3.5; task T14: faces, prd 3.2.2).
+Used by `@trip-pack/analysis-web` (task T13: embeddings, zero-shot, aesthetics; prd 3.2.1, 3.3, 3.5; task T14: faces, prd 3.2.2;
+task T32: face identities, jawOpen, prompt aesthetic, prd 3.16.3, 3.16.4).
 Choice and calibration: `docs/spikes/ml.md` (T3, final calibration 2026-12-06), planning §3.
 
 All model files are static assets served **same-origin** by the app (no third-party origin at runtime,
@@ -37,7 +38,7 @@ the prompt source or the probe formulas change, and update the hashes below (the
 
 | File | Content | Licence | sha256 |
 |---|---|---|---|
-| `prompts.json` | Zero-shot label set (prd 3.3): `travel`, `screenshot`, `document`, `accidental`; one L2-normalized text centroid per label (mean of the L2-normalized prompt embeddings, re-normalized), logit scale 100. Prompts: `tools/ml/prompts_src.json` v2 (junk centroids identical to the T3 calibration centroids, max diff 5e-7). Also the subject set (prd 3.15.1): `subjectLabels` `people`, `landscape`, `city`, `food`, `interior`, `utility`, `nightlife`, `animal` + `subjectEmbeddings` (same centroid method; an independent softmax, logit scale 100; prompts = the trip-A probe set of planning MVP-1.2). | Own work (CC0-1.0); derived from the MIT model above | `241c20471ee7c5c07baeadf150c5e3f2f48cc9ba00b4e45e12e00768be486228` |
+| `prompts.json` | Zero-shot label set (prd 3.3): `travel`, `screenshot`, `document`, `accidental`; one L2-normalized text centroid per label (mean of the L2-normalized prompt embeddings, re-normalized), logit scale 100. Prompts: `tools/ml/prompts_src.json` v3 (junk centroids identical to the T3 calibration centroids, max diff 5e-7). Also the subject set (prd 3.15.1): `subjectLabels` `people`, `landscape`, `city`, `food`, `interior`, `utility`, `nightlife`, `animal` + `subjectEmbeddings` (same centroid method; an independent softmax, logit scale 100; prompts = the trip-A probe set of planning MVP-1.2). Also the aesthetic prompt sets (prd 3.16.4, v3): `aestheticPrompts` / `aestheticEmbeddings` `good` (4) and `bad` (4), one L2-normalized vector per prompt (no centroid); the app takes softmax(100 · cos) over all 8 prompts and sums the good ones → `aestheticPrompt` 0..1. Junk and subject vectors are unchanged from v2. | Own work (CC0-1.0); derived from the MIT model above | `62d9cf9fdfac1ef67e2520b1c763bb6972402b5477000c138cc5e8352ae91e8f` |
 | `aesthetic-head.json` | LAION-Aesthetics Predictor V1, linear head on L2-normalized CLIP B/32 image embeddings (512 weights + bias), score ≈ 1..10, stored raw in the features (prd 3.15.1); core maps it (prd 3.5) | **MIT** ([LAION-AI/aesthetic-predictor](https://github.com/LAION-AI/aesthetic-predictor/blob/main/LICENSE)); source `sa_0_4_vit_b_32_linear.pth` @ `6d122adad522ab246644d9dc1c6d7a3810ee255f`, sha256 `c7b14cead230694acc7b9447974d3cad78003c72da032e402a303b6c2429e85f` | `fbf36c4457469012915b655abaa4055b7a109caf6297d6ec889103c5e696f22b` |
 | `selfcheck.json` | Python reference embeddings of 5 synthetic probe images (integer formulas, `analysis-web/src/embedding/probes.ts`) for the load-time known-answer self-check of the int8 graph above | Own work (CC0-1.0) | `75a413e1605b80b9023fda0119a4ca07c949caec77860b825091d2b30779ff24` |
 
@@ -76,8 +77,8 @@ Why full-range and not the T3 short-range detector: on the T14 fixtures at tier-
 same single-face results (Chromium 2026-12-06: short-range ≈ 4 ms/img, full-range ≈ 10 ms/img).
 
 Definitions: smile = mean(mouthSmileLeft, mouthSmileRight); eyesOpen = 1 − mean(eyeBlinkLeft, eyeBlinkRight) (the T3
-spike definition); per image the mean over landmarked faces weighted by box area. Faces found but none landmarked →
-smile 0, eyesOpen 1 (faceTerm 0.5). Boxes are normalized to the oriented (upright) frame.
+spike definition); jawOpen = the `jawOpen` blendshape (T32, prd 3.16.4); per image the mean over landmarked faces weighted by box area. Faces found but none landmarked →
+smile 0, eyesOpen 1, jawOpen 0 (faceTerm 0.8 since prd 3.15.5). Boxes are normalized to the oriented (upright) frame.
 
 **Cost** (headless Chromium via Playwright, Windows 11, Ryzen 5 5600H, CPU delegate, main thread, `group6.jpg`
 512×410, median of 20 runs / 120 face crops, 2026-12-06): detector **11.0 ms/img**, Landmarker **18.2 ms per face**.
@@ -85,3 +86,43 @@ An image costs ≈ 11 + 18 × min(faces, 5) ms per worker.
 
 Install (with the CLIP weights): `tools/ml/.venv/Scripts/python -I tools/ml/install_app_models.py`.
 Test fixtures (licensed photos, 512 px): `packages/analysis-web/test/fixtures/faces/README.md`.
+
+## Face identity model (task T32; prd 3.16.3)
+
+On-device face recognition to tell trip members from strangers (clustering in core, T33). The identity vectors are
+biometric data: stored only in the IndexedDB analysis cache (cleared with it), never exported, never in debug dumps or
+eval rows.
+
+| Item | Value |
+|---|---|
+| Model | SFace (MobileFaceNet trained with the SFace loss), OpenCV Zoo `face_recognition_sface_2021dec`, **fp32** ONNX (opset 11) |
+| Source (pinned) | Hugging Face mirror of the zoo [opencv/face_recognition_sface](https://huggingface.co/opencv/face_recognition_sface) @ `3d7082438a6e4551e840c9b2bb60b71e8da4b524`, `face_recognition_sface_2021dec.onnx`; identical file (LFS oid) in [opencv/opencv_zoo @ `eb9f4f2d4b79b58e5513b5d25d5f0243a8357bf4`](https://github.com/opencv/opencv_zoo/tree/eb9f4f2d4b79b58e5513b5d25d5f0243a8357bf4/models/face_recognition_sface) |
+| Served as | `/models/sface/face_recognition_sface_2021dec.onnx.part0..1` (24 MiB parts, joined by the loader, whole-file sha256 checked) |
+| Size / sha256 | 38 696 353 bytes · `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79` |
+| Licence | **Apache-2.0** — `LICENSE` of the model folder (sha256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`, the Apache-2.0 text) and the README: "All files in this directory are licensed under Apache 2.0 License". Checked by `tools/ml/build_face_model.py` (licence gate) on 2026-12-07. |
+| Training data (provenance note) | Neither the zoo README nor the model card names the training set of these weights; the SFace paper (Zhong et al., [arXiv:2205.12010](https://arxiv.org/abs/2205.12010)) trains on public face sets including MS1MV2, a cleaned MS-Celeb-1M (withdrawn by Microsoft in 2019) — so treat the weights as **MS-Celeb-derived**. The weights are Apache-2.0; **record for the public-launch licence review** together with the CLIP caveat. |
+| Runtime | ONNX Runtime Web 1.31.1, **WASM EP only**, 1 thread per face worker (the face pool already runs one worker per core), in `faces.worker.ts` after MediaPipe |
+| Alignment | 5 Face Landmarker keypoints — iris centres 468 / 473 (eye-corner midpoints 33+133 / 362+263 without iris points), nose tip 1, mouth corners 61 / 291 (anatomical: the subject's right eye/mouth corner is template point 0/3) → least-squares similarity transform (2D Umeyama, no reflection) onto the ArcFace 112×112 template (38.2946,51.6963 · 73.5318,51.5014 · 56.0252,71.7366 · 41.5493,92.3655 · 70.7299,92.2041), bilinear warp on an `OffscreenCanvas` from the 512 px tier-2 image, black border — same as OpenCV `FaceRecognizerSF::alignCrop` |
+| Input / output | `data` 1×3×112×112 **RGB, 0..255 float, NCHW** (OpenCV `FaceRecognizerSF::feature` = `blobFromImage(aligned, 1, 112×112, 0, swapRB=true)` on BGR; the graph itself computes `(x − 127.5) · 0.0078125`) → `fc1` 128, L2-normalised by the app |
+| Which faces | the ≤ 5 largest faces with box area ≥ 0.3 % of the frame that the Landmarker read; `Faces.identities` aligned with `boxes`, null otherwise |
+| Failure | load failure → `E_MODEL_LOAD_FAILED` (warning), identities null for the run (cache tag `+identity:none`), faces otherwise unchanged |
+
+**Variant choice** (`tools/ml/build_face_model.py`, ONNX Runtime 1.20.1 CPU, 17 rough face crops of the analysis-web face
+fixtures, 2026-12-07; planning T32 gate: an int8 variant needs cosine ≥ 0.98 to fp32):
+
+| Variant | Size | cos to fp32 min / mean | Verdict |
+|---|---|---|---|
+| fp32 (zoo) | 38.7 MB | 1 / 1 | **shipped** (2 parts) |
+| `_int8` (zoo, static QLinear*) | 9.9 MB | 0.954 / 0.975 | below the gate |
+| own dynamic uint8 (`onnxruntime.quantization.quantize_dynamic`) | 9.9 MB | 0.979 / 0.992 | below the gate; not reproducible in CI (stdlib-only install) |
+| `_int8bq` (zoo, block-quantised weights) | 10.7 MB | 0.996 / 0.999 | not runnable as published: 29 dangling weight graph inputs that ORT requires to be fed |
+
+**Accuracy smoke test** (Chromium, `faces.browser.test.ts`): the same 5 people in `group6.jpg` and `group6_heads.jpg`
+(a crop of the same photo, faces ≈ 1.4× larger) — same-person cosine 0.910–0.969, highest other-person cosine 0.333.
+
+**Cost** (headless Chromium via Playwright, Windows 11, Ryzen 5 5600H, main thread, ORT WASM 1 thread, `group6.jpg`,
+median of 120 face runs, 2026-12-07): **SFace 57.7 ms per face** incl. warp + read-back (detector 12.3 ms/img,
+Landmarker 20.5 ms/face in the same run). An image costs ≈ 12 + 20 × min(faces, 5) + 58 × min(large faces, 5) ms per worker.
+
+Fetch, licence gate and variant comparison: `tools/ml/.venv/Scripts/python -I tools/ml/build_face_model.py`.
+Install with the other models: `tools/ml/.venv/Scripts/python -I tools/ml/install_app_models.py`.

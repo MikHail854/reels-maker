@@ -41,13 +41,14 @@ function photos(n: number): MediaItem[] {
         hist: new Float32Array(HIST_BINS).fill(1 / HIST_BINS),
         embedding,
         aesthetic: 3 + (4 * i) / 10, // raw LAION score (prd 3.15.1)
+        aestheticPrompt: 0.5, // prd 3.16.4
         zeroShot: { travel: 0.9, screenshot: 0.03, document: 0.04, accidental: 0.03 },
         subject: null,
         sharpness: 100 + i,
         sharpnessTileMax: 200 + i,
         exposure: 0.7,
         colorfulness: 0.4,
-        faces: { count: 0, boxes: [], smile: 0, eyesOpen: 0 },
+        faces: { count: 0, boxes: [], smile: 0, eyesOpen: 0, jawOpen: 0, identities: [] },
       },
     };
   });

@@ -270,7 +270,7 @@ describe('loadEmbeddingModel', () => {
     expect(state.status).toBe('ready');
     if (state.status !== 'ready') return;
     expect(state.identity).toMatch(
-      /^clip-b32-openai:quantized:wasm\|laion-aesthetic-v1-vit-b-32\|prompts-v2-[0-9a-f]{8}$/,
+      /^clip-b32-openai:quantized:wasm\|laion-aesthetic-v1-vit-b-32\|prompts-v3-[0-9a-f]{8}$/,
     );
     expect(state.validity.minReferenceCos).toBeCloseTo(1, 5);
     const f = await state.embedder.analyze({

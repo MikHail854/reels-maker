@@ -16,7 +16,7 @@ import { z } from 'zod';
 import type { EmbeddingModelSpec } from '../models';
 import { ZERO_SHOT_LOGIT_SCALE } from './constants';
 import { PROBE_HEIGHT_PX, PROBE_NAMES, PROBE_WIDTH_PX, type ProbeName } from './probes';
-import type { AestheticHead, PromptSet, SubjectSet } from './scoring';
+import type { AestheticHead, AestheticPromptSet, PromptSet, SubjectSet } from './scoring';
 
 /** The ML assets as handed over by the app (parsed JSON, any shape until validated). */
 export type MlAssetsInput = {
@@ -43,6 +43,8 @@ const promptsSchema = z.object({
   labelEmbeddings: z.record(z.string(), vector),
   subjectLabels: z.array(z.enum(SUBJECT_LABELS)),
   subjectEmbeddings: z.record(z.string(), vector),
+  aestheticPrompts: z.object({ good: z.array(z.string()), bad: z.array(z.string()) }),
+  aestheticEmbeddings: z.object({ good: z.array(vector), bad: z.array(vector) }),
   promptsVersion: z.number().int(),
   promptsSha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
@@ -115,6 +117,41 @@ function parseSubjects(p: z.infer<typeof promptsSchema>, spec: EmbeddingModelSpe
   };
 }
 
+/**
+ * Aesthetic prompt sets (prd 3.16.4): at least one good and one bad prompt, one vector of `dim`
+ * values per prompt.
+ */
+function parseAesthetic(
+  p: z.infer<typeof promptsSchema>,
+  spec: EmbeddingModelSpec,
+): AestheticPromptSet {
+  const { good, bad } = p.aestheticEmbeddings;
+  check(
+    good.length > 0 && bad.length > 0,
+    'prompts.json needs good and bad aesthetic prompts (prd 3.16.4)',
+  );
+  check(
+    good.length === p.aestheticPrompts.good.length && bad.length === p.aestheticPrompts.bad.length,
+    'prompts.json: one aesthetic embedding per aesthetic prompt',
+  );
+  const rows = [...good, ...bad];
+  const vectors = new Float32Array(rows.length * spec.dim);
+  rows.forEach((v, i) => {
+    check(
+      v.length === spec.dim,
+      `prompts.json: aesthetic embedding must have ${String(spec.dim)} values`,
+    );
+    vectors.set(v, i * spec.dim);
+  });
+  return {
+    logitScale: p.logitScale,
+    vectors,
+    goodCount: good.length,
+    badCount: bad.length,
+    dim: spec.dim,
+  };
+}
+
 function parsePrompts(value: unknown, spec: EmbeddingModelSpec): PromptSet {
   const p = parse(promptsSchema, value, 'prompts.json');
   check(p.modelId === spec.id, `prompts.json is for ${p.modelId}, not ${spec.id}`);
@@ -134,6 +171,7 @@ function parsePrompts(value: unknown, spec: EmbeddingModelSpec): PromptSet {
     centroids,
     dim: spec.dim,
     subjects: parseSubjects(p, spec),
+    aesthetic: parseAesthetic(p, spec),
     version: p.promptsVersion,
     sha256: p.promptsSha256,
   };

@@ -63,6 +63,17 @@ describe('errorText', () => {
     expect(errorText(embedding)).toBe('ИИ-модель недоступна — отбор будет проще');
   });
 
+  it('names the face identity model when only SFace failed (faces are still used)', () => {
+    // prd 3.16.3
+    const identity = new AppError('E_MODEL_LOAD_FAILED', 'x', {
+      details: { asset: 'sface-2021dec' },
+    });
+
+    expect(errorText(identity)).toBe(
+      'Модель узнавания людей недоступна — случайные люди в кадре не распознаются',
+    );
+  });
+
   it.each([
     ['quota', 'Не хватает места для кэша — повторный анализ будет дольше'],
     [

@@ -64,6 +64,35 @@ describe('ML assets', () => {
     }
   });
 
+  it('ships the prd aesthetic prompt sets with one unit-length vector per prompt', () => {
+    // prd 3.16.4
+    const p = json('prompts.json');
+    const prompts = p.aestheticPrompts as Record<string, string[]>;
+    const embeddings = p.aestheticEmbeddings as Record<string, number[][]>;
+
+    expect(prompts).toEqual({
+      good: [
+        'a stunning professional travel photograph',
+        'a beautiful well-composed photo',
+        'an award-winning landscape photo',
+        'a flattering portrait photo',
+      ],
+      bad: [
+        'an awkward unflattering snapshot',
+        'a boring cluttered photo',
+        'a badly framed amateur photo',
+        'an accidental photo',
+      ],
+    });
+    for (const group of ['good', 'bad']) {
+      expect(embeddings[group]).toHaveLength(4);
+      for (const v of embeddings[group] ?? []) {
+        expect(v).toHaveLength(EMBEDDING_DIM);
+        expect(norm(v)).toBeCloseTo(1, 4);
+      }
+    }
+  });
+
   it('ships a 512-weight aesthetic head for the same model', () => {
     // prd 3.5
     const h = json('aesthetic-head.json');

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  aestheticPromptScore,
+  type AestheticPromptSet,
   aestheticScore,
   cosine,
   l2Normalize,
@@ -30,6 +32,16 @@ function subjectSet(labels: SubjectSet['labels'] = SUBJECTS): SubjectSet {
   return { labels, logitScale: 100, centroids, dim: 8 };
 }
 
+/**
+ * Aesthetic prompts in dim 4: `good` good prompts then `bad` bad prompts, prompt i = unit vector
+ * e_(i mod 4).
+ */
+function aestheticSet(good = 2, bad = 2, logitScale = 100): AestheticPromptSet {
+  const vectors = new Float32Array((good + bad) * 4);
+  for (let i = 0; i < good + bad; i++) vectors[i * 4 + (i % 4)] = 1;
+  return { logitScale, vectors, goodCount: good, badCount: bad, dim: 4 };
+}
+
 /** 4 labels × dim 4: label i = unit vector e_i. */
 function promptSet(
   labels: PromptSet['labels'] = ['travel', 'screenshot', 'document', 'accidental'],
@@ -45,6 +57,7 @@ function promptSet(
     centroids,
     dim: 4,
     subjects: subjectSet(),
+    aesthetic: aestheticSet(),
     version: 1,
     sha256: 'x',
   };
@@ -121,6 +134,46 @@ describe('aestheticScore', () => {
     const head = { id: 'h', embeddingModel: 'm', weights: Float32Array.from([2, -1]), bias: 3 };
 
     expect(aestheticScore(Float32Array.from([0.6, 0.8]), head)).toBeCloseTo(3.4, 6);
+  });
+});
+
+describe('aestheticPromptScore', () => {
+  // prd 3.16.4: softmax(100 · cos) over good + bad prompts, summed over the good set
+  it('sums the softmax probabilities of the good prompts', () => {
+    const e = l2Normalize([0.3, 0.2, 0.1, 0.4]);
+
+    const score = aestheticPromptScore(e, aestheticSet());
+
+    const exps = [0.3, 0.2, 0.1, 0.4].map((c) =>
+      Math.exp(100 * (c / Math.hypot(0.3, 0.2, 0.1, 0.4))),
+    );
+    const sum = exps.reduce((a, b) => a + b, 0);
+    expect(score).toBeCloseTo(((exps[0] ?? 0) + (exps[1] ?? 0)) / sum, 10);
+  });
+
+  it('is near 1 when the embedding matches a good prompt and near 0 for a bad one', () => {
+    expect(aestheticPromptScore(Float32Array.from([1, 0, 0, 0]), aestheticSet())).toBeGreaterThan(
+      0.99,
+    );
+    expect(aestheticPromptScore(Float32Array.from([0, 0, 1, 0]), aestheticSet())).toBeLessThan(
+      0.01,
+    );
+  });
+
+  it('gives the good share of the prompts when every cosine is equal', () => {
+    const e = Float32Array.from([0.5, 0.5, 0.5, 0.5]);
+
+    expect(aestheticPromptScore(e, aestheticSet(1, 3))).toBeCloseTo(0.25, 10);
+  });
+
+  it('applies the logit scale to the cosines', () => {
+    const e = l2Normalize([0.6, 0.4, 0.4, 0.4]);
+
+    const sharp = aestheticPromptScore(e, aestheticSet(1, 3, 100));
+    const flat = aestheticPromptScore(e, aestheticSet(1, 3, 1));
+
+    expect(sharp).toBeGreaterThan(flat);
+    expect(flat).toBeGreaterThan(0.25);
   });
 });
 

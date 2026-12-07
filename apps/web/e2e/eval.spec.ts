@@ -275,9 +275,12 @@ test.describe('selection eval (prd 3.14.3)', () => {
       ...evaluate(report, golden),
     };
 
+    // prd 3.16.3: face identity vectors are biometric — never in a dump (rows carry no features).
+    const dump = JSON.stringify(report, null, 2);
+    expect(dump, 'the debug report must not contain face identities').not.toContain('identities');
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, JSON.stringify(result, null, 2));
-    writeFileSync(ROWS_OUT, JSON.stringify(report, null, 2));
+    writeFileSync(ROWS_OUT, dump);
     console.log(
       `golden ${String(result.goldenCount)} · summaryRecall ${String(result.summaryRecall)} · ` +
         `carouselRecall ${String(result.carouselRecall)} · keptRecall ${String(result.keptRecall)} · ` +

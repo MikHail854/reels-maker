@@ -318,8 +318,8 @@ recognition; carousel length 3–10.
    "an award-winning landscape photo", "a flattering portrait photo") vs bad ("an awkward unflattering snapshot", "a boring cluttered photo",
    "a badly framed amateur photo", "an accidental photo"); value = summed probability of the good set, 0..1. Faces gain `jawOpen`
    (MediaPipe blendshape, area-weighted like `smile`). T34 runs an offline probe on the trip A rows dump and picks the aesthetic input among
-   LAION rank, prompt rank and their mean, plus an *awkward-face* penalty (member face with `eyesOpen < 0.5` or `jawOpen > 0.4` →
-   `faceTerm × 0.5`), by the golden scene-aware median rank and the count of golden photos in the top 50. The choice and numbers go to
+   LAION rank, prompt rank and their mean, plus an *awkward-face* penalty (member face with `eyesOpen < 0.5`, or `jawOpen > 0.4` with
+   `smile < 0.5` → `faceTerm × 0.5`; an open-mouth smile or laugh is not awkward, mid-word / chewing / yawning is), by the golden scene-aware median rank and the count of golden photos in the top 50. The choice and numbers go to
    planning; the formula here is updated by T34. Summary cover weights may move to `0.5·aestheticNorm + 0.5·quality` if the probe shows a gain.
 5. **Variable length and a quality floor (replaces 3.7.1 and 3.7b.2).** `strength` = cover score (3.7.2, kind-weighted). Trip floors over all
    carousel candidates: `F_chapter` = P70 of strength, `F_summary` = P90 (initial; T35 calibrates on trip A so that ≥ 80 % of scene-found

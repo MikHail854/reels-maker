@@ -36,6 +36,16 @@ describe('parseMlAssets', () => {
     expect(a.probes.size).toBe(5);
   });
 
+  it('parses the aesthetic prompt sets with the good prompts first', () => {
+    // prd 3.16.4: 4 good + 4 bad prompts, logit scale 100
+    const a = parseMlAssets(shippedAssets(), CLIP_B32_INT8).prompts.aesthetic;
+
+    expect(a.goodCount).toBe(4);
+    expect(a.badCount).toBe(4);
+    expect(a.logitScale).toBe(100);
+    expect(a.vectors.length).toBe(8 * 512);
+  });
+
   it.each<[string, keyof MlAssetsInput, (j: Json) => void]>([
     [
       'a label is missing (prd 3.3: all four stay)',
@@ -112,6 +122,35 @@ describe('parseMlAssets', () => {
       'prompts',
       (j) => {
         (j.subjectEmbeddings as Json).food = [1, 2, 3];
+      },
+    ],
+    [
+      'the aesthetic prompts are missing (prd 3.16.4)',
+      'prompts',
+      (j) => {
+        delete j.aestheticEmbeddings;
+      },
+    ],
+    [
+      'the bad aesthetic set is empty (prd 3.16.4)',
+      'prompts',
+      (j) => {
+        (j.aestheticEmbeddings as Json).bad = [];
+        (j.aestheticPrompts as Json).bad = [];
+      },
+    ],
+    [
+      'an aesthetic prompt has no embedding (prd 3.16.4)',
+      'prompts',
+      (j) => {
+        ((j.aestheticEmbeddings as Json).good as unknown[]).pop();
+      },
+    ],
+    [
+      'an aesthetic vector has the wrong size (prd 3.16.4)',
+      'prompts',
+      (j) => {
+        ((j.aestheticEmbeddings as Json).good as unknown[])[0] = [1, 2, 3];
       },
     ],
     [

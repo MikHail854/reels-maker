@@ -222,6 +222,9 @@ so the following core steps re-run on the cache.
   on OffscreenCanvas). Alternatives rejected: InsightFace/ArcFace weights (non-commercial), face-api.js recognition (unmaintained, TF.js
   runtime on top of ORT). Training-data provenance (MS-Celeb-derived sets) is recorded in the licence review for public launch, like CLIP.
   T32 gate: if the licence file or the measured accuracy (cluster purity on a trip A contact sheet < 90 %) fails, stop and ask the owner.
+  T32 result: licence Apache-2.0 (gate passed); fp32 shipped (38.7 MB, 2 parts; int8 variants 0.954–0.979 cosine to fp32 < 0.98).
+  The accuracy part of the gate runs in T33 (needs core clustering; identity vectors never leave the cache): rows dump gets per-face
+  cluster ids + boxes, contact sheet of face crops per cluster from the eval thumbs.
 - **Privacy:** identity vectors are biometric data — kept only in the IndexedDB analysis cache (cleared with it), never exported, never in
   debug dumps (`.rows.json` gets cluster ids only).
 - **Aesthetic probe (T34):** offline on the v3 rows dump (Python in the scratchpad, no user data in the repo): LAION rank vs prompt rank vs

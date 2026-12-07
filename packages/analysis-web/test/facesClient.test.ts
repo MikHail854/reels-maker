@@ -10,7 +10,14 @@ import type { FaceRuntime, SizedImage } from '../src/faces/analyzer';
 import { type FacesClient, MAX_CONSECUTIVE_FACE_FAILURES, startFaces } from '../src/facesClient';
 import { createFacesWorkerApi, type FacesWorkerDeps } from '../src/facesWorkerMain';
 import type { FaceModelBytes } from '../src/models';
-import { face, FakeFaceRuntime, fakeFaceModels, FakeWorker, shapes } from './faceHelpers';
+import {
+  face,
+  FakeFaceRuntime,
+  fakeFaceModels,
+  FakeIdentifier,
+  FakeWorker,
+  shapes,
+} from './faceHelpers';
 
 const BASE = '/models/';
 const INIT = { baseUrl: BASE, wasmBaseUrl: '/models/mediapipe/wasm/' };
@@ -36,9 +43,11 @@ async function workingDeps(
   const models = await fakeFaceModels(BASE);
   return {
     createRuntime: () => Promise.resolve(runtime),
+    createIdentifier: () => Promise.resolve(new FakeIdentifier()),
     toImage: (input) => input,
     detector: models.detector,
     landmarker: models.landmarker,
+    identityModel: models.identityModel,
     loader: { fetch: models.fetch, caches: null },
   };
 }
@@ -47,6 +56,7 @@ async function workingDeps(
 function missingDeps(): FacesWorkerDeps<SizedImage> {
   return {
     createRuntime: () => Promise.resolve(new FakeFaceRuntime([])),
+    createIdentifier: () => Promise.resolve(new FakeIdentifier()),
     toImage: (input) => input,
     loader: { fetch: () => Promise.resolve(new Response(null, { status: 404 })), caches: null },
   };
@@ -254,6 +264,8 @@ const CLEAN_FACES = {
   boxes: [{ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }],
   smile: 0.5,
   eyesOpen: 1,
+  jawOpen: 0,
+  identities: [null],
 };
 
 /** Shared script of the fake workers: `clean` > 0 → answer cleanly (and decrement), else hang. */
@@ -265,7 +277,7 @@ type Script = { calls: number; clean?: number };
  */
 function hangingApi(script: Script): object {
   return {
-    init: () => Promise.resolve({ status: 'ready', identity: 'faces:test' }),
+    init: () => Promise.resolve({ status: 'ready', identity: 'faces:test', identityWarning: null }),
     analyze: () => {
       script.calls += 1;
       if ((script.clean ?? 0) > 0) {
@@ -466,5 +478,140 @@ describe('createFacesWorkerApi', () => {
 
     expect(createRuntime).toHaveBeenCalledTimes(1);
     expect(runtime.closed).toBe(true);
+  });
+});
+
+describe('face identity model (prd 3.16.3)', () => {
+  /** Working MediaPipe models; the identity model file is missing. */
+  async function noIdentityDeps(
+    runtime?: FaceRuntime<SizedImage>,
+  ): Promise<FacesWorkerDeps<SizedImage>> {
+    const deps = await workingDeps(runtime);
+    const spec = deps.identityModel;
+    if (spec === undefined) throw new Error('fake identity model missing');
+    return { ...deps, identityModel: { ...spec, file: 'missing/sface.onnx' } };
+  }
+
+  it('returns faces with L2-normalised identities aligned with the boxes when the model loads', async () => {
+    const client = await start(await workingDeps().then((d) => () => d));
+
+    const faces = await client.analyze(pixels());
+
+    expect(client.identity).toMatch(/\+sface-2021dec:fp32@[0-9a-f]{8}$/);
+    expect(faces?.identities).toEqual([[1, 0, 0, 0]]);
+    expect(client.warning).toBeNull();
+  });
+
+  it('keeps faces with null identities and warns when the identity model fails to load', async () => {
+    // prd 3.16.3: identity model failure → E_MODEL_LOAD_FAILED (warning), identities null
+    const client = await start(await noIdentityDeps().then((d) => () => d));
+    const degraded = vi.fn();
+    client.onDegraded(degraded);
+
+    const faces = await client.analyze(pixels());
+
+    expect(faces?.count).toBe(1);
+    expect(faces?.smile).toBeCloseTo(0.8);
+    expect(faces?.identities).toEqual([null]);
+    expect(client.identity).toMatch(/\+identity:none$/);
+    expect(client.warning?.code).toBe('E_MODEL_LOAD_FAILED');
+    expect(client.warning?.details).toMatchObject({ asset: 'sface-2021dec' });
+    expect(degraded).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips the identity model in later workers when the first one could not load it', async () => {
+    const working = await workingDeps();
+    const createIdentifier = vi.fn(() => Promise.resolve(new FakeIdentifier()));
+    const first = await noIdentityDeps();
+    const client = await start((i) => (i === 0 ? first : { ...working, createIdentifier }), 2);
+
+    const results = await Promise.all([client.analyze(pixels()), client.analyze(pixels())]);
+
+    expect(workers).toHaveLength(2);
+    expect(results.map((f) => f?.identities)).toEqual([[null], [null]]);
+    expect(createIdentifier).not.toHaveBeenCalled();
+  });
+
+  it('degrades a later worker that cannot load the identity model the first one loaded', async () => {
+    const [working, broken] = [await workingDeps(), await noIdentityDeps()];
+    const client = await start((i) => (i === 0 ? working : broken), 2);
+
+    const [a, b] = await Promise.all([client.analyze(pixels()), client.analyze(pixels())]);
+
+    expect(a?.identities).toEqual([[1, 0, 0, 0]]);
+    expect(b).toBeNull(); // never faces without identities under an identity-model tag
+    // that worker's items lost their faces: a faces warning, not an identity-only one
+    expect(client.warning?.details).toMatchObject({ asset: 'faces', reason: 'session' });
+  });
+
+  it('reports a later faces failure after an identity-only warning', async () => {
+    // prd 3.16.3 + 3.2.6: the identity warning must not swallow a real faces warning
+    const runtime = new FakeFaceRuntime([face(16, 12, 16, 16)], () => shapes(0.8, 0.2));
+    let calls = 0;
+    const detect = runtime.detect.bind(runtime);
+    runtime.detect = () => {
+      calls += 1;
+      if (calls === 2) throw new Error('graph failure');
+      return detect();
+    };
+    const client = await start(await noIdentityDeps(runtime).then((d) => () => d));
+    const seen: AppError[] = [];
+    client.onDegraded((w) => seen.push(w));
+
+    await client.analyze(pixels());
+    const identityOnly = client.warning;
+    await client.analyze(pixels());
+
+    expect(identityOnly?.details).toMatchObject({ asset: 'sface-2021dec' });
+    expect(client.warning?.details).toMatchObject({ asset: 'faces', reason: 'runtime' });
+    expect(seen.map((w) => w.details?.['asset'])).toEqual(['sface-2021dec', 'faces']);
+  });
+
+  it('degrades the worker and closes both models when an identity inference throws', async () => {
+    const runtime = new FakeFaceRuntime([face(16, 12, 16, 16)], () => shapes(0.8, 0.2));
+    const identifier = new FakeIdentifier();
+    identifier.embed = () => Promise.reject(new Error('ort failure'));
+    const deps = await workingDeps(runtime);
+    const api = createFacesWorkerApi({
+      ...deps,
+      createIdentifier: () => Promise.resolve(identifier),
+    });
+
+    const result = await api.analyze(pixels(), INIT);
+    const again = await api.analyze(pixels(), INIT);
+
+    expect(result.faces).toBeNull();
+    expect(result.warning?.details).toMatchObject({ asset: 'faces', reason: 'runtime' });
+    expect(again.faces).toBeNull();
+    expect(runtime.closed).toBe(true);
+    expect(identifier.closed).toBe(true);
+  });
+
+  it('does not load the identity model when the init payload turns it off', async () => {
+    const deps = await workingDeps();
+    const createIdentifier = vi.fn(() => Promise.resolve(new FakeIdentifier()));
+    const api = createFacesWorkerApi({ ...deps, createIdentifier });
+
+    const init = await api.init({ ...INIT, identityModel: 'off' });
+    const result = await api.analyze(pixels(), { ...INIT, identityModel: 'off' });
+
+    expect(createIdentifier).not.toHaveBeenCalled();
+    expect(init).toMatchObject({ status: 'ready', identityWarning: null });
+    expect(init.status === 'ready' && init.identity).toMatch(/\+identity:none$/);
+    expect(result.faces?.identities).toEqual([null]);
+  });
+
+  it('closes the identity model on dispose', async () => {
+    const identifier = new FakeIdentifier();
+    const deps = await workingDeps();
+    const api = createFacesWorkerApi({
+      ...deps,
+      createIdentifier: () => Promise.resolve(identifier),
+    });
+
+    await api.init(INIT);
+    await api.dispose();
+
+    expect(identifier.closed).toBe(true);
   });
 });

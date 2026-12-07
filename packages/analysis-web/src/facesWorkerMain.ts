@@ -8,16 +8,30 @@
  * `faces = null` for a bad input (that item only) and, after a failed inference, closes the models
  * and stays degraded (`faces = null` + warning for this and every later call, prd 3.2.6). Anything
  * unexpected rejects with a serialized AppError (see `rethrowForTransfer`) that the pool rebuilds.
+ *
+ * Identity model (prd 3.16.3), per {@link FacesWorkerInit.identityModel}: `optional` (the first
+ * worker) — a load failure keeps the MediaPipe models ready, identities are null and `init` reports
+ * the `E_MODEL_LOAD_FAILED` warning; `required` (later workers once the first loaded it) — a load
+ * failure degrades this worker like a MediaPipe failure, so identities are never silently missing
+ * under a model tag that promises them; `off` — not loaded (the first worker could not load it).
  */
-import type { Faces, SerializedAppError } from '@trip-pack/core';
+import type { AppError, Faces, SerializedAppError } from '@trip-pack/core';
 import { serializeAppError } from '@trip-pack/core';
 
 import type { RgbaPixels } from './embedding/preprocess';
-import { analyzeFaces, type FaceRuntime, type SizedImage } from './faces/analyzer';
 import {
+  analyzeFaces,
+  type FaceIdentifier,
+  type FaceRuntime,
+  type SizedImage,
+} from './faces/analyzer';
+import {
+  type FaceIdentityModelSpec,
+  faceIdentityModelTag,
   type FaceModelBytes,
   type FaceModelSpec,
-  type FaceModelState,
+  facesIdentity,
+  loadFaceIdentityModel,
   loadFaceModels,
   type ModelAssetLoaderOptions,
   modelLoadFailed,
@@ -30,11 +44,25 @@ export type FacesWorkerInit = {
   readonly baseUrl: string;
   /** URL of the MediaPipe Tasks Vision wasm folder, e.g. `/models/mediapipe/wasm/` (same origin). */
   readonly wasmBaseUrl: string;
+  /**
+   * How to treat the face identity model (prd 3.16.3, see the module doc); default `optional`. Set
+   * by the face client, not by the app.
+   */
+  readonly identityModel?: IdentityModelMode;
 };
+
+/** See {@link FacesWorkerInit.identityModel}. */
+export type IdentityModelMode = 'optional' | 'required' | 'off';
 
 /** Result of {@link FacesWorkerApi.init}. */
 export type FacesInitResult =
-  | { readonly status: 'ready'; readonly identity: string }
+  | {
+      readonly status: 'ready';
+      /** Face feature identity incl. the identity model tag (cache key). */
+      readonly identity: string;
+      /** `E_MODEL_LOAD_FAILED` of the identity model when it is unavailable (identities null). */
+      readonly identityWarning: SerializedAppError | null;
+    }
   | { readonly status: 'degraded'; readonly error: SerializedAppError };
 
 /** A decoded, upright tier-2 image. */
@@ -64,6 +92,8 @@ export type FacesWorkerApi = {
 /** Dependencies of {@link createFacesWorkerApi}; `Img` is the runtime's image type. */
 export type FacesWorkerDeps<Img extends SizedImage> = {
   createRuntime(init: FacesWorkerInit, bytes: FaceModelBytes): Promise<FaceRuntime<Img>>;
+  /** The identity model from its verified bytes (prd 3.16.3). */
+  createIdentifier(init: FacesWorkerInit, bytes: Uint8Array): Promise<FaceIdentifier<Img>>;
   /** The runtime image of an input (a bitmap as is, pixels on a canvas). */
   toImage(input: FacesInput): Img;
   /** fetch / Cache Storage overrides (tests). */
@@ -71,7 +101,26 @@ export type FacesWorkerDeps<Img extends SizedImage> = {
   /** Model overrides (tests). */
   readonly detector?: FaceModelSpec;
   readonly landmarker?: FaceModelSpec;
+  readonly identityModel?: FaceIdentityModelSpec;
 };
+
+/** Models of one worker. */
+type WorkerModels<Img extends SizedImage> =
+  | {
+      readonly status: 'ready';
+      readonly runtime: FaceRuntime<Img>;
+      /** null when the identity model is unavailable or off (identities null). */
+      readonly identifier: FaceIdentifier<Img> | null;
+      readonly identity: string;
+      readonly identityWarning: AppError | null;
+    }
+  | { readonly status: 'degraded'; readonly error: AppError };
+
+function closeModels<Img extends SizedImage>(models: WorkerModels<Img>): void {
+  if (models.status !== 'ready') return;
+  models.runtime.close();
+  models.identifier?.close();
+}
 
 function isBitmap(input: FacesInput): input is ImageBitmap {
   return typeof ImageBitmap !== 'undefined' && input instanceof ImageBitmap;
@@ -81,18 +130,54 @@ function isBitmap(input: FacesInput): input is ImageBitmap {
 export function createFacesWorkerApi<Img extends SizedImage>(
   deps: FacesWorkerDeps<Img>,
 ): FacesWorkerApi {
-  let state: Promise<FaceModelState<FaceRuntime<Img>>> | null = null;
+  let state: Promise<WorkerModels<Img>> | null = null;
 
-  const load = async (init: FacesWorkerInit): Promise<FaceModelState<FaceRuntime<Img>>> => {
+  const loader = (init: FacesWorkerInit) => ({ ...deps.loader, baseUrl: init.baseUrl });
+
+  /** MediaPipe models first (required), then the identity model per `init.identityModel`. */
+  const loadAll = async (init: FacesWorkerInit): Promise<WorkerModels<Img>> => {
+    const faces = await loadFaceModels((bytes) => deps.createRuntime(init, bytes), {
+      ...loader(init),
+      ...(deps.detector ? { detector: deps.detector } : {}),
+      ...(deps.landmarker ? { landmarker: deps.landmarker } : {}),
+    });
+    if (faces.status === 'degraded') return faces;
+    const mode = init.identityModel ?? 'optional';
+    const without = (identityWarning: AppError | null): WorkerModels<Img> => ({
+      status: 'ready',
+      runtime: faces.runtime,
+      identifier: null,
+      identity: facesIdentity(faces.identity, faceIdentityModelTag(null)),
+      identityWarning,
+    });
+    if (mode === 'off') return without(null);
+    const id = await loadFaceIdentityModel((bytes) => deps.createIdentifier(init, bytes), {
+      ...loader(init),
+      ...(deps.identityModel ? { spec: deps.identityModel } : {}),
+    });
+    if (id.status === 'ready') {
+      return {
+        status: 'ready',
+        runtime: faces.runtime,
+        identifier: id.identifier,
+        identity: facesIdentity(faces.identity, id.tag),
+        identityWarning: null,
+      };
+    }
+    if (mode === 'optional') return without(id.error);
+    faces.runtime.close(); // required: this worker must not produce identity-less faces
+    // Its items get faces = null: a faces warning, not an identity-only one (UI text).
+    const error = modelLoadFailed('faces', 'session', 'identity model failed in a pool worker', {
+      cause: id.error,
+    });
+    return { status: 'degraded', error };
+  };
+
+  const load = async (init: FacesWorkerInit): Promise<WorkerModels<Img>> => {
     try {
-      return await loadFaceModels((bytes) => deps.createRuntime(init, bytes), {
-        ...deps.loader,
-        baseUrl: init.baseUrl,
-        ...(deps.detector ? { detector: deps.detector } : {}),
-        ...(deps.landmarker ? { landmarker: deps.landmarker } : {}),
-      });
+      return await loadAll(init);
     } catch (error) {
-      // Only E_CANCELLED escapes loadFaceModels, and no signal is passed here: defensive.
+      // Only E_CANCELLED escapes the loaders, and no signal is passed here: defensive.
       return {
         status: 'degraded',
         error: modelLoadFailed('faces', 'session', 'face models failed', { cause: error }),
@@ -100,15 +185,20 @@ export function createFacesWorkerApi<Img extends SizedImage>(
     }
   };
 
-  const loaded = (init: FacesWorkerInit): Promise<FaceModelState<FaceRuntime<Img>>> =>
-    (state ??= load(init));
+  const loaded = (init: FacesWorkerInit): Promise<WorkerModels<Img>> => (state ??= load(init));
 
   return {
     async init(init) {
       const model = await loaded(init);
-      return model.status === 'ready'
-        ? { status: 'ready', identity: model.identity }
-        : { status: 'degraded', error: serializeAppError(model.error) };
+      if (model.status === 'degraded') {
+        return { status: 'degraded', error: serializeAppError(model.error) };
+      }
+      const { identityWarning } = model;
+      return {
+        status: 'ready',
+        identity: model.identity,
+        identityWarning: identityWarning === null ? null : serializeAppError(identityWarning),
+      };
     },
 
     async analyze(input, init) {
@@ -126,12 +216,15 @@ export function createFacesWorkerApi<Img extends SizedImage>(
         // A closed / zero-size bitmap is bad input too, not a model failure (T14 review).
         if (!(image.width > 0 && image.height > 0)) return { faces: null, warning: null };
         try {
-          return { faces: analyzeFaces(model.runtime, image), warning: null };
+          const faces = await analyzeFaces(model.runtime, image, model.identifier);
+          return { faces, warning: null };
         } catch (cause) {
-          // A failed inference may leave MediaPipe in a broken state: this worker stays degraded.
+          // A failed inference may leave MediaPipe / ORT in a broken state: this worker stays
+          // degraded (an identity failure too: faces without identities must not be cached under
+          // a tag that promises them).
           const error = modelLoadFailed('faces', 'runtime', 'face inference failed', { cause });
-          state = Promise.resolve<FaceModelState<FaceRuntime<Img>>>({ status: 'degraded', error });
-          model.runtime.close();
+          state = Promise.resolve<WorkerModels<Img>>({ status: 'degraded', error });
+          closeModels(model);
           return { faces: null, warning: serializeAppError(error) };
         }
       } catch (error) {
@@ -144,7 +237,7 @@ export function createFacesWorkerApi<Img extends SizedImage>(
     async dispose() {
       const model = await state;
       state = null;
-      if (model?.status === 'ready') model.runtime.close();
+      if (model) closeModels(model);
     },
   };
 }

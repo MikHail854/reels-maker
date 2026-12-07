@@ -17,6 +17,12 @@
  *
  * Caching: `faces = null` produced while the client is degraded (`warning !== null`) means "not
  * analyzed", not "no faces": it must not be cached under {@link FacesClient.identity}.
+ *
+ * Identity model (prd 3.16.3): the first worker loads it as `optional`. When it is unavailable the
+ * client stays ready (faces with null identities), {@link FacesClient.identity} carries the
+ * `identity:none` tag and the `E_MODEL_LOAD_FAILED` warning is raised (status `degraded`, as for
+ * any warning); later workers skip it (`off`). When it loaded, later workers must load it too
+ * (`required`), so every face of the run has identities.
  */
 import { AppError, deserializeAppError, type Faces, isAppError } from '@trip-pack/core';
 import * as Comlink from 'comlink';
@@ -100,20 +106,25 @@ function cancelled(): AppError {
   return new AppError('E_CANCELLED', 'Face analysis cancelled');
 }
 
-type Ready = { readonly identity: string } | { readonly warning: AppError };
+type Ready =
+  | { readonly identity: string; readonly identityWarning: AppError | null }
+  | { readonly warning: AppError };
 
 async function initFirst(
   pool: WorkerPool<FacesWorkerApi>,
   options: FacesClientOptions,
 ): Promise<Ready> {
   try {
-    const result = await pool.run(
-      async (api): Promise<FacesInitResult> => await api.init(options.init),
-      { signal: options.signal },
-    );
-    return result.status === 'ready'
-      ? { identity: result.identity }
-      : { warning: deserializeAppError(result.error) };
+    const init: FacesWorkerInit = { ...options.init, identityModel: 'optional' };
+    const result = await pool.run(async (api): Promise<FacesInitResult> => await api.init(init), {
+      signal: options.signal,
+    });
+    if (result.status === 'degraded') return { warning: deserializeAppError(result.error) };
+    const { identityWarning } = result;
+    return {
+      identity: result.identity,
+      identityWarning: identityWarning === null ? null : deserializeAppError(identityWarning),
+    };
   } catch (error) {
     if (isAppError(error) && error.code === 'E_CANCELLED') throw error;
     return { warning: modelLoadFailed('faces', 'session', 'face worker failed', { cause: error }) };
@@ -174,15 +185,24 @@ class ReadyClient implements FacesClient {
     readonly identity: string,
   ) {}
 
+  /**
+   * Identity-model-only warning (prd 3.16.3), kept apart from {@link state} so a later faces
+   * failure still sets (and reports) its own warning.
+   */
+  private identityWarning: AppError | null = null;
+
   get status(): 'ready' | 'degraded' {
-    return this.state.warning === null ? 'ready' : 'degraded';
+    return this.warning === null ? 'ready' : 'degraded';
   }
 
+  /** The faces warning when there is one, else the identity-only warning. */
   get warning(): AppError | null {
-    return this.state.warning;
+    return this.state.warning ?? this.identityWarning;
   }
 
+  /** `listener` gets the identity-only warning (at once) and, once, a faces warning. */
   onDegraded(listener: (warning: AppError) => void): void {
+    if (this.identityWarning !== null) listener(this.identityWarning);
     this.state.onDegraded(listener);
   }
 
@@ -207,6 +227,11 @@ class ReadyClient implements FacesClient {
   dispose(): void {
     this.disposed = true;
     this.pool.dispose();
+  }
+
+  /** The identity model is unavailable (prd 3.16.3): warn once; faces keep coming. */
+  degradeIdentities(warning: AppError): void {
+    this.identityWarning ??= warning;
   }
 
   /** Cancellation propagates; any other failure is this item's null (prd 3.2.6). */
@@ -246,7 +271,13 @@ export async function startFaces(options: FacesClientOptions): Promise<FacesClie
     pool.dispose();
     throw error;
   }
-  if ('identity' in ready) return new ReadyClient(pool, init, ready.identity);
+  if ('identity' in ready) {
+    // Later workers follow the first one (prd 3.16.3): all with identities, or none.
+    const identityModel = ready.identityWarning === null ? 'required' : 'off';
+    const client = new ReadyClient(pool, { ...init, identityModel }, ready.identity);
+    if (ready.identityWarning !== null) client.degradeIdentities(ready.identityWarning);
+    return client;
+  }
   pool.dispose();
   return degradedClient(ready.warning);
 }

@@ -16,9 +16,13 @@ export * from './models';
 export {
   analyzeFaces,
   type DetectedFace,
+  type FaceIdentifier,
+  type FaceReading,
   type FaceRuntime,
+  NO_FACES,
   type SizedImage,
 } from './faces/analyzer';
+export type { Affine, AlignmentKeypoints, Point } from './faces/alignment';
 export type { Blendshapes } from './faces/expression';
 export type { PixelBox } from './faces/geometry';
 export * from './facesWorkerMain';

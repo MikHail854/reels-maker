@@ -91,6 +91,7 @@ export function makeFeatures(overrides: Partial<ItemFeatures> = {}): ItemFeature
     hist: new Float32Array(HIST_BINS).fill(1 / HIST_BINS),
     embedding: unitVector(0),
     aesthetic: 5.4, // raw LAION score (prd 3.15.1); normalized per trip by rank (prd 3.15.4)
+    aestheticPrompt: 0.6, // prd 3.16.4
     zeroShot: { travel: 0.97, screenshot: 0.01, document: 0.01, accidental: 0.01 },
     subject: {
       people: 0.05,
@@ -113,11 +114,19 @@ export function makeFeatures(overrides: Partial<ItemFeatures> = {}): ItemFeature
 
 /**
  * Face analysis with one face per box (`count = boxes.length`); default: one face covering 10%
- * of the frame, neutral smile, eyes open.
+ * of the frame, neutral smile, eyes open, mouth closed, no identities.
  */
 export function makeFaces(overrides: Partial<Faces> = {}): Faces {
   const boxes = overrides.boxes ?? [{ x: 0.4, y: 0.3, w: 0.25, h: 0.4 }];
-  return { count: boxes.length, boxes, smile: 0, eyesOpen: 1, ...overrides };
+  return {
+    count: boxes.length,
+    boxes,
+    smile: 0,
+    eyesOpen: 1,
+    jawOpen: 0,
+    identities: boxes.map(() => null),
+    ...overrides,
+  };
 }
 
 function nextIndex(): number {

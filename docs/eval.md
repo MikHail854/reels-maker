@@ -108,6 +108,7 @@ The eval also writes the full debug report next to `EVAL_OUT` as `<name>.rows.js
 | 2026-12-07 | T29 (people bonus) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | — | — | — |
 | 2026-12-07 | T29 re-score (eval v2, T30) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | 0.04 (1/25) | 0.20 (5/25) | 5 of 11 (7 pairs) |
 | 2026-12-07 | T31 (no near-identical slides) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 11 |
+| 2026-12-07 | T32 (analysis v3, cold; features not scored yet) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 161 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 11 |
 
 Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 395 kept; 102 chapter slides + 10 summary slides):
 - The summary is 7 food photos + 3 landscapes, no people — reproduces the owner's complaint.

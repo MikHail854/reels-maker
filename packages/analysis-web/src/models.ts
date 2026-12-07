@@ -515,3 +515,119 @@ export async function loadFaceModels<R>(
     return { status: 'degraded', error: appError };
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Face identity model (T32; prd 3.16.3)
+// ---------------------------------------------------------------------------------------------
+
+/** An ONNX face identity model (aligned 112×112 crop → embedding). */
+export type FaceIdentityModelSpec = {
+  readonly id: string;
+  /** Precision variant (part of the model tag: embeddings of variants are not interchangeable). */
+  readonly variant: string;
+  /** Path below the model base URL. */
+  readonly file: string;
+  readonly sha256: string;
+  readonly sizeBytes: number;
+  /** Part size when served split ({@link ModelSplit}); null = one file. */
+  readonly partBytes: number | null;
+  readonly inputName: string;
+  readonly outputName: string;
+  /** Embedding dimension. */
+  readonly dim: number;
+};
+
+/**
+ * OpenCV Zoo SFace `face_recognition_sface_2021dec`, **fp32** (Apache-2.0; T32 decision): the
+ * published int8 variants give cosine 0.954 (static int8) / not runnable (block-quantised) to fp32
+ * on the fixture faces, our dynamic uint8 0.979 — below the 0.98 gate. Input `data` 1×3×112×112
+ * RGB 0..255, output `fc1` 128. Source/licence/hashes: `packages/assets/ml/models.md`.
+ */
+export const SFACE_FP32: FaceIdentityModelSpec = {
+  id: 'sface-2021dec',
+  variant: 'fp32',
+  file: 'sface/face_recognition_sface_2021dec.onnx',
+  sha256: '0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79',
+  sizeBytes: 38_696_353,
+  partBytes: MODEL_PART_BYTES, // 38.7 MB > the 25 MiB per-file limit of Cloudflare Pages (T22)
+  inputName: 'data',
+  outputName: 'fc1',
+  dim: 128, // prd 3.16.3
+};
+
+/** Model-tag part of the identity model when it is unavailable (identities all null). */
+export const NO_FACE_IDENTITY_TAG = 'identity:none';
+
+/** `<id>:<variant>@<sha8>`, or {@link NO_FACE_IDENTITY_TAG} for `null`. */
+export function faceIdentityModelTag(spec: FaceIdentityModelSpec | null): string {
+  return spec === null
+    ? NO_FACE_IDENTITY_TAG
+    : `${spec.id}:${spec.variant}@${spec.sha256.slice(0, 8)}`;
+}
+
+/**
+ * Identity of the face features for the analysis cache key: the MediaPipe models
+ * ({@link faceModelIdentity}) + the identity model tag ({@link faceIdentityModelTag}). Faces
+ * analyzed without the identity model (null identities) are cached under their own tag, so they are
+ * redone once the model is available.
+ */
+export function facesIdentity(mediapipeIdentity: string, identityTag: string): string {
+  return `${mediapipeIdentity}+${identityTag}`;
+}
+
+/** Options of {@link loadFaceIdentityModel}. */
+export type FaceIdentityModelOptions = ModelAssetLoaderOptions & {
+  /** URL prefix the model files are served under, e.g. `/models/`. */
+  readonly baseUrl: string;
+  /** Default: {@link SFACE_FP32}. */
+  readonly spec?: FaceIdentityModelSpec;
+};
+
+/** Outcome of {@link loadFaceIdentityModel}. */
+export type FaceIdentityModelState<I> =
+  | { readonly status: 'ready'; readonly identifier: I; readonly tag: string }
+  | { readonly status: 'degraded'; readonly error: AppError };
+
+/**
+ * Loads the face identity model (prd 3.16.3): fetch (parts) + sha256 + `createIdentifier`. Any
+ * failure gives `degraded` with an `E_MODEL_LOAD_FAILED` warning (identities null, the 3.15.3
+ * rules apply unchanged).
+ *
+ * @throws AppError `E_CANCELLED` when `signal` aborts (the only error that is not degraded)
+ */
+export async function loadFaceIdentityModel<I>(
+  createIdentifier: (bytes: Uint8Array) => Promise<I>,
+  options: FaceIdentityModelOptions,
+): Promise<FaceIdentityModelState<I>> {
+  const spec = options.spec ?? SFACE_FP32;
+  const asset: ModelAsset = {
+    id: spec.id,
+    url: modelUrl(options.baseUrl, spec.file),
+    sha256: spec.sha256,
+    ...(spec.partBytes === null
+      ? {}
+      : { split: { sizeBytes: spec.sizeBytes, partBytes: spec.partBytes } }),
+  };
+  try {
+    const bytes = await loadModelAsset(asset, options);
+    if (isAborted(options.signal)) throw cancelled();
+    let identifier: I;
+    try {
+      identifier = await createIdentifier(new Uint8Array(bytes));
+    } catch (error) {
+      if (isAppError(error) && error.code === 'E_MODEL_LOAD_FAILED') throw error;
+      throw modelLoadFailed(spec.id, 'session', 'identity model session failed', { cause: error });
+    }
+    return { status: 'ready', identifier, tag: faceIdentityModelTag(spec) };
+  } catch (error) {
+    if (isAppError(error) && error.code === 'E_CANCELLED') throw error;
+    if (isAborted(options.signal)) throw cancelled();
+    const appError =
+      isAppError(error) && error.code === 'E_MODEL_LOAD_FAILED'
+        ? error
+        : modelLoadFailed(spec.id, 'session', 'unexpected identity model failure', {
+            cause: error,
+          });
+    return { status: 'degraded', error: appError };
+  }
+}

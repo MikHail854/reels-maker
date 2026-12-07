@@ -1,14 +1,19 @@
 /**
- * Real-model face tests (task T14 "Done when"): MediaPipe Face Detector (full-range) + Face
- * Landmarker in the real `faces.worker.ts` (Comlink, module worker) on licensed 512 px fixtures
- * (`test/fixtures/faces/README.md`). Need the git-ignored face models
- * (`tools/ml/install_app_models.py`); skipped when absent.
+ * Real-model face tests (task T14 "Done when", T32): MediaPipe Face Detector (full-range) + Face
+ * Landmarker + the SFace identity model (ONNX Runtime Web WASM) in the real `faces.worker.ts`
+ * (Comlink, module worker) on licensed 512 px fixtures (`test/fixtures/faces/README.md`). Need the
+ * git-ignored models (`tools/ml/install_app_models.py`); skipped when absent.
  */
-import { type Faces, type Rect, rectSchema } from '@trip-pack/core';
+import { type Faces, itemFeaturesSchema, type Rect, rectSchema } from '@trip-pack/core';
+import * as ort from 'onnxruntime-web/wasm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { ortWasmRuntime } from '../src/embedding/embedder';
+import { similarityTransform } from '../src/faces/alignment';
+import { NO_FACES } from '../src/faces/analyzer';
 import { faceCrop } from '../src/faces/geometry';
 import { createMediaPipeFaceRuntime } from '../src/faces/mediapipe';
+import { createSFaceIdentifier } from '../src/faces/sface';
 import { type FacesClient, startFaces } from '../src/facesClient';
 import {
   FACE_DETECTOR_FULL_RANGE,
@@ -16,7 +21,9 @@ import {
   type FaceModelSpec,
   loadModelAsset,
   modelUrl,
+  SFACE_FP32,
 } from '../src/models';
+import { tier2 } from './factories';
 
 declare const __FACES_WASM_BASE__: string;
 declare const __FACES_MODEL_BASE__: string | null;
@@ -120,7 +127,7 @@ describe.skipIf(MODEL_BASE === null)('faces with the real MediaPipe models', () 
     async (name) => {
       const faces = await analyze(name);
 
-      expect(faces).toEqual({ count: 0, boxes: [], smile: 0, eyesOpen: 0 });
+      expect(faces).toEqual(NO_FACES);
     },
   );
 
@@ -180,26 +187,48 @@ describe.skipIf(MODEL_BASE === null)('faces when the models are unavailable', ()
   });
 });
 
+async function loadBytes(s: FaceModelSpec): Promise<Uint8Array> {
+  return new Uint8Array(
+    await loadModelAsset(
+      { id: s.id, url: modelUrl(INIT.baseUrl, s.file), sha256: s.sha256 },
+      { caches: null },
+    ),
+  );
+}
+
+async function mainThreadRuntime() {
+  return createMediaPipeFaceRuntime(
+    { wasmBaseUrl: INIT.wasmBaseUrl, moduleLoader: false }, // window: classic loader
+    {
+      detector: await loadBytes(FACE_DETECTOR_FULL_RANGE),
+      landmarker: await loadBytes(FACE_LANDMARKER_V1),
+    },
+  );
+}
+
+async function mainThreadIdentifier() {
+  const sface = await loadModelAsset(
+    {
+      id: SFACE_FP32.id,
+      url: modelUrl(INIT.baseUrl, SFACE_FP32.file),
+      sha256: SFACE_FP32.sha256,
+      split: { sizeBytes: SFACE_FP32.sizeBytes, partBytes: SFACE_FP32.partBytes ?? 0 },
+    },
+    { caches: null },
+  );
+  const runtime = ortWasmRuntime(ort, { crossOriginIsolated: false, sessionLogSeverity: 3 });
+  return createSFaceIdentifier(runtime, new Uint8Array(sface), SFACE_FP32);
+}
+
 describe.skipIf(MODEL_BASE === null)('face model cost', () => {
-  it('measures the detector per image and the landmarker per face', async () => {
-    const load = async (s: FaceModelSpec): Promise<Uint8Array> =>
-      new Uint8Array(
-        await loadModelAsset(
-          { id: s.id, url: modelUrl(INIT.baseUrl, s.file), sha256: s.sha256 },
-          { caches: null },
-        ),
-      );
-    const runtime = await createMediaPipeFaceRuntime(
-      { wasmBaseUrl: INIT.wasmBaseUrl, moduleLoader: false }, // window: classic loader
-      {
-        detector: await load(FACE_DETECTOR_FULL_RANGE),
-        landmarker: await load(FACE_LANDMARKER_V1),
-      },
-    );
+  it('measures the detector per image, the landmarker and the identity model per face', async () => {
+    const runtime = await mainThreadRuntime();
+    const identifier = await mainThreadIdentifier();
     const img = await bitmap('group6.jpg');
     const faces = runtime.detect(img);
     const detectMs: number[] = [];
     const landmarkMs: number[] = [];
+    const identityMs: number[] = [];
 
     for (let i = 0; i < 20; i++) {
       let t = performance.now();
@@ -207,18 +236,123 @@ describe.skipIf(MODEL_BASE === null)('face model cost', () => {
       detectMs.push(performance.now() - t);
       for (const f of faces) {
         t = performance.now();
-        runtime.blendshapes(img, faceCrop(f.box, img.width, img.height));
+        const reading = runtime.landmarks(img, faceCrop(f.box, img.width, img.height));
         landmarkMs.push(performance.now() - t);
+        const align = reading?.keypoints ? similarityTransform(reading.keypoints) : null;
+        if (align === null) continue;
+        t = performance.now();
+        await identifier.embed(img, align);
+        identityMs.push(performance.now() - t);
       }
     }
     img.close();
     runtime.close();
+    identifier.close();
 
     console.info(
-      `face cost (main thread, CPU delegate): detector ${median(detectMs).toFixed(1)} ms/img, ` +
-        `landmarker ${median(landmarkMs).toFixed(1)} ms/face (median of ${String(landmarkMs.length)})`,
+      `face cost (main thread, CPU delegate / ORT WASM 1 thread): detector ` +
+        `${median(detectMs).toFixed(1)} ms/img, landmarker ${median(landmarkMs).toFixed(1)} ms/face, ` +
+        `SFace ${median(identityMs).toFixed(1)} ms/face (median of ${String(identityMs.length)})`,
     );
     expect(faces).toHaveLength(6);
     expect(median(landmarkMs)).toBeGreaterThan(0);
+    expect(identityMs).toHaveLength(120);
+  }, 120_000);
+});
+
+describe.skipIf(MODEL_BASE === null)('face alignment keypoints with the real landmarker', () => {
+  it('orders the keypoints like the ArcFace template on an upright frontal face', async () => {
+    // prd 3.16.3: eyes, nose tip, mouth corners; image-left eye = template point 0
+    const runtime = await mainThreadRuntime();
+    const img = await bitmap('one_open.jpg');
+    const [f] = runtime.detect(img);
+    const reading = f ? runtime.landmarks(img, faceCrop(f.box, img.width, img.height)) : null;
+    img.close();
+    runtime.close();
+
+    const k = reading?.keypoints;
+    expect(k).toBeTruthy();
+    if (!k) return;
+    const [rEye, lEye, nose, rMouth, lMouth] = k;
+    expect(rEye.x).toBeLessThan(lEye.x);
+    expect(rMouth.x).toBeLessThan(lMouth.x);
+    expect(Math.max(rEye.y, lEye.y)).toBeLessThan(nose.y);
+    expect(nose.y).toBeLessThan(Math.min(rMouth.y, lMouth.y));
+  }, 60_000);
+});
+
+describe.skipIf(MODEL_BASE === null)('face identities with the real SFace model', () => {
+  let client: FacesClient;
+
+  beforeAll(async () => {
+    client = await startFaces({ init: INIT, size: 1 });
+  }, 60_000);
+
+  afterAll(() => client.dispose());
+
+  async function analyze(name: string): Promise<Faces> {
+    const faces = await client.analyze(await bitmap(name));
+    if (faces === null) throw new Error('faces = null with ready models');
+    return faces;
+  }
+
+  /** Identity of the face whose box holds `center` (null: not among the 5 largest, prd 3.16.3). */
+  function identityAt(faces: Faces, center: readonly [number, number]) {
+    return faces.identities[faces.boxes.findIndex((b) => contains(b, center))] ?? null;
+  }
+
+  function cos(a: ReadonlyArray<number>, b: ReadonlyArray<number>): number {
+    return a.reduce((s, x, i) => s + x * (b[i] ?? 0), 0);
+  }
+
+  it('loads the identity model in the worker', () => {
+    expect(client.warning).toBeNull();
+    expect(client.identity).toMatch(/\+sface-2021dec:fp32@0ba9fbfa$/);
+  });
+
+  it('gives a storable 128-d identity for a large face', async () => {
+    // prd 3.16.3: 128-d, L2-normalised, aligned with boxes; valid ItemFeatures.faces
+    const faces = await analyze('one_open.jpg');
+
+    expect(faces.identities).toHaveLength(1);
+    expect(faces.identities[0]).toHaveLength(128);
+    expect(itemFeaturesSchema.safeParse(tier2({ faces })).success).toBe(true);
+  });
+
+  it('embeds only the five largest of six faces', async () => {
+    // prd 3.16.3: ≤ 5 largest faces get an identity, the others null
+    const faces = await analyze('group6.jpg');
+
+    expect(faces.identities).toHaveLength(6);
+    expect(faces.identities.filter((v) => v !== null)).toHaveLength(5);
+    expect(faces.identities[5]).toBeNull();
+  });
+
+  it('matches each person across two framings of the same group above every other person', async () => {
+    // group6_heads.jpg is a crop of the same photo: same 6 people, faces ≈ 1.4× larger
+    const a = await analyze('group6.jpg');
+    const b = await analyze('group6_heads.jpg');
+    const ca = FACE_CENTERS['group6.jpg'] ?? [];
+    const cb = FACE_CENTERS['group6_heads.jpg'] ?? [];
+    const same: number[] = [];
+    let maxOther = -1;
+
+    ca.forEach((c, i) => {
+      const u = identityAt(a, c);
+      for (const [j, d] of cb.entries()) {
+        const v = identityAt(b, d);
+        if (u === null || v === null) continue; // the smallest face of each image has none
+        const value = cos(u, v);
+        if (i === j) same.push(value);
+        else maxOther = Math.max(maxOther, value);
+      }
+    });
+
+    console.info(
+      `SFace group6 vs group6_heads: same person ${same.map((v) => v.toFixed(3)).join(' ')}, ` +
+        `max other ${maxOther.toFixed(3)}`,
+    );
+    expect(same.length).toBeGreaterThanOrEqual(4);
+    expect(Math.min(...same)).toBeGreaterThan(maxOther);
   }, 60_000);
 });

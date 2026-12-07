@@ -6,6 +6,9 @@ is ever contacted by the browser). This script puts the pinned, sha256-verified 
     clip-b32-openai/vision.quantized.onnx   OpenAI CLIP ViT-B/32 int8 (89 MB), see packages/assets/ml/models.md
     mediapipe/blaze_face_full_range.tflite  MediaPipe Face Detector, full-range (1.1 MB)
     mediapipe/face_landmarker.task          MediaPipe Face Landmarker v1 (3.8 MB)
+    sface/face_recognition_sface_2021dec.onnx
+                                            OpenCV Zoo SFace face identity model, fp32 (38.7 MB, 2 parts; T32,
+                                            prd 3.16.3; fetched + evaluated by build_face_model.py)
     mediapipe/wasm-<ver>/vision_wasm_module_internal.{js,wasm}
                                             MediaPipe Tasks Vision wasm (ES-module loader for workers), copied
                                             from the installed @mediapipe/tasks-vision npm package (`pnpm i` first)
@@ -42,13 +45,15 @@ APP_MODELS_DIR = REPO_ROOT / "apps" / "web" / "public" / "models"
 PART_BYTES = 24 * 1024 * 1024
 _XC = "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523"
 _MP = "https://storage.googleapis.com/mediapipe-models"
+_SF = "https://huggingface.co/opencv/face_recognition_sface/resolve/3d7082438a6e4551e840c9b2bb60b71e8da4b524"
 
-# (path below the models dir, pinned source URL) — keep in sync with CLIP_B32_INT8, FACE_DETECTOR_FULL_RANGE and
-# FACE_LANDMARKER_V1 in analysis-web/src/models.ts.
+# (path below the models dir, pinned source URL) — keep in sync with CLIP_B32_INT8, FACE_DETECTOR_FULL_RANGE,
+# FACE_LANDMARKER_V1 and SFACE_FP32 in analysis-web/src/models.ts.
 SHIPPED_FILES = [
     ("clip-b32-openai/vision.quantized.onnx", f"{_XC}/onnx/vision_model_quantized.onnx"),
     ("mediapipe/blaze_face_full_range.tflite", f"{_MP}/face_detector/blaze_face_full_range/float16/1/blaze_face_full_range.tflite"),
     ("mediapipe/face_landmarker.task", f"{_MP}/face_landmarker/face_landmarker/float16/1/face_landmarker.task"),
+    ("sface/face_recognition_sface_2021dec.onnx", f"{_SF}/face_recognition_sface_2021dec.onnx"),
 ]
 
 # MediaPipe Tasks Vision wasm of the pinned npm version (pnpm-workspace.yaml catalog, lockfile) → models/mediapipe/wasm-<ver>/.

@@ -77,6 +77,18 @@ export const DATA_AND_MODEL_NOTICES: ReadonlyArray<LicenseNotice> = [
     ],
   },
   {
+    id: 'sface',
+    name: 'SFace face recognition (OpenCV Zoo, face_recognition_sface_2021dec)',
+    license: 'Apache-2.0',
+    noteKey: 'about.notice.sface',
+    links: [
+      {
+        labelKey: 'about.link.license',
+        href: 'https://github.com/opencv/opencv_zoo/blob/eb9f4f2d4b79b58e5513b5d25d5f0243a8357bf4/models/face_recognition_sface/LICENSE',
+      },
+    ],
+  },
+  {
     id: 'mediapipe-tasks',
     name: 'MediaPipe Tasks Vision 1.3.0',
     license: 'Apache-2.0',

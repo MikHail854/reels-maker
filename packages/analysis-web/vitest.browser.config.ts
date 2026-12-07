@@ -8,8 +8,8 @@ import { playwright } from '@vitest/browser-playwright';
 import { defineProject } from 'vitest/config';
 
 /**
- * Browser-mode tests of analysis-web (Chromium via Playwright): the real MediaPipe face models in a
- * real module worker (T14). Separate from `vitest.config.ts` (node env) so the node suites keep
+ * Browser-mode tests of analysis-web (Chromium via Playwright): the real MediaPipe face models and
+ * the SFace identity model (ONNX Runtime Web) in a real module worker (T14, T32). Separate from `vitest.config.ts` (node env) so the node suites keep
  * running without a browser; `pnpm test` runs both.
  *
  * The MediaPipe wasm comes from the installed `@mediapipe/tasks-vision`; the git-ignored face models
@@ -22,7 +22,8 @@ const wasmDir = dirname(require.resolve('@mediapipe/tasks-vision/vision_wasm_int
 const modelDir = join(repo, 'apps/web/public/models');
 const hasModels =
   existsSync(join(modelDir, 'mediapipe/blaze_face_full_range.tflite')) &&
-  existsSync(join(modelDir, 'mediapipe/face_landmarker.task'));
+  existsSync(join(modelDir, 'mediapipe/face_landmarker.task')) &&
+  existsSync(join(modelDir, 'sface/face_recognition_sface_2021dec.onnx.part0')); // T32
 
 function fsUrl(path: string): string {
   return `/@fs/${path.replace(/\\/g, '/').replace(/^\/+/, '')}/`;
@@ -34,7 +35,12 @@ export default defineProject({
     __FACES_MODEL_BASE__: JSON.stringify(hasModels ? fsUrl(modelDir) : null),
   },
   optimizeDeps: {
-    include: ['@trip-pack/core > zod', 'comlink', '@mediapipe/tasks-vision'],
+    include: [
+      '@trip-pack/core > zod',
+      'comlink',
+      '@mediapipe/tasks-vision',
+      'onnxruntime-web/wasm',
+    ],
   },
   worker: { format: 'es' },
   test: {

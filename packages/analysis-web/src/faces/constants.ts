@@ -31,7 +31,45 @@ export const MAX_LANDMARKED_FACES = 5;
 export const LANDMARKER_MIN_FACE_CONFIDENCE = 0.3;
 
 /**
- * smile / eyesOpen when faces were found but the Landmarker gave no blendshapes for any of them
- * (tiny or profile faces): neutral values, so faceTerm = 0.6 + 0.4·(0.5·0 + 0.5·1) = 0.8 (prd 3.15.5).
+ * smile / eyesOpen / jawOpen when faces were found but the Landmarker gave no blendshapes for any of
+ * them (tiny or profile faces): neutral values, so faceTerm = 0.6 + 0.4·(0.5·0 + 0.5·1) = 0.8
+ * (prd 3.15.5); mouth closed (prd 3.16.4).
  */
-export const NEUTRAL_EXPRESSION = { smile: 0, eyesOpen: 1 } as const;
+export const NEUTRAL_EXPRESSION = { smile: 0, eyesOpen: 1, jawOpen: 0 } as const;
+
+// Face identities (prd 3.16.3): SFace embedding of the aligned 112×112 face crop.
+
+/** Identity embeddings are computed for at most this many faces per image, largest first. */
+export const MAX_IDENTITY_FACES = 5; // prd 3.16.3
+
+/** Minimum face box area, as a fraction of the frame, for an identity embedding (0.3 %). */
+export const FACE_IDENTITY_MIN_AREA = 0.003; // prd 3.16.3
+
+/** Side of the aligned identity crop (SFace input, the ArcFace template size). */
+export const FACE_IDENTITY_INPUT_PX = 112; // prd 3.16.3
+
+/**
+ * Face Landmarker (478-point mesh) indices of the 5 alignment keypoints, in template order
+ * (prd 3.16.3). Anatomical, so a rolled face still maps to the right template point: the subject's
+ * right eye / mouth corner appear on the image left in an upright frontal photo, where the
+ * template expects point 0 / 3.
+ * - eyes: iris centres 468 (subject's right) and 473 (subject's left);
+ * - nose tip: 1;
+ * - mouth corners: 61 (subject's right) and 291 (subject's left).
+ */
+export const ALIGNMENT_LANDMARKS = {
+  rightEye: 468,
+  leftEye: 473,
+  noseTip: 1,
+  rightMouth: 61,
+  leftMouth: 291,
+} as const;
+
+/**
+ * Eye corners for the eye centres when the mesh has no iris points (468 points): subject's right
+ * eye 33 / 133, left eye 362 / 263.
+ */
+export const EYE_CORNER_LANDMARKS = {
+  rightEye: [33, 133],
+  leftEye: [362, 263],
+} as const;

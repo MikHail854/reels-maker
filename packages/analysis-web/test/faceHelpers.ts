@@ -4,29 +4,55 @@
  */
 import * as Comlink from 'comlink';
 
-import type { DetectedFace, FaceRuntime, SizedImage } from '../src/faces/analyzer';
+import {
+  type Affine,
+  type AlignmentKeypoints,
+  applyAffine,
+  ARCFACE_TEMPLATE_112,
+} from '../src/faces/alignment';
+import type {
+  DetectedFace,
+  FaceIdentifier,
+  FaceReading,
+  FaceRuntime,
+  SizedImage,
+} from '../src/faces/analyzer';
 import type { Blendshapes } from '../src/faces/expression';
 import type { PixelBox } from '../src/faces/geometry';
 import {
   FACE_DETECTOR_FULL_RANGE,
   FACE_LANDMARKER_V1,
+  type FaceIdentityModelSpec,
   type FaceModelSpec,
   modelUrl,
+  SFACE_FP32,
   sha256Hex,
 } from '../src/models';
 
-/** Blendshapes of a face with the given smile and blink scores (both sides equal). */
-export function shapes(smile: number, blink: number): Blendshapes {
+/** Blendshapes of a face with the given smile, blink and jawOpen scores (both sides equal). */
+export function shapes(smile: number, blink: number, jawOpen = 0.1): Blendshapes {
   return {
     mouthSmileLeft: smile,
     mouthSmileRight: smile,
     eyeBlinkLeft: blink,
     eyeBlinkRight: blink,
-    jawOpen: 0.1,
+    jawOpen,
   };
 }
 
-/** A fake runtime: fixed detections; blendshapes chosen by the crop (null = no face in crop). */
+/**
+ * Keypoints of an upright frontal face filling `crop` like the ArcFace template fills its 112 px
+ * square (so the alignment is a pure scale + shift of the crop).
+ */
+export function templateKeypoints(crop: PixelBox): AlignmentKeypoints {
+  const t: Affine = { a: crop.w / 112, b: 0, c: 0, d: crop.h / 112, e: crop.x, f: crop.y };
+  return ARCFACE_TEMPLATE_112.map((p) => applyAffine(t, p)) as unknown as AlignmentKeypoints;
+}
+
+/**
+ * A fake runtime: fixed detections; blendshapes chosen by the crop (null = no face in crop);
+ * keypoints by `keypoints` (default {@link templateKeypoints} of the crop).
+ */
 export class FakeFaceRuntime implements FaceRuntime<SizedImage> {
   readonly crops: PixelBox[] = [];
   closed = false;
@@ -35,15 +61,44 @@ export class FakeFaceRuntime implements FaceRuntime<SizedImage> {
     private readonly faces: ReadonlyArray<DetectedFace>,
     private readonly read: (crop: PixelBox, index: number) => Blendshapes | null = () =>
       shapes(0, 0),
+    private readonly keypoints: (crop: PixelBox) => AlignmentKeypoints | null = templateKeypoints,
   ) {}
 
   detect(): ReadonlyArray<DetectedFace> {
     return this.faces;
   }
 
-  blendshapes(_image: SizedImage, crop: PixelBox): Blendshapes | null {
+  landmarks(_image: SizedImage, crop: PixelBox): FaceReading | null {
     this.crops.push(crop);
-    return this.read(crop, this.crops.length - 1);
+    const blendshapes = this.read(crop, this.crops.length - 1);
+    return blendshapes === null ? null : { blendshapes, keypoints: this.keypoints(crop) };
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+}
+
+/** Dimension of the fake identity model (any small value: the analyzer takes it from `dim`). */
+export const FAKE_IDENTITY_DIM = 4;
+
+/**
+ * A fake identity model: records the transforms; the embedding of call i is `embedding(i)`
+ * (default `[i + 1, 0, 0, 0]`, i.e. not normalised).
+ */
+export class FakeIdentifier implements FaceIdentifier<SizedImage> {
+  readonly dim = FAKE_IDENTITY_DIM;
+  readonly transforms: Affine[] = [];
+  closed = false;
+
+  constructor(
+    private readonly embedding: (index: number) => Float32Array = (i) =>
+      Float32Array.from([i + 1, 0, 0, 0]),
+  ) {}
+
+  embed(_image: SizedImage, toTemplate: Affine): Promise<Float32Array> {
+    this.transforms.push(toTemplate);
+    return Promise.resolve(this.embedding(this.transforms.length - 1));
   }
 
   close(): void {
@@ -60,15 +115,25 @@ export function face(x: number, y: number, w: number, h: number, score = 0.9): D
 export async function fakeFaceModels(base: string): Promise<{
   readonly detector: FaceModelSpec;
   readonly landmarker: FaceModelSpec;
+  readonly identityModel: FaceIdentityModelSpec;
   readonly fetch: typeof fetch & { calls: string[] };
 }> {
   const detBytes = new TextEncoder().encode('fake detector').buffer;
   const lmBytes = new TextEncoder().encode('fake landmarker').buffer;
+  const idBytes = new TextEncoder().encode('fake identity model').buffer;
   const detector = { ...FACE_DETECTOR_FULL_RANGE, sha256: await sha256Hex(detBytes) };
   const landmarker = { ...FACE_LANDMARKER_V1, sha256: await sha256Hex(lmBytes) };
+  const identityModel: FaceIdentityModelSpec = {
+    ...SFACE_FP32,
+    sha256: await sha256Hex(idBytes),
+    sizeBytes: idBytes.byteLength,
+    partBytes: null,
+    dim: FAKE_IDENTITY_DIM,
+  };
   const files = new Map([
     [modelUrl(base, detector.file), detBytes],
     [modelUrl(base, landmarker.file), lmBytes],
+    [modelUrl(base, identityModel.file), idBytes],
   ]);
   const calls: string[] = [];
   const fn = (input: RequestInfo | URL): Promise<Response> => {
@@ -79,7 +144,7 @@ export async function fakeFaceModels(base: string): Promise<{
       bytes === undefined ? new Response(null, { status: 404 }) : new Response(bytes.slice(0)),
     );
   };
-  return { detector, landmarker, fetch: Object.assign(fn, { calls }) };
+  return { detector, landmarker, identityModel, fetch: Object.assign(fn, { calls }) };
 }
 
 /**

@@ -13,7 +13,13 @@ import type { EmbeddingModelSpec } from '../models';
 import type { MlAssets } from './assets';
 import { EMBED_WASM_THREADS } from './constants';
 import { inputLength, preprocessInto, type RgbaPixels } from './preprocess';
-import { aestheticScore, l2Normalize, subjectScores, zeroShot } from './scoring';
+import {
+  aestheticPromptScore,
+  aestheticScore,
+  l2Normalize,
+  subjectScores,
+  zeroShot,
+} from './scoring';
 
 /** ML features of one item (prd 2.2); all null in degraded mode (prd 3.2.6). */
 export type MlFeatures = {
@@ -24,6 +30,8 @@ export type MlFeatures = {
   readonly subject: SubjectScores | null;
   /** Raw LAION aesthetic score, ≈ 1..10 (prd 3.15.1). */
   readonly aesthetic: number | null;
+  /** Prompt aesthetic 0..1 (prd 3.16.4). */
+  readonly aestheticPrompt: number | null;
 };
 
 /** Features of an item when the embedding model is unavailable (prd 3.2.6). */
@@ -32,6 +40,7 @@ export const NO_ML_FEATURES: MlFeatures = Object.freeze({
   zeroShot: null,
   subject: null,
   aesthetic: null,
+  aestheticPrompt: null,
 });
 
 /** Tensor shape used here (ORT `Tensor` is assignable). */
@@ -69,6 +78,8 @@ export type OrtWasmOptions = {
   readonly hardwareConcurrency?: number | undefined;
   /** Where ORT finds its `.wasm` files (same origin); default: ORT's own resolution. */
   readonly wasmPaths?: string | undefined;
+  /** Session log severity (0 verbose … 4 fatal); default: ORT's (2, warnings). */
+  readonly sessionLogSeverity?: 0 | 1 | 2 | 3 | 4 | undefined;
 };
 
 /** Threads: {@link EMBED_WASM_THREADS} clamped to the cores; 1 without cross-origin isolation. */
@@ -94,6 +105,9 @@ export function ortWasmRuntime(ort: typeof OrtWeb, options: OrtWasmOptions): Ort
       const session = await ort.InferenceSession.create(model, {
         executionProviders: ['wasm'],
         graphOptimizationLevel: 'all',
+        ...(options.sessionLogSeverity === undefined
+          ? {}
+          : { logSeverityLevel: options.sessionLogSeverity }),
       });
       return {
         inputNames: session.inputNames,
@@ -221,7 +235,8 @@ export class Embedder {
   }
 
   /**
-   * zeroShot (prd 3.3), subject (prd 3.15.1) and raw aesthetic (prd 3.5, 3.15.1) of an embedding;
+   * zeroShot (prd 3.3), subject (prd 3.15.1), raw aesthetic (prd 3.5, 3.15.1) and prompt
+   * aesthetic (prd 3.16.4) of an embedding;
    * all null for a non-finite one.
    */
   features(embedding: Float32Array): MlFeatures {
@@ -232,6 +247,7 @@ export class Embedder {
       zeroShot: zeroShot(embedding, this.assets.prompts),
       subject: subjectScores(embedding, this.assets.prompts.subjects),
       aesthetic: aestheticScore(embedding, this.assets.aestheticHead),
+      aestheticPrompt: aestheticPromptScore(embedding, this.assets.prompts.aesthetic),
     };
   }
 

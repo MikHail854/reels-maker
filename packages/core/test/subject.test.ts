@@ -75,7 +75,7 @@ describe('subjectKind', () => {
 
   // prd 3.15.3
   it('ignores a faces record with count 0', () => {
-    const faces = { count: 0, boxes: [], smile: 0, eyesOpen: 0 };
+    const faces = { count: 0, boxes: [], smile: 0, eyesOpen: 0, jawOpen: 0, identities: [] };
 
     expect(subjectKind(makeFeatures({ faces, subject: scores('city', 0.9) }))).toBe('city');
   });

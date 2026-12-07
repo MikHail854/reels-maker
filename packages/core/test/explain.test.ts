@@ -9,6 +9,7 @@ import {
   type DebugRow,
   explainCarousels,
   explainPlan,
+  FACE_IDENTITY_DIM,
   faceTerm,
   type MediaItem,
   type PhotoItem,
@@ -207,8 +208,8 @@ describe('explainPlan', () => {
 
   // prd 3.5, prd 3.14.1
   it('reports face terms and nulls when the photo has no faces or features', () => {
-    const faces = makeFaces({ smile: 0.6, eyesOpen: 0.9 });
-    const withFace = makePhoto({ features: makeFeatures({ faces }) });
+    const faces = makeFaces({ smile: 0.6, eyesOpen: 0.9, jawOpen: 0.45 });
+    const withFace = makePhoto({ features: makeFeatures({ faces, aestheticPrompt: 0.7 }) });
     const bare = makePhoto({ features: null });
     const data = input([withFace, bare]);
 
@@ -219,6 +220,8 @@ describe('explainPlan', () => {
       faceCount: 1,
       smile: 0.6,
       eyesOpen: 0.9,
+      jawOpen: 0.45, // prd 3.16.4
+      aestheticPrompt: 0.7, // prd 3.16.4
     });
     expect(rowOf(rows, bare.id)?.terms).toEqual({
       sharpnessNorm: null,
@@ -227,6 +230,7 @@ describe('explainPlan', () => {
       colorfulness: null,
       aesthetic: null,
       aestheticRaw: null,
+      aestheticPrompt: null,
       subject: null,
       sharpnessTileMax: null,
       face: null,
@@ -234,11 +238,24 @@ describe('explainPlan', () => {
       faceCount: null,
       smile: null,
       eyesOpen: null,
+      jawOpen: null,
       subjectKind: null,
       kindFactor: 1,
     });
     expect(rowOf(rows, bare.id)?.quality).toBe(0);
     expect(rows.map((r) => r.role)).toEqual(['kept', 'kept']); // < 3 photos: no carousel
+  });
+
+  // prd 3.16.3: identity vectors are biometric — never in debug rows (eval dumps)
+  it('never includes face identity vectors in the rows when the features carry them', () => {
+    const identity = Array.from(unitVector(7, FACE_IDENTITY_DIM));
+    const faces = makeFaces({ identities: [identity] });
+    const photo = makePhoto({ features: makeFeatures({ faces }) });
+    const data = input([photo]);
+
+    const json = JSON.stringify(explainPlan(data, buildPlan(data)));
+
+    expect(json).not.toContain('identities');
   });
 
   // prd 3.15.3, prd 3.14.1

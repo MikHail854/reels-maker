@@ -372,6 +372,7 @@ async function tier1Features(ctx: Ctx, bitmap: ImageBitmap): Promise<ItemFeature
     zeroShot: ml.zeroShot,
     subject: ml.subject,
     aesthetic: ml.aesthetic,
+    aestheticPrompt: ml.aestheticPrompt,
     sharpness: null,
     sharpnessTileMax: null,
     exposure: null,

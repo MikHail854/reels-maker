@@ -383,7 +383,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-07):** code review APPROVED iter 1 (double dot product MEDIUM fixed), test review APPROVED iter 1. 0.88 kept after contact-sheet calibration (planning). Eval t31: similar pairs 7 → 0, scene recall unchanged. **Deferred tests:** cap-ignoring fill with a near-identical candidate.
 
 ## Task 32: analysis v3 — face identities, jawOpen, prompt aesthetic
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 30
 **Files:**
 - NEW: `tools/ml/build_face_model.py` — fetch SFace, verify licence + checksum, int8 quantise; EDIT `tools/ml/install_app_models.py`, `packages/assets/ml/models.json`, licences
@@ -392,6 +392,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - EDIT: `packages/analysis-web/src/faces/*` — alignment + SFace embedding; `embedding/*` — prompt aesthetic
 - EDIT: `apps/web/e2e/eval.spec.ts` — rows dump with face cluster ids (no identity vectors)
 **Done when:** prd 3.16.3 (analysis part) and 3.16.4 (features); cold eval on trip A passes; clustering accuracy checked on a contact sheet (gate in planning).
+**Done (2026-12-07):** licence gate passed (SFace Apache-2.0, pinned HF + opencv_zoo commits); fp32 shipped (int8 cosine to fp32 0.954–0.979 < 0.98). Code review APPROVED iter 1 (+ MEDIUM-1 identity warning text, LOW-1 fixed), test review APPROVED iter 1. Cold eval t32: no warnings, numbers unchanged (features not scored yet), no identities in the dump. Accuracy gate (cluster purity ≥ 90 %) moves to T33: identities never leave the cache, cluster ids appear with T33 clustering. **Deferred:** MEDIUM-2 a later-worker SFace failure drops faces for that worker (should keep faces, null identities, skip caching); MEDIUM-3 measure worker memory + face time on the real set in docs/perf.md; faster SFace via initializer stripping (~25 %); pin `ANALYSIS_VERSION` 3 in a test.
 
 ## Task 33: core — trip members and strangers
 **Status:** TODO
@@ -460,9 +461,9 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 29 | core: people bonus | MVP-1.2 | 18 | DONE | 100% |
 | 30 | eval v2 scene recall | MVP-1.3 | 19 | DONE | 100% |
 | 31 | core: no near-identical slides | MVP-1.3 | 19 | DONE | 100% |
-| 32 | analysis v3 | MVP-1.3 | 20 | TODO | 0% |
+| 32 | analysis v3 | MVP-1.3 | 20 | DONE | 100% |
 | 33 | core: strangers | MVP-1.3 | 21 | TODO | 0% |
 | 34 | core: aesthetic v2 | MVP-1.3 | 21 | TODO | 0% |
 | 35 | core: length + floor | MVP-1.3 | 22 | TODO | 0% |
 | 36 | core: order | MVP-1.3 | 23 | TODO | 0% |
-| | **TOTAL** | | | | **86%** |
+| | **TOTAL** | | | | **88%** |

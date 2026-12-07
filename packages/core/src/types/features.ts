@@ -7,7 +7,7 @@ import { type Rect, rectSchema } from './geometry';
  * Version of the feature extraction. Bump whenever any feature changes meaning or computation:
  * cached features with another version are discarded (prd 2.2, prd 3.9.1).
  */
-export const ANALYSIS_VERSION = 2; // prd 3.15.1: subject, raw aesthetic, sharpnessTileMax
+export const ANALYSIS_VERSION = 3; // prd 3.16.3, 3.16.4: face identities, jawOpen, aestheticPrompt
 
 /** Zero-shot junk labels (prd 2.2, prd 3.3). */
 export const JUNK_LABELS = ['screenshot', 'document', 'accidental'] as const;
@@ -45,22 +45,38 @@ export type SubjectLabel = (typeof SUBJECT_LABELS)[number];
 /** Softmax probabilities per subject label, each 0..1, summing to ~1 (prd 3.15.1). */
 export type SubjectScores = Readonly<Record<SubjectLabel, number>>;
 
+/** Dimension of a face identity embedding (SFace, prd 3.16.3). */
+export const FACE_IDENTITY_DIM = 128; // prd 3.16.3
+
+/** Allowed deviation of a stored identity vector's L2 norm from 1 (float32 rounding). */
+const IDENTITY_NORM_TOLERANCE = 1e-3;
+
 /**
- * Face analysis of an image (prd 2.2). `boxes` are normalized rects (0..1).
- * `smile` and `eyesOpen` (0..1) are meaningful only when `count > 0` (0 otherwise).
+ * Face analysis of an image (prd 2.2). `boxes` are normalized rects (0..1), largest first.
+ * `smile`, `eyesOpen` and `jawOpen` (0..1, area-weighted over the landmarked faces) are meaningful
+ * only when `count > 0` (0 otherwise; prd 3.16.4 adds `jawOpen`).
  */
 export type Faces = {
   readonly count: number;
   readonly boxes: ReadonlyArray<Rect>;
   readonly smile: number;
   readonly eyesOpen: number;
+  /** MediaPipe blendshape `jawOpen`, area-weighted like `smile` (prd 3.16.4). */
+  readonly jawOpen: number;
+  /**
+   * Face identity embeddings aligned with `boxes` (prd 3.16.3): a {@link FACE_IDENTITY_DIM}-d
+   * L2-normalised SFace vector for each of the ≤ 5 largest faces with box area ≥ 0.3 % of the
+   * frame; `null` for any other face, a face that could not be aligned, or when the identity model is
+   * unavailable. Biometric data: kept only in the on-device analysis cache, never exported or dumped.
+   */
+  readonly identities: ReadonlyArray<ReadonlyArray<number> | null>;
 };
 
 /**
  * Analysis features of one item (prd 2.2).
  *
  * Tier 1 (prd 3.2.1, every analyzed item): `dHash`, `hist`, `embedding`, `zeroShot`, `subject`,
- * `aesthetic`. `embedding`/`zeroShot`/`subject`/`aesthetic` are `null` when the embedding model is unavailable (prd 3.2.6)
+ * `aesthetic`, `aestheticPrompt`. `embedding`/`zeroShot`/`subject`/`aesthetic`/`aestheticPrompt` are `null` when the embedding model is unavailable (prd 3.2.6)
  * or, for `embedding`, a video has no poster (prd 3.2.3).
  *
  * Tier 2 (prd 3.2.2, only survivors of junk/near-dup checks + near-dup group members):
@@ -84,6 +100,12 @@ export type ItemFeatures = {
    * it to 0..1 itself as the per-trip percentile rank (`aestheticRankNorm`, prd 3.15.4).
    */
   readonly aesthetic: number | null;
+  /**
+   * Prompt aesthetic 0..1 (prd 3.16.4): summed probability of the "good" prompts in
+   * softmax(100 · cos) of the embedding over the good + bad aesthetic prompts; `null` when the
+   * embedding is `null`.
+   */
+  readonly aestheticPrompt: number | null;
   readonly zeroShot: ZeroShotScores | null;
   /** Subject softmax (prd 3.15.1); `null` when the embedding is `null`. */
   readonly subject: SubjectScores | null;
@@ -104,6 +126,28 @@ export type ItemFeatures = {
 const unit = z.number().min(0).max(1);
 const DHASH_MAX = (1n << 64n) - 1n;
 
+/** A {@link FACE_IDENTITY_DIM}-d finite, L2-normalised identity vector (prd 3.16.3). */
+const identitySchema = z
+  .array(z.number().finite())
+  .length(FACE_IDENTITY_DIM)
+  .refine((v) => Math.abs(Math.hypot(...v) - 1) <= IDENTITY_NORM_TOLERANCE, {
+    message: 'face identity must be L2-normalised',
+  });
+
+const facesSchema = z
+  .object({
+    count: z.number().int().min(0),
+    boxes: z.array(rectSchema),
+    smile: unit,
+    eyesOpen: unit,
+    jawOpen: unit, // prd 3.16.4
+    identities: z.array(identitySchema.nullable()), // prd 3.16.3
+  })
+  .refine((f) => f.boxes.length === f.count, { message: 'faces.boxes.length must equal count' })
+  .refine((f) => f.identities.length === f.boxes.length, {
+    message: 'faces.identities must be aligned with boxes',
+  });
+
 /** Validates {@link ItemFeatures} at untrusted boundaries (worker messages, IndexedDB cache). */
 export const itemFeaturesSchema: z.ZodType<ItemFeatures> = z.object({
   analysisVersion: z.number().int().min(1),
@@ -116,6 +160,7 @@ export const itemFeaturesSchema: z.ZodType<ItemFeatures> = z.object({
     .refine((e) => e.length > 0, { message: 'embedding must not be empty' })
     .nullable(),
   aesthetic: z.number().finite().nullable(), // prd 3.15.1: raw LAION score
+  aestheticPrompt: unit.nullable(), // prd 3.16.4
   zeroShot: z
     .object({ travel: unit, screenshot: unit, document: unit, accidental: unit })
     .nullable(),
@@ -135,13 +180,5 @@ export const itemFeaturesSchema: z.ZodType<ItemFeatures> = z.object({
   sharpnessTileMax: z.number().min(0).nullable(),
   exposure: unit.nullable(),
   colorfulness: unit.nullable(),
-  faces: z
-    .object({
-      count: z.number().int().min(0),
-      boxes: z.array(rectSchema),
-      smile: unit,
-      eyesOpen: unit,
-    })
-    .refine((f) => f.boxes.length === f.count, { message: 'faces.boxes.length must equal count' })
-    .nullable(),
+  faces: facesSchema.nullable(),
 });

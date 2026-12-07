@@ -3,6 +3,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
   ANALYSIS_VERSION,
   type Chapter,
+  FACE_IDENTITY_DIM,
   type ItemFeatures,
   itemFeaturesSchema,
   LOOKS,
@@ -11,7 +12,7 @@ import {
   type Slide,
   type TripPlan,
 } from '../src/index';
-import { makeFeatures } from './factories';
+import { makeFaces, makeFeatures, unitVector } from './factories';
 
 /** `path: code` of every feature issue; empty when valid. */
 function featureIssueKeys(features: ItemFeatures): string[] {
@@ -186,14 +187,78 @@ describe('itemFeaturesSchema', () => {
 
   // prd 2.2
   it('rejects faces when the box count differs from count', () => {
-    const faces = { count: 2, boxes: [{ x: 0, y: 0, w: 0.1, h: 0.1 }], smile: 0.5, eyesOpen: 1 };
+    const faces = makeFaces({ count: 2, boxes: [{ x: 0, y: 0, w: 0.1, h: 0.1 }] });
 
     expect(featureIssueKeys(makeFeatures({ faces }))).toEqual(['faces: custom']);
   });
 
-  // prd 2.2, prd 3.15.1
-  it('uses analysis version 2 since subject, raw aesthetic and sharpnessTileMax were added', () => {
-    expect(ANALYSIS_VERSION).toBe(2);
+  // prd 3.16.3, prd 3.16.4
+  it('accepts faces with jawOpen and identities aligned with boxes, null for unaligned faces', () => {
+    const boxes = [
+      { x: 0.1, y: 0.1, w: 0.2, h: 0.3 },
+      { x: 0.6, y: 0.1, w: 0.02, h: 0.03 },
+    ];
+    const faces = makeFaces({
+      boxes,
+      jawOpen: 0.3,
+      identities: [Array.from(unitVector(5, FACE_IDENTITY_DIM)), null],
+    });
+
+    expect(featureIssueKeys(makeFeatures({ faces }))).toEqual([]);
+  });
+
+  // prd 3.16.3
+  it('rejects identities when they are not aligned with boxes', () => {
+    const faces = makeFaces({ identities: [] });
+
+    expect(featureIssueKeys(makeFeatures({ faces }))).toEqual(['faces: custom']);
+  });
+
+  // prd 3.16.3
+  it('rejects an identity when it does not have 128 values', () => {
+    const faces = makeFaces({ identities: [Array.from(unitVector(0, 64))] });
+
+    expect(featureIssueKeys(makeFeatures({ faces }))).toEqual(['faces.identities.0: too_small']);
+  });
+
+  // prd 3.16.3
+  it('rejects an identity when it is not L2-normalised', () => {
+    const faces = makeFaces({ identities: [new Array<number>(FACE_IDENTITY_DIM).fill(0.5)] });
+
+    expect(featureIssueKeys(makeFeatures({ faces }))).toEqual(['faces.identities.0: custom']);
+  });
+
+  // prd 3.16.3
+  it('rejects an identity when it has a non-finite value', () => {
+    const identity = Array.from(unitVector(0, FACE_IDENTITY_DIM));
+    identity[3] = Number.NaN;
+    const faces = makeFaces({ identities: [identity] });
+
+    expect(featureIssueKeys(makeFeatures({ faces }))).toEqual([
+      'faces.identities.0.3: invalid_type',
+    ]);
+  });
+
+  // prd 3.16.4
+  it('rejects jawOpen when it is above 1', () => {
+    const faces = makeFaces({ jawOpen: 1.2 });
+
+    expect(featureIssueKeys(makeFeatures({ faces }))).toEqual(['faces.jawOpen: too_big']);
+  });
+
+  // prd 3.16.4
+  it.each([-0.1, 1.1])('rejects aestheticPrompt when it is %s', (aestheticPrompt) => {
+    expect(featureIssueKeys(makeFeatures({ aestheticPrompt }))).toHaveLength(1);
+  });
+
+  // prd 3.16.4
+  it('accepts aestheticPrompt when it is null (embedding model unavailable)', () => {
+    expect(featureIssueKeys(makeFeatures({ embedding: null, aestheticPrompt: null }))).toEqual([]);
+  });
+
+  // prd 2.2, prd 3.16.3, prd 3.16.4
+  it('uses analysis version 3 since face identities, jawOpen and aestheticPrompt were added', () => {
+    expect(ANALYSIS_VERSION).toBe(3);
   });
 });
 

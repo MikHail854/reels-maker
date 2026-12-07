@@ -1,6 +1,6 @@
 {
-  "$comment": "Zero-shot label prompt set for junk detection (prd 3.3) + subject labels (prd 3.15.1, an independent softmax). 'travel' is the catch-all 'keep' label and is intentionally broad. Edit here, then re-run tools/ml/build_prompts.py.",
-  "version": 2,
+  "$comment": "Zero-shot label prompt set for junk detection (prd 3.3) + subject labels (prd 3.15.1, an independent softmax) + aesthetic prompt sets (prd 3.16.4, softmax over the individual good + bad prompts). 'travel' is the catch-all 'keep' label and is intentionally broad. Edit here, then re-run tools/ml/build_prompts.py.",
+  "version": 3,
   "labels": {
     "travel": [
       "a travel photo",
@@ -108,6 +108,20 @@
       "a photo of an animal",
       "a photo of a cat",
       "a photo of a dog"
+    ]
+  },
+  "aesthetic": {
+    "good": [
+      "a stunning professional travel photograph",
+      "a beautiful well-composed photo",
+      "an award-winning landscape photo",
+      "a flattering portrait photo"
+    ],
+    "bad": [
+      "an awkward unflattering snapshot",
+      "a boring cluttered photo",
+      "a badly framed amateur photo",
+      "an accidental photo"
     ]
   }
 }
