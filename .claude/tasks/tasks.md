@@ -557,21 +557,23 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-09):** code review APPROVED iter 1 (M1 comment, M2 temperature guard ±ln 4 fixed), test review APPROVED iter 1 (976 core tests). prd 3.20.4 contrast sign corrected to `(std* − std_i)` + interpretations recorded. Interim render shim: `u_exposureGain = 1`, goldens regenerated (T49 replaces). **Deferred:** core coverage report (`@vitest/coverage-v8` not installed).
 
 ## Task 49: render — enhance shader
-**Status:** IN_PROGRESS
+**Status:** DONE
 **Depends on:** Task 48
 **Files:**
 - EDIT: `packages/render-web/src/gl/shaders/color.glsl`, `compose.glsl`, `index.ts` — prd 3.20.6 pipeline
 - EDIT: `packages/render-web/src/gl/renderer.ts`, `renderSlide.ts`, `protocol.ts`, `rendererClient.ts`, `renderer.worker.ts` (+ tests) — low-res luma base pass; `renderAdjusted` full-frame entry
 **Done when:** prd 3.20.6; golden tests: identity == plain path (≤ 1 LSB), levels/gamma/shadows/highlights/contrast/vibrance on synthetic gradients, skin hue protected; preview == export path; extra pass ≤ 15 % export time on the perf sample; resources freed; lint/typecheck/test green.
+**Done (2026-12-09):** code review APPROVED iter 1 (M2 base size rounded to 32 px, comments fixed), test review APPROVED iter 1 (+ all-parameters order test, preview==export mean-diff). Perf: GPU ≈ +2 %, SwiftShader +36 % (no-GPU deviation, docs/perf.md). **Deferred:** halos at strong local tone → T52; shader warm-up / parallel compile.
 
 ## Task 50: web — enhance UI
-**Status:** TODO
+**Status:** IN_PROGRESS
 **Depends on:** Task 48, Task 49
 **Files:**
 - EDIT: `apps/web/src/review/edits.ts` (+ tests) — enhance builders with clearing rules
 - EDIT: `apps/web/src/screens/Review.tsx`, `components/{ChapterCard,CarouselEditor,PhotoViewer,SlideThumb}.tsx`, `app/i18n/ru.ts` — switches, strength slider, hold «До/после», viewer of slides enhanced
 - EDIT: `apps/web/e2e/edits.spec.ts` — toggle trip/carousel/photo, strength persists after reload, before/after does not persist
 **Done when:** prd 3.20.5, 3.20.7; unit tests of builders; e2e green; lint/typecheck/test green.
+**Notes (from T49 review):** `renderAdjusted` stretches the frame onto `size` — derive `size` from the bitmap aspect (screen-fit). Builders' clearing rules (trip switch clears `carousels`/`items`; carousel switch clears `items` of its slides) are tested here.
 
 ## Task 52: eval — before/after on trips A, B, C
 **Status:** TODO
@@ -580,6 +582,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - EDIT: `apps/web/e2e/eval.spec.ts` / debug mode — before/after contact sheets + metrics
 - EDIT: `docs/eval.md`, `docs/perf.md` — rows
 **Done when:** prd 3.20.8 checks recorded; owner gate (eye-check), tuned constants recorded in prd 3.20.
+**Checks to include:** local-tone halos around hard edges at strong shadows/highlights (prd formula has no edge-aware base; fix options: lower caps, larger σ, edge-aware base); SwiftShader +36 % acknowledged; vibrance cap 0.3 never binds (max 0.24).
 
 ---
 
@@ -635,7 +638,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 47 | analysis: tone features | MVP-1.7 | 31 | DONE | 100% |
 | 51 | web: date range under «Дополнительно» | MVP-1.7 | 31 | DONE | 100% |
 | 48 | core: enhance + harmonize | MVP-1.7 | 32 | DONE | 100% |
-| 49 | render: enhance shader | MVP-1.7 | 33 | IN_PROGRESS | 50% |
-| 50 | web: enhance UI | MVP-1.7 | 33 | TODO | 0% |
+| 49 | render: enhance shader | MVP-1.7 | 33 | DONE | 100% |
+| 50 | web: enhance UI | MVP-1.7 | 33 | IN_PROGRESS | 50% |
 | 52 | eval: before/after | MVP-1.7 | 34 | TODO | 0% |
-| | **TOTAL** | | | | **92%** |
+| | **TOTAL** | | | | **94%** |

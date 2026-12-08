@@ -553,7 +553,8 @@ per-photo sliders (light, shadows, contrast, warmth) are deferred (roadmap Phase
      (alternates, Excluded, chapter photos) show the plain original.
 8. **Acceptance (eval, debug only).** A debug before/after contact sheet per carousel on trips A, B, C. Checks: share of
    clipped pixels (luma < 0.01 or > 0.99) after ≤ before + 1 pp per slide; per carousel the spread (max − min) of median luma
-   and of temperature drops ≥ 30 % (identity vs on); export time +≤ 15 % (docs/perf.md). Owner eye-check gate; constants of
+   and of temperature drops ≥ 30 % (identity vs on); export time +≤ 15 % (docs/perf.md). Measured in T49: GPU ≈ +2 %; software WebGL (SwiftShader, no GPU)
+   +36 % for a fully enhanced slide — accepted as part of the existing no-GPU deviation (docs/perf.md), owner acknowledges at the gate. Owner eye-check gate; constants of
    steps 3–4 may be tuned at the gate and recorded here.
 9. Errors: none new (render failures stay `E_EXPORT_FAILED` / renderer fallbacks as today).
 
