@@ -47,6 +47,7 @@ import type { ImageAdjust } from '../review/mediaService';
 import { type AddSource, editableOf, listOf, type ViewerSource } from '../review/viewerSource';
 import { DEBUG_MODE, debugReport, downloadDebugReport } from '../debug/debugMode';
 import { NAV_BUTTON } from './navButton';
+import { FEATURES } from '../app/features';
 
 type Drawer = { readonly key: CarouselKey; readonly from: string };
 type Viewer = { readonly source: ViewerSource; readonly index: number };
@@ -336,15 +337,17 @@ export function Review() {
     const order = orderOf(key);
     const slide = editableOf(plan, key)?.carousel?.slides.find((s) => s.itemId === id);
     const enhanced = isEnhanceEnabled(session.overrides.enhance, key, id); // prd 3.20.5
-    const actions: ViewerAction[] = [
-      {
-        id: 'enhance',
-        label: t(enhanced ? 'review.enhance.itemOn' : 'review.enhance.itemOff'),
-        onSelect: () => {
-          setOverrides((o) => setItemEnhance(o, key, id, !enhanced));
-        },
-      },
-    ];
+    const actions: ViewerAction[] = FEATURES.autoEnhance
+      ? [
+          {
+            id: 'enhance',
+            label: t(enhanced ? 'review.enhance.itemOn' : 'review.enhance.itemOff'),
+            onSelect: () => {
+              setOverrides((o) => setItemEnhance(o, key, id, !enhanced));
+            },
+          },
+        ]
+      : [];
     if (order[0] !== id) {
       actions.push({
         id: 'cover',
@@ -413,7 +416,7 @@ export function Review() {
 
   /** Slides viewer: the slide's final colour + the trip look (prd 3.20.7); other lists: plain. */
   const adjustFor =
-    viewer?.source.kind === 'slides'
+    FEATURES.autoEnhance && viewer?.source.kind === 'slides'
       ? (() => {
           const key = viewer.source.key;
           return (id: string): ImageAdjust | null => {
@@ -489,7 +492,7 @@ export function Review() {
           </button>
         )}
       </div>
-      <EnhanceToolbar />
+      {FEATURES.autoEnhance && <EnhanceToolbar />}
       <details className="rounded-lg border border-neutral-300 p-3" data-testid="review-settings">
         <summary className="cursor-pointer font-medium">{t('review.settings')}</summary>
         <div className="mt-3 flex flex-col gap-4">

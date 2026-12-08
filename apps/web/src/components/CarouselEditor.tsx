@@ -13,6 +13,7 @@ import {
   setSlideMode,
 } from '../review/edits';
 import { SlideThumb } from './SlideThumb';
+import { FEATURES } from '../app/features';
 
 const ICON_BUTTON =
   'flex h-8 min-w-8 items-center justify-center rounded border border-neutral-300 px-1 text-sm hover:bg-neutral-100 disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-600';
@@ -239,18 +240,20 @@ export function CarouselEditor({
                 >
                   ✕
                 </button>
-                <button
-                  type="button"
-                  className={`${ICON_BUTTON} col-span-3 text-xs`}
-                  onClick={() => {
-                    setOverrides((o) => setItemEnhance(o, carouselKey, slide.itemId, !enhanced));
-                  }}
-                  aria-pressed={enhanced}
-                  data-testid="slide-enhance"
-                  data-on={enhanced}
-                >
-                  {t(enhanced ? 'review.enhance.itemOn' : 'review.enhance.itemOff')}
-                </button>
+                {FEATURES.autoEnhance && (
+                  <button
+                    type="button"
+                    className={`${ICON_BUTTON} col-span-3 text-xs`}
+                    onClick={() => {
+                      setOverrides((o) => setItemEnhance(o, carouselKey, slide.itemId, !enhanced));
+                    }}
+                    aria-pressed={enhanced}
+                    data-testid="slide-enhance"
+                    data-on={enhanced}
+                  >
+                    {t(enhanced ? 'review.enhance.itemOn' : 'review.enhance.itemOff')}
+                  </button>
+                )}
               </div>
             </li>
           );

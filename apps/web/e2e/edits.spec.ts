@@ -20,6 +20,7 @@ import {
 } from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
 import { readStoredZip } from './fixtures/zip';
+import { FEATURES } from '../src/app/features';
 
 const TITLE = 'Набережная E2E';
 
@@ -182,6 +183,7 @@ test.describe('review edits', () => {
   });
 
   test('switches the auto-enhance and keeps the strength after a reload', async ({ page }) => {
+    test.skip(!FEATURES.autoEnhance, 'auto-enhance parked (FEATURES.autoEnhance, prd 3.20)');
     // prd 3.20.5 switches + strength, prd 3.20.7 UI
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);

@@ -16,6 +16,7 @@ import type { ViewerSource } from '../review/viewerSource';
 import { CarouselEditor } from './CarouselEditor';
 import { HoldButton } from './HoldButton';
 import { PhotoThumb } from './SlideThumb';
+import { FEATURES } from '../app/features';
 
 /** Chapter photos shown per page (prd §5: trips up to 3000 photos). */
 const PHOTOS_PAGE = 60;
@@ -311,7 +312,9 @@ export function ChapterCard({ model, look, onOpen, onReplace, onAdd }: ChapterCa
             }}
             before={before}
           />
-          <EnhanceControls carouselKey={key} carousel={carousel} onBefore={setBefore} />
+          {FEATURES.autoEnhance && (
+            <EnhanceControls carouselKey={key} carousel={carousel} onBefore={setBefore} />
+          )}
           <div className="flex items-center gap-2">
             <input
               id={exportId}

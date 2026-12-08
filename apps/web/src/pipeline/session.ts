@@ -4,6 +4,7 @@
  * `rebuild`; the UI (T20) keeps it in its store.
  */
 import type { AnalysisStats } from '@trip-pack/analysis-web';
+import { FEATURES } from '../app/features';
 import {
   type AppliedPlan,
   type AppError,
@@ -113,5 +114,9 @@ export function planInputOf(input: PlanInput): BuildPlanInput {
  */
 export function planOf(input: PlanInput): { plan: TripPlan; applied: AppliedPlan } {
   const plan = buildPlan(planInputOf(input));
-  return { plan, applied: applyOverrides(plan, input.overrides, input.items) };
+  // Auto-enhance parked (FEATURES.autoEnhance): stored enhance overrides are kept but ignored.
+  const overrides = FEATURES.autoEnhance
+    ? input.overrides
+    : { ...input.overrides, enhance: { enabled: false } };
+  return { plan, applied: applyOverrides(plan, overrides, input.items) };
 }
