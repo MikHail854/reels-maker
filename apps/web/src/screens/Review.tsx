@@ -1,5 +1,11 @@
-import { CAROUSEL_SIZE_MAX, type MediaItem, SUMMARY_KEY, type TripPlan } from '@trip-pack/core';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  CAROUSEL_SIZE_MAX,
+  isEnhanceEnabled,
+  type MediaItem,
+  SUMMARY_KEY,
+  type TripPlan,
+} from '@trip-pack/core';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
@@ -27,11 +33,17 @@ import {
   type CarouselKey,
   clearSuspect,
   confirmSuspects,
+  enhanceStrength,
   removeSlide,
   replaceSlide,
   setCover,
+  setEnhanceStrength,
+  setItemEnhance,
   setSlideMode,
+  setTripEnhance,
+  tripEnhanceOn,
 } from '../review/edits';
+import type { ImageAdjust } from '../review/mediaService';
 import { type AddSource, editableOf, listOf, type ViewerSource } from '../review/viewerSource';
 import { DEBUG_MODE, debugReport, downloadDebugReport } from '../debug/debugMode';
 import { NAV_BUTTON } from './navButton';
@@ -45,6 +57,95 @@ type AfterViewer = {
   /** Carousel that became full: focus its first slide (its «Добавить фото» button is gone). */
   readonly refocus?: CarouselKey;
 };
+
+/** Slider writes are debounced so dragging does not rebuild the plan on every step (UI value). */
+const STRENGTH_DEBOUNCE_MS = 200;
+
+/**
+ * Review toolbar of the auto-enhance (prd 3.20.7): the trip switch «Автоулучшение» (prd 3.20.5:
+ * clears every carousel / photo switch) and the slider «Сила» 0–100 % in steps of 10; slider
+ * writes are debounced and flushed on release / unmount.
+ */
+function EnhanceToolbar() {
+  const setOverrides = useApp((s) => s.setOverrides);
+  const on = useApp((s) => tripEnhanceOn(s.overrides));
+  const stored = useApp((s) => Math.round(enhanceStrength(s.overrides) * 100));
+  const [draft, setDraft] = useState<number | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<number | null>(null);
+  const switchId = useId();
+  const sliderId = useId();
+  const percent = draft ?? stored;
+
+  const flush = useCallback(() => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+    const value = pending.current;
+    pending.current = null;
+    if (value === null) return;
+    setOverrides((o) => setEnhanceStrength(o, value / 100));
+    setDraft(null);
+  }, [setOverrides]);
+
+  useEffect(() => flush, [flush]);
+
+  const change = (value: number): void => {
+    setDraft(value);
+    pending.current = value;
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, STRENGTH_DEBOUNCE_MS);
+  };
+
+  return (
+    <div
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-neutral-300 p-3"
+      data-testid="enhance-toolbar"
+    >
+      <div className="flex items-center gap-2">
+        <input
+          id={switchId}
+          type="checkbox"
+          role="switch"
+          checked={on}
+          onChange={(e) => {
+            const enabled = e.target.checked;
+            setOverrides((o) => setTripEnhance(o, enabled));
+          }}
+          className="h-4 w-4"
+          data-testid="trip-enhance"
+        />
+        <label htmlFor={switchId} className="text-sm font-medium">
+          {t('review.enhance.trip')}
+        </label>
+      </div>
+      <div className="flex min-w-48 flex-1 items-center gap-2">
+        <label htmlFor={sliderId} className="text-sm">
+          {t('review.enhance.strength')}
+        </label>
+        <input
+          id={sliderId}
+          type="range"
+          min={0}
+          max={100}
+          step={10}
+          value={percent}
+          aria-valuetext={t('review.enhance.strengthValue', { n: percent })}
+          onChange={(e) => {
+            change(Number(e.target.value));
+          }}
+          onPointerUp={flush}
+          onKeyUp={flush}
+          onBlur={flush}
+          className="min-w-0 flex-1"
+          data-testid="enhance-strength"
+        />
+        <output htmlFor={sliderId} className="w-12 text-right text-sm tabular-nums">
+          {t('review.enhance.strengthValue', { n: percent })}
+        </output>
+      </div>
+    </div>
+  );
+}
 
 /** Focus fallback after the picker closed at 20 slides: the carousel's first slide. */
 function focusFirstSlide(key: CarouselKey): void {
@@ -234,7 +335,16 @@ export function Review() {
   const slideActions = (key: CarouselKey, id: string): ViewerAction[] => {
     const order = orderOf(key);
     const slide = editableOf(plan, key)?.carousel?.slides.find((s) => s.itemId === id);
-    const actions: ViewerAction[] = [];
+    const enhanced = isEnhanceEnabled(session.overrides.enhance, key, id); // prd 3.20.5
+    const actions: ViewerAction[] = [
+      {
+        id: 'enhance',
+        label: t(enhanced ? 'review.enhance.itemOn' : 'review.enhance.itemOff'),
+        onSelect: () => {
+          setOverrides((o) => setItemEnhance(o, key, id, !enhanced));
+        },
+      },
+    ];
     if (order[0] !== id) {
       actions.push({
         id: 'cover',
@@ -300,6 +410,18 @@ export function Review() {
           return addActions(source, id);
       }
     };
+
+  /** Slides viewer: the slide's final colour + the trip look (prd 3.20.7); other lists: plain. */
+  const adjustFor =
+    viewer?.source.kind === 'slides'
+      ? (() => {
+          const key = viewer.source.key;
+          return (id: string): ImageAdjust | null => {
+            const slide = editableOf(plan, key)?.carousel?.slides.find((s) => s.itemId === id);
+            return slide === undefined ? null : { color: slide.color, look: plan.look };
+          };
+        })()
+      : undefined;
 
   const undated = visibleUndated(plan).length;
   const skippedOther = session.ingest.skippedOtherCount;
@@ -367,6 +489,7 @@ export function Review() {
           </button>
         )}
       </div>
+      <EnhanceToolbar />
       <details className="rounded-lg border border-neutral-300 p-3" data-testid="review-settings">
         <summary className="cursor-pointer font-medium">{t('review.settings')}</summary>
         <div className="mt-3 flex flex-col gap-4">
@@ -439,6 +562,7 @@ export function Review() {
           startIndex={viewer.index}
           actionsFor={actionsFor(viewer.source)}
           onClose={closeViewer}
+          {...(adjustFor === undefined ? {} : { adjustFor })}
         />
       )}
     </section>

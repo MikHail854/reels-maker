@@ -2,8 +2,9 @@
  * Review edits persist across a reload (prd 2.3, 3.9.2, 3.11.2): reorder, remove, replace, cover,
  * rename and "exclude from export" are stored per trip key and restored when the same files are
  * picked again. «Добавить фото» (prd 3.19): adds from the alternates, another chapter and the
- * excluded bin, removes an added slide, and the export carries every slide. Needs the shipped
- * models (the re-pick must hit the same cache tag).
+ * excluded bin, removes an added slide, and the export carries every slide. Auto-enhance (prd
+ * 3.20.5, 3.20.7): trip / carousel / photo switches, the strength survives a reload, «До/после»
+ * never persists. Needs the shipped models (the re-pick must hit the same cache tag).
  */
 import { readFile } from 'node:fs/promises';
 
@@ -38,6 +39,19 @@ async function addAndExpectLast(chapter: Locator, candidate: Locator): Promise<s
   await expect(chapter.getByTestId('carousel')).toHaveAttribute('data-count', String(before + 1));
   await expect(chapter.getByTestId('slide').last()).toHaveAttribute('data-item-id', id);
   return id;
+}
+
+/** Holds `button` with the mouse while `during` runs, then releases it. */
+async function holdWithMouse(page: Page, button: Locator, during: () => Promise<void>) {
+  await button.scrollIntoViewIfNeeded();
+  const box = await button.boundingBox();
+  if (box === null) throw new Error('hold button is not visible');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await during();
+  await page.mouse.up();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
 }
 
 test.describe('review edits', () => {
@@ -165,5 +179,112 @@ test.describe('review edits', () => {
     const root = download.suggestedFilename().replace(/\.zip$/, '');
     const entries = readStoredZip(await readFile(await download.path()));
     expect(entries.filter((e) => e.name.startsWith(`${root}/carousels/`))).toHaveLength(slides);
+  });
+
+  test('switches the auto-enhance and keeps the strength after a reload', async ({ page }) => {
+    // prd 3.20.5 switches + strength, prd 3.20.7 UI
+    await page.goto('/');
+    const trip = await writeSyntheticTrip(page);
+    await runToReview(page, trip.files);
+    const tripSwitch = page.getByTestId('trip-enhance');
+    const chapter = page.getByTestId('chapter-card').first();
+    const carouselSwitch = chapter.getByTestId('carousel-enhance');
+    const firstSlideSwitch = chapter.getByTestId('slide-enhance').first();
+    await expect(tripSwitch).toBeChecked();
+    await expect(carouselSwitch).toBeChecked();
+    await expect(firstSlideSwitch).toHaveAttribute('data-on', 'true');
+
+    // Trip off: every carousel and photo follows.
+    await tripSwitch.uncheck();
+    await expect(carouselSwitch).not.toBeChecked();
+    await expect(firstSlideSwitch).toHaveAttribute('data-on', 'false');
+    await expect.poll(() => storedOverrides(page)).toContain('"enabled":false');
+    // Carousel on inside a trip that is off; then one photo off.
+    await carouselSwitch.check();
+    await expect(firstSlideSwitch).toHaveAttribute('data-on', 'true');
+    await firstSlideSwitch.click();
+    await expect(firstSlideSwitch).toHaveAttribute('data-on', 'false');
+    await expect.poll(() => storedOverrides(page)).toContain('"items"');
+    // Carousel switch clears the photo switches of its slides.
+    await carouselSwitch.uncheck();
+    await carouselSwitch.check();
+    await expect(firstSlideSwitch).toHaveAttribute('data-on', 'true');
+    // Trip switch clears every carousel and photo switch.
+    await tripSwitch.check();
+    await expect(carouselSwitch).toBeChecked();
+    await expect(chapter.locator('[data-testid="slide-enhance"][data-on="false"]')).toHaveCount(0);
+
+    // Strength 50 %: written (debounced) as 0.5, the enhance switches are gone.
+    const slider = page.getByTestId('enhance-strength');
+    await slider.fill('50');
+    await expect(slider).toHaveAttribute('aria-valuetext', '50 %');
+    await expect.poll(() => storedOverrides(page)).toContain('"strength":0.5');
+    const stored = await storedOverrides(page);
+    expect(stored).not.toContain('"carousels":{"');
+    expect(stored).not.toContain('"items"');
+
+    // «До/после» of the carousel (mouse and Space): identity renders while held, nothing stored.
+    const beforeAfter = chapter.getByTestId('carousel-before-after');
+    await holdWithMouse(page, beforeAfter, async () => {
+      await expect(chapter.getByTestId('slide-open').first()).toHaveAttribute(
+        'data-before',
+        'true',
+      );
+      await expect(chapter.getByTestId('slide-canvas-before').first()).toHaveAttribute(
+        'data-state',
+        'ready',
+      );
+    });
+    await expect(chapter.getByTestId('slide-open').first()).toHaveAttribute('data-before', 'false');
+    await beforeAfter.focus();
+    await page.keyboard.down(' ');
+    await expect(beforeAfter).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.up(' ');
+    await expect(beforeAfter).toHaveAttribute('aria-pressed', 'false');
+    // A pointer-less click (screen reader, Enter) toggles the hold instead.
+    await page.keyboard.press('Enter');
+    await expect(beforeAfter).toHaveAttribute('aria-pressed', 'true');
+    await expect(chapter.getByTestId('slide-open').first()).toHaveAttribute('data-before', 'true');
+    await page.keyboard.press('Enter');
+    await expect(beforeAfter).toHaveAttribute('aria-pressed', 'false');
+
+    // The slides viewer shows the enhanced slide colour; «До/после» there too; photo switch.
+    await chapter.getByTestId('slide-open').first().click();
+    const canvas = page.getByTestId('viewer-canvas');
+    await expect(canvas).toHaveAttribute('data-render', 'enhanced');
+    await holdWithMouse(page, page.getByTestId('viewer-before-after'), async () => {
+      await expect(canvas).toHaveAttribute('data-render', 'before');
+    });
+    await expect(canvas).toHaveAttribute('data-render', 'enhanced');
+    // Zoomed: the full-resolution renders swap too (the second hold reuses the kept renders).
+    await page.getByTestId('viewer-zoom-in').click();
+    for (let i = 0; i < 2; i += 1) {
+      await holdWithMouse(page, page.getByTestId('viewer-before-after'), async () => {
+        await expect(canvas).toHaveAttribute('data-render', 'before');
+      });
+      await expect(canvas).toHaveAttribute('data-render', 'enhanced');
+    }
+    const photoSwitch = page.getByTestId('viewer-action-enhance');
+    await photoSwitch.click();
+    await expect(photoSwitch).toHaveText('Улучшение: выкл');
+    await photoSwitch.click();
+    await expect(photoSwitch).toHaveText('Улучшение: вкл');
+    await page.getByTestId('viewer-close').click();
+    // Other viewers show the plain original.
+    await chapter.getByTestId('chapter-photos-toggle').click();
+    await chapter.getByTestId('photo-open').first().click();
+    await expect(canvas).toHaveAttribute('data-render', 'plain');
+    await expect(page.getByTestId('viewer-before-after')).toHaveCount(0);
+    await page.getByTestId('viewer-close').click();
+    expect(await storedOverrides(page)).toBe(stored);
+
+    await page.reload();
+    await runToReview(page, trip.files);
+
+    await expect(page.getByTestId('enhance-strength')).toHaveValue('50');
+    await expect(page.getByTestId('trip-enhance')).toBeChecked();
+    await expect(
+      page.getByTestId('chapter-card').first().getByTestId('carousel-before-after'),
+    ).toHaveAttribute('aria-pressed', 'false');
   });
 });

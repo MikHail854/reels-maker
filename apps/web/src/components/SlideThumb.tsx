@@ -1,5 +1,5 @@
-import type { Look, Slide } from '@trip-pack/core';
-import { useMemo } from 'react';
+import { IDENTITY_COLOR, type Look, type Slide } from '@trip-pack/core';
+import { useMemo, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
 import type { BitmapLoader } from '../review/useLazyCanvas';
@@ -40,12 +40,29 @@ type SlideThumbProps = {
   /** Test ids of the button and its canvas (defaults: `slide-open`, `slide-canvas`). */
   readonly testId?: string;
   readonly canvasTestId?: string;
+  /**
+   * «До/после» held (prd 3.20.7): show the slide with the identity colour (look kept). The
+   * identity render is a second canvas over the enhanced one, created on the first hold and kept,
+   * so toggling never reloads either image.
+   */
+  readonly before?: boolean;
 };
+
+/** Loader of `slideKey` (a JSON slide) with `look`; null without a service. */
+function useSlideLoader(slideKey: string | null, look: Look): BitmapLoader | null {
+  const service = useMediaService();
+  return useMemo<BitmapLoader | null>(() => {
+    if (service === null || slideKey === null) return null;
+    const parsed = JSON.parse(slideKey) as Slide;
+    return (signal) => service.slidePreview(parsed, look, signal);
+  }, [service, slideKey, look]);
+}
 
 /**
  * A carousel slide rendered with the export path at preview size (prd 3.11.1): same slide
  * framing, colour and look LUT as the exported JPEG. Re-renders only when the slide content or the
  * look changes (not on unrelated plan edits). Clicking opens the full-screen preview (prd 3.11.5).
+ * While `before` is set the identity-colour render is shown on top (prd 3.20.7).
  */
 export function SlideThumb({
   slide,
@@ -54,14 +71,13 @@ export function SlideThumb({
   onOpen,
   testId = 'slide-open',
   canvasTestId = 'slide-canvas',
+  before = false,
 }: SlideThumbProps) {
-  const service = useMediaService();
-  const slideKey = JSON.stringify(slide);
-  const load = useMemo<BitmapLoader | null>(() => {
-    if (service === null) return null;
-    const parsed = JSON.parse(slideKey) as Slide;
-    return (signal) => service.slidePreview(parsed, look, signal);
-  }, [service, slideKey, look]);
+  const [armed, setArmed] = useState(false);
+  if (before && !armed) setArmed(true); // derived state: keep the identity canvas once created
+  const load = useSlideLoader(JSON.stringify(slide), look);
+  const identityKey = armed ? JSON.stringify({ ...slide, color: IDENTITY_COLOR }) : null;
+  const loadIdentity = useSlideLoader(identityKey, look);
   return (
     <button
       type="button"
@@ -69,8 +85,21 @@ export function SlideThumb({
       aria-label={label}
       className={TILE_BUTTON}
       data-testid={testId}
+      data-before={before}
     >
       <LazyImage load={load} className="block aspect-[4/5] w-full" testId={canvasTestId} />
+      {armed && (
+        <span
+          className={`absolute inset-0 ${before ? 'opacity-100' : 'opacity-0'}`}
+          aria-hidden="true"
+        >
+          <LazyImage
+            load={loadIdentity}
+            className="block aspect-[4/5] w-full"
+            testId={`${canvasTestId}-before`}
+          />
+        </span>
+      )}
     </button>
   );
 }

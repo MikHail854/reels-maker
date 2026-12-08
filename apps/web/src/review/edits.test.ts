@@ -3,6 +3,7 @@ import {
   CAROUSEL_SIZE_MAX,
   EMPTY_PLAN_OVERRIDES,
   IDENTITY_COLOR,
+  isEnhanceEnabled,
   type PhotoItem,
   type PlanOverrides,
   safeParsePlanOverrides,
@@ -14,15 +15,21 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addSlide,
+  carouselEnhanceOn,
   clearSuspect,
   confirmSuspects,
   moveSlide,
   removeSlide,
   replaceSlide,
+  setCarouselEnhance,
   setCover,
+  setEnhanceStrength,
   setExcludedFromExport,
+  setItemEnhance,
   setSlideMode,
   setTitle,
+  setTripEnhance,
+  tripEnhanceOn,
 } from './edits';
 
 const KEY = 'chapter:a';
@@ -485,5 +492,143 @@ describe('replaceSlide of added slides', () => {
     expect(o.clearedSuspects).toEqual(['s1']);
     expect(o.carousels[KEY]?.added).toEqual(['e']);
     expectValid(o);
+  });
+});
+
+describe('enhance switches', () => {
+  const OTHER = 'chapter:b';
+
+  /** Trip off, carousel KEY on, photo a off, photo z (another carousel) on. */
+  function mixed(): PlanOverrides {
+    let o = setTripEnhance(EMPTY_PLAN_OVERRIDES, false);
+    o = setCarouselEnhance(o, KEY, ORDER, true);
+    o = setCarouselEnhance(o, OTHER, ['z'], true);
+    o = setItemEnhance(o, KEY, 'a', false);
+    return setItemEnhance(o, OTHER, 'z', false);
+  }
+
+  it('turns the whole trip off when the trip switch is off', () => {
+    // prd 3.20.5: items[id] ?? carousels[key] ?? enabled ?? true
+    const o = setTripEnhance(EMPTY_PLAN_OVERRIDES, false);
+
+    expect(o.enhance).toEqual({ enabled: false });
+    expect(tripEnhanceOn(o)).toBe(false);
+    expect(isEnhanceEnabled(o.enhance, KEY, 'a')).toBe(false);
+    expect(safeParsePlanOverrides(o).ok).toBe(true);
+  });
+
+  it('clears every carousel and photo switch when the trip is switched', () => {
+    // prd 3.20.5: switching the trip clears `carousels` and `items`
+    const o = setTripEnhance(mixed(), true);
+
+    expect(o.enhance).toBeUndefined();
+    expect(isEnhanceEnabled(o.enhance, OTHER, 'z')).toBe(true);
+  });
+
+  it('keeps the strength when the trip is switched', () => {
+    const o = setTripEnhance(setEnhanceStrength(mixed(), 0.5), false);
+
+    expect(o.enhance).toEqual({ enabled: false, strength: 0.5 });
+  });
+
+  it('stores a carousel switch that differs from the trip switch', () => {
+    const o = setCarouselEnhance(EMPTY_PLAN_OVERRIDES, KEY, ORDER, false);
+
+    expect(o.enhance).toEqual({ carousels: { [KEY]: false } });
+    expect(carouselEnhanceOn(o, KEY)).toBe(false);
+    expect(isEnhanceEnabled(o.enhance, KEY, 'b')).toBe(false);
+    expect(isEnhanceEnabled(o.enhance, OTHER, 'b')).toBe(true);
+    expect(safeParsePlanOverrides(o).ok).toBe(true);
+  });
+
+  it('clears only the photo switches of its own slides when a carousel is switched', () => {
+    // prd 3.20.5: switching a carousel clears `items` of its slides
+    const o = setCarouselEnhance(mixed(), KEY, ORDER, false);
+
+    expect(o.enhance?.items).toEqual({ z: false });
+    expect(o.enhance?.carousels).toEqual({ [OTHER]: true });
+    expect(isEnhanceEnabled(o.enhance, KEY, 'a')).toBe(false);
+  });
+
+  it('drops the carousel entry when it matches the trip switch again', () => {
+    const off = setCarouselEnhance(EMPTY_PLAN_OVERRIDES, KEY, ORDER, false);
+
+    const o = setCarouselEnhance(off, KEY, ORDER, true);
+
+    expect(o.enhance).toBeUndefined();
+  });
+
+  it('switches one photo across every carousel when the photo switch is used', () => {
+    // prd 3.20.5: items[itemId] is per photo
+    const o = setItemEnhance(EMPTY_PLAN_OVERRIDES, KEY, 'a', false);
+
+    expect(o.enhance).toEqual({ items: { a: false } });
+    expect(isEnhanceEnabled(o.enhance, KEY, 'a')).toBe(false);
+    expect(isEnhanceEnabled(o.enhance, SUMMARY_KEY, 'a')).toBe(false);
+    expect(isEnhanceEnabled(o.enhance, KEY, 'b')).toBe(true);
+    expect(safeParsePlanOverrides(o).ok).toBe(true);
+  });
+
+  it('turns a photo on inside a carousel that is off', () => {
+    const off = setCarouselEnhance(EMPTY_PLAN_OVERRIDES, KEY, ORDER, false);
+
+    const o = setItemEnhance(off, KEY, 'b', true);
+
+    expect(o.enhance?.items).toEqual({ b: true });
+    expect(isEnhanceEnabled(o.enhance, KEY, 'b')).toBe(true);
+  });
+
+  it('drops the photo entry when it matches what the photo inherits', () => {
+    const off = setItemEnhance(EMPTY_PLAN_OVERRIDES, KEY, 'a', false);
+
+    const o = setItemEnhance(off, KEY, 'a', true);
+
+    expect(o.enhance).toBeUndefined();
+  });
+
+  it('passes the overrides schema after a mix of switches', () => {
+    expect(safeParsePlanOverrides(setEnhanceStrength(mixed(), 0.3)).ok).toBe(true);
+  });
+});
+
+describe('setEnhanceStrength', () => {
+  it('stores the strength on the 0.1 grid when the slider moves', () => {
+    // prd 3.20.5: strength 0..1, step 0.1
+    const o = setEnhanceStrength(EMPTY_PLAN_OVERRIDES, 0.34);
+
+    expect(o.enhance).toEqual({ strength: 0.3 });
+    expect(safeParsePlanOverrides(o).ok).toBe(true);
+  });
+
+  it('stores an exact decimal for every step', () => {
+    const values = Array.from({ length: 10 }, (_, i) => i / 10);
+
+    const stored = values.map((v) => setEnhanceStrength(EMPTY_PLAN_OVERRIDES, v).enhance?.strength);
+
+    expect(stored).toEqual([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]);
+    for (const v of values) {
+      expect(safeParsePlanOverrides(setEnhanceStrength(EMPTY_PLAN_OVERRIDES, v)).ok).toBe(true);
+    }
+  });
+
+  it('clamps the strength to 0..1 when the value is out of range', () => {
+    expect(setEnhanceStrength(EMPTY_PLAN_OVERRIDES, -0.5).enhance).toEqual({ strength: 0 });
+    expect(setEnhanceStrength(EMPTY_PLAN_OVERRIDES, 1.7)).toBe(EMPTY_PLAN_OVERRIDES);
+  });
+
+  it('drops the strength when it returns to the default 1', () => {
+    const half = setEnhanceStrength(EMPTY_PLAN_OVERRIDES, 0.5);
+
+    const o = setEnhanceStrength(half, 1);
+
+    expect(o.enhance).toBeUndefined();
+    expect('enhance' in o).toBe(false);
+  });
+
+  it('returns the same overrides when the value is not finite or unchanged', () => {
+    const half = setEnhanceStrength(EMPTY_PLAN_OVERRIDES, 0.5);
+
+    expect(setEnhanceStrength(half, Number.NaN)).toBe(half);
+    expect(setEnhanceStrength(half, 0.52)).toBe(half);
   });
 });

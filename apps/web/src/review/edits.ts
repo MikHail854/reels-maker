@@ -14,12 +14,17 @@
  *   slide and skips an `added` id that already is one. `added` never overlaps `removed` or the
  *   `replaced` targets (prd 3.19.1, the schema rejects such overrides).
  *
+ * - auto-enhance switches (prd 3.20.5): the trip switch clears the carousel and photo switches, a
+ *   carousel switch clears the photo switches of its slides; defaults are pruned (`enhance` is
+ *   absent when everything is default).
+ *
  * `order` arguments are the effective slide ids of that carousel (`carousel.slides` of the plan in
  * the store, overrides applied).
  */
 import {
   CAROUSEL_SIZE_MAX,
   type CarouselOverride,
+  ENHANCE_STRENGTH_STEP,
   type PlanOverrides,
   type SlideMode,
 } from '@trip-pack/core';
@@ -323,4 +328,130 @@ export function clearSuspect(o: PlanOverrides, id: string): PlanOverrides {
     clearedSuspects: [...o.clearedSuspects, id],
     confirmedSuspects: o.confirmedSuspects.filter((c) => c !== id),
   };
+}
+
+// --- Auto-enhance switches and strength (prd 3.20.5) ----------------------------------------------
+
+/** Default strength of the auto-enhance (prd 3.20.5). */
+const ENHANCE_STRENGTH_DEFAULT = 1;
+
+type EnhanceDraft = {
+  enabled?: boolean;
+  strength?: number;
+  carousels?: Record<string, boolean>;
+  items?: Record<string, boolean>;
+};
+
+function enhanceDraft(o: PlanOverrides): EnhanceDraft {
+  const e = o.enhance;
+  const d: EnhanceDraft = {};
+  if (e === undefined) return d;
+  if (e.enabled !== undefined) d.enabled = e.enabled;
+  if (e.strength !== undefined) d.strength = e.strength;
+  if (e.carousels !== undefined) d.carousels = { ...e.carousels };
+  if (e.items !== undefined) d.items = { ...e.items };
+  return d;
+}
+
+/**
+ * Writes the edited enhance back, normalized: fields equal to the defaults (`enabled` true,
+ * `strength` 1, empty maps) are dropped and `enhance` itself is dropped when nothing is left, so
+ * stored overrides stay small.
+ */
+function withEnhance(o: PlanOverrides, edit: (d: EnhanceDraft) => void): PlanOverrides {
+  const d = enhanceDraft(o);
+  edit(d);
+  const out: EnhanceDraft = {};
+  if (d.enabled === false) out.enabled = false;
+  if (d.strength !== undefined && d.strength !== ENHANCE_STRENGTH_DEFAULT) {
+    out.strength = d.strength;
+  }
+  if (d.carousels !== undefined && Object.keys(d.carousels).length > 0) {
+    out.carousels = d.carousels;
+  }
+  if (d.items !== undefined && Object.keys(d.items).length > 0) out.items = d.items;
+  const next: { -readonly [K in keyof PlanOverrides]: PlanOverrides[K] } = { ...o };
+  if (Object.keys(out).length === 0) delete next.enhance;
+  else next.enhance = out;
+  return next;
+}
+
+/** The trip switch «Автоулучшение» (prd 3.20.5, default on). */
+export function tripEnhanceOn(o: PlanOverrides): boolean {
+  return o.enhance?.enabled ?? true;
+}
+
+/** The carousel switch «Улучшение» of carousel `key`: `carousels[key] ?? enabled ?? true`. */
+export function carouselEnhanceOn(o: PlanOverrides, key: CarouselKey): boolean {
+  return o.enhance?.carousels?.[key] ?? tripEnhanceOn(o);
+}
+
+/** Strength 0..1 of the auto-enhance (prd 3.20.5, default 1). */
+export function enhanceStrength(o: PlanOverrides): number {
+  return o.enhance?.strength ?? ENHANCE_STRENGTH_DEFAULT;
+}
+
+/**
+ * Trip switch (prd 3.20.5): sets `enabled` and clears every carousel and photo switch, so the
+ * whole trip follows it.
+ */
+export function setTripEnhance(o: PlanOverrides, enabled: boolean): PlanOverrides {
+  return withEnhance(o, (d) => {
+    d.enabled = enabled;
+    delete d.carousels;
+    delete d.items;
+  });
+}
+
+/**
+ * Carousel switch (prd 3.20.5): sets `carousels[key]` and clears the photo switches of its slides
+ * (`slideIds` = the effective slide ids of that carousel). A value equal to the trip switch is not
+ * stored (same effect, smaller overrides).
+ */
+export function setCarouselEnhance(
+  o: PlanOverrides,
+  key: CarouselKey,
+  slideIds: ReadonlyArray<string>,
+  enabled: boolean,
+): PlanOverrides {
+  return withEnhance(o, (d) => {
+    d.carousels ??= {};
+    if (enabled === (d.enabled ?? true)) delete d.carousels[key];
+    else d.carousels[key] = enabled;
+    if (d.items !== undefined) for (const id of slideIds) delete d.items[id];
+  });
+}
+
+/**
+ * Photo switch «Улучшение: вкл/выкл» (prd 3.20.5): sets `items[itemId]`, one switch per photo
+ * across carousels. A value equal to what the photo inherits in carousel `key`
+ * (`carousels[key] ?? enabled ?? true`) removes the entry instead.
+ */
+export function setItemEnhance(
+  o: PlanOverrides,
+  key: CarouselKey,
+  itemId: string,
+  enabled: boolean,
+): PlanOverrides {
+  const inherited = carouselEnhanceOn(o, key);
+  return withEnhance(o, (d) => {
+    d.items ??= {};
+    if (enabled === inherited) delete d.items[itemId];
+    else d.items[itemId] = enabled;
+  });
+}
+
+/**
+ * Strength slider «Сила» (prd 3.20.5): `strength` is clamped to 0..1 and rounded to the
+ * `ENHANCE_STRENGTH_STEP` = 0.1 grid (one decimal, so it passes the schema); 1 is the default and
+ * is not stored. Non-finite input leaves `o` unchanged.
+ */
+export function setEnhanceStrength(o: PlanOverrides, strength: number): PlanOverrides {
+  if (!Number.isFinite(strength)) return o;
+  const steps = Math.round(Math.min(1, Math.max(0, strength)) / ENHANCE_STRENGTH_STEP);
+  const value = steps / Math.round(1 / ENHANCE_STRENGTH_STEP);
+  if (value === enhanceStrength(o)) return o;
+  return withEnhance(o, (d) => {
+    d.strength = value;
+  });
 }

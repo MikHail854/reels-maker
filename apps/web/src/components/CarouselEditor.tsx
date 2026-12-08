@@ -1,10 +1,17 @@
-import { CAROUSEL_SIZE_MAX, type Carousel, type Look } from '@trip-pack/core';
+import { CAROUSEL_SIZE_MAX, type Carousel, isEnhanceEnabled, type Look } from '@trip-pack/core';
 import { type DragEvent, useId, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import { visibleCoverOptions } from '../review/coverOptions';
-import { type CarouselKey, moveSlide, removeSlide, setCover, setSlideMode } from '../review/edits';
+import {
+  type CarouselKey,
+  moveSlide,
+  removeSlide,
+  setCover,
+  setItemEnhance,
+  setSlideMode,
+} from '../review/edits';
 import { SlideThumb } from './SlideThumb';
 
 const ICON_BUTTON =
@@ -20,6 +27,8 @@ type CarouselEditorProps = {
   readonly onReplace: (itemId: string) => void;
   /** Opens the «Добавить фото» picker (prd 3.19.3). */
   readonly onAdd: () => void;
+  /** «До/после» of the carousel is held: slides show the identity colour (prd 3.20.7). */
+  readonly before?: boolean;
 };
 
 /**
@@ -28,6 +37,7 @@ type CarouselEditorProps = {
  * hidden when empty); per slide: move left/right (keyboard alternative to drag), set cover,
  * crop/fit, replace from the alternates, remove. Slides can also be reordered by drag and drop (pointer devices).
  * Below the row, «Добавить фото» opens the picker (prd 3.19.3; hidden at `CAROUSEL_SIZE_MAX` = 20).
+ * Each slide also has the photo switch «Улучшение: вкл/выкл» (prd 3.20.5, 3.20.7).
  */
 export function CarouselEditor({
   carouselKey,
@@ -36,8 +46,10 @@ export function CarouselEditor({
   onOpenSlide,
   onReplace,
   onAdd,
+  before = false,
 }: CarouselEditorProps) {
   const setOverrides = useApp((s) => s.setOverrides);
+  const enhance = useApp((s) => s.overrides.enhance);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const order = carousel.slides.map((s) => s.itemId);
   const total = order.length;
@@ -90,6 +102,7 @@ export function CarouselEditor({
                     }}
                     testId="cover-option-set"
                     canvasTestId="cover-option-canvas"
+                    before={before}
                   />
                 </li>
               );
@@ -105,6 +118,7 @@ export function CarouselEditor({
       >
         {carousel.slides.map((slide, index) => {
           const fit = slide.mode === 'fit';
+          const enhanced = isEnhanceEnabled(enhance, carouselKey, slide.itemId); // prd 3.20.5
           return (
             <li
               key={slide.itemId}
@@ -134,6 +148,7 @@ export function CarouselEditor({
                   onOpen={() => {
                     onOpenSlide(index);
                   }}
+                  before={before}
                 />
                 {index === 0 && (
                   <span
@@ -223,6 +238,18 @@ export function CarouselEditor({
                   data-testid="slide-remove"
                 >
                   ✕
+                </button>
+                <button
+                  type="button"
+                  className={`${ICON_BUTTON} col-span-3 text-xs`}
+                  onClick={() => {
+                    setOverrides((o) => setItemEnhance(o, carouselKey, slide.itemId, !enhanced));
+                  }}
+                  aria-pressed={enhanced}
+                  data-testid="slide-enhance"
+                  data-on={enhanced}
+                >
+                  {t(enhanced ? 'review.enhance.itemOn' : 'review.enhance.itemOff')}
                 </button>
               </div>
             </li>

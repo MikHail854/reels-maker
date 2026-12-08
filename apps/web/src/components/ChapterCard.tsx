@@ -4,14 +4,17 @@ import { useId, useState } from 'react';
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import {
+  carouselEnhanceOn,
   type CarouselKey,
   clearSuspect,
   confirmSuspects,
+  setCarouselEnhance,
   setExcludedFromExport,
   setTitle,
 } from '../review/edits';
 import type { ViewerSource } from '../review/viewerSource';
 import { CarouselEditor } from './CarouselEditor';
+import { HoldButton } from './HoldButton';
 import { PhotoThumb } from './SlideThumb';
 
 /** Chapter photos shown per page (prd §5: trips up to 3000 photos). */
@@ -51,6 +54,53 @@ type ChapterCardProps = {
   /** Opens the «Добавить фото» picker of carousel `key` (prd 3.19.3). */
   readonly onAdd: (key: CarouselKey) => void;
 };
+
+/**
+ * Carousel enhance controls (prd 3.20.7): the switch «Улучшение» (prd 3.20.5, clears the photo
+ * switches of its slides) and the hold button «До/после» (not persisted).
+ */
+function EnhanceControls({
+  carouselKey,
+  carousel,
+  onBefore,
+}: {
+  carouselKey: CarouselKey;
+  carousel: Carousel;
+  onBefore: (held: boolean) => void;
+}) {
+  const setOverrides = useApp((s) => s.setOverrides);
+  const on = useApp((s) => carouselEnhanceOn(s.overrides, carouselKey));
+  const id = useId();
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="flex items-center gap-2">
+        <input
+          id={id}
+          type="checkbox"
+          role="switch"
+          checked={on}
+          onChange={(e) => {
+            const enabled = e.target.checked;
+            const order = carousel.slides.map((s) => s.itemId);
+            setOverrides((o) => setCarouselEnhance(o, carouselKey, order, enabled));
+          }}
+          className="h-4 w-4"
+          data-testid="carousel-enhance"
+        />
+        <label htmlFor={id} className="text-sm">
+          {t('review.enhance.carousel')}
+        </label>
+      </div>
+      <HoldButton
+        label={t('review.enhance.beforeAfter')}
+        hint={t('review.enhance.beforeAfterHint')}
+        onHold={onBefore}
+        className={`${BUTTON} aria-pressed:bg-neutral-200`}
+        testId="carousel-before-after"
+      />
+    </div>
+  );
+}
 
 /** Rename field (prd 3.11.2): commits on Enter / blur, Esc reverts, blank = generated title. */
 function TitleField({ carouselKey, title }: { carouselKey: CarouselKey; title: string }) {
@@ -210,6 +260,7 @@ function PhotoGrid({
 export function ChapterCard({ model, look, onOpen, onReplace, onAdd }: ChapterCardProps) {
   const setOverrides = useApp((s) => s.setOverrides);
   const exportId = useId();
+  const [before, setBefore] = useState(false);
   const { key, counts, carousel } = model;
   return (
     <article
@@ -258,7 +309,9 @@ export function ChapterCard({ model, look, onOpen, onReplace, onAdd }: ChapterCa
             onAdd={() => {
               onAdd(key);
             }}
+            before={before}
           />
+          <EnhanceControls carouselKey={key} carousel={carousel} onBefore={setBefore} />
           <div className="flex items-center gap-2">
             <input
               id={exportId}

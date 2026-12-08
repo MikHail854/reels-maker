@@ -1,4 +1,4 @@
-import { isAppError } from '@trip-pack/core';
+import { IDENTITY_COLOR, isAppError } from '@trip-pack/core';
 import {
   type KeyboardEvent,
   type MouseEvent,
@@ -12,8 +12,10 @@ import {
 
 import { t } from '../app/i18n/ru';
 import { reportRunError } from '../pipeline/errors';
+import type { ImageAdjust } from '../review/mediaService';
 import { useDialogFocus } from '../review/useDialogFocus';
 import { useMediaService } from '../review/useMediaService';
+import { HoldButton } from './HoldButton';
 import {
   type Box,
   clampView,
@@ -46,6 +48,11 @@ export type PhotoViewerProps = {
   readonly actionsFor?: (itemId: string) => ReadonlyArray<ViewerAction>;
   /** Called once the viewer has closed (Esc, close button, browser/Android back). */
   readonly onClose: () => void;
+  /**
+   * Colour + look of an item (the slides viewer, prd 3.20.7): the photo is rendered full frame
+   * with them and «До/после» is offered; null / absent = the plain original.
+   */
+  readonly adjustFor?: (itemId: string) => ImageAdjust | null;
 };
 
 /** Wheel delta → zoom factor (engineering value). */
@@ -54,7 +61,14 @@ const WHEEL_ZOOM_PER_PX = 0.002;
 const CONTROL =
   'rounded-md border border-white/40 px-3 py-2 text-sm font-medium hover:bg-white/10 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 
-type Shown = { readonly id: string; readonly full: boolean };
+/** How the shown image is coloured (`data-render` for E2E). */
+type RenderKind = 'plain' | 'enhanced' | 'before';
+type Shown = { readonly id: string; readonly full: boolean; readonly tone: string };
+type Loaded = {
+  readonly id: string;
+  readonly state: 'ready' | 'error';
+  readonly kind?: RenderKind;
+};
 type Gesture =
   | { kind: 'pan'; x: number; y: number; view: ZoomView }
   | { kind: 'pinch'; dist: number; mx: number; my: number; view: ZoomView }
@@ -66,6 +80,34 @@ function isViewerState(state: unknown, token: string): boolean {
     state !== null &&
     (state as { tripPackViewer?: unknown }).tripPackViewer === token
   );
+}
+
+/** Kept zoomed renders of one photo, keyed by tone (prd 3.20.7 «До/после» while zoomed). */
+type FullRenders = { readonly id: string; readonly byTone: Map<string, ImageBitmap> };
+
+/** Most zoomed renders kept: the enhanced one and the «до» one (each up to ≈ 64 MB). */
+const FULL_RENDERS_MAX = 2;
+
+function closeRenders(renders: FullRenders | null): void {
+  for (const bitmap of renders?.byTone.values() ?? []) bitmap.close();
+  renders?.byTone.clear();
+}
+
+/** Keeps `bitmap` as the render of `tone`, evicting the oldest beyond {@link FULL_RENDERS_MAX}. */
+function keepRender(renders: FullRenders, tone: string, bitmap: ImageBitmap): void {
+  renders.byTone.get(tone)?.close();
+  renders.byTone.delete(tone);
+  renders.byTone.set(tone, bitmap);
+  for (const [key, old] of renders.byTone) {
+    if (renders.byTone.size <= FULL_RENDERS_MAX) break;
+    old.close();
+    renders.byTone.delete(key);
+  }
+}
+
+/** The adjust of a `tone` key (`''` = plain original). */
+function parseAdjust(tone: string): ImageAdjust | undefined {
+  return tone === '' ? undefined : (JSON.parse(tone) as ImageAdjust);
 }
 
 /** Logs unexpected failures once; returns true for real failures (not cancellation). */
@@ -128,14 +170,24 @@ function useElementSize(ref: RefObject<HTMLElement | null>): Box {
  * (a full-resolution decode replaces the screen-size one on the first zoom), pan when zoomed,
  * swipe / arrow keys to the neighbours of `itemIds`, Esc / back closes. Focus is trapped while
  * open and restored on close; the page does not scroll behind it. Generic: the caller passes the
- * list and its actions (review slides, alternates, chapter photos, the Excluded bin).
+ * list and its actions (review slides, alternates, chapter photos, the Excluded bin). With
+ * `adjustFor` (slides) the photo is shown with its slide colour and the trip look through the slide
+ * renderer, and a hold button «До/после» shows it with the identity colour (prd 3.20.7).
  */
-export function PhotoViewer({ itemIds, startIndex, actionsFor, onClose }: PhotoViewerProps) {
+export function PhotoViewer({
+  itemIds,
+  startIndex,
+  actionsFor,
+  onClose,
+  adjustFor,
+}: PhotoViewerProps) {
   const service = useMediaService();
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const shownRef = useRef<Shown | null>(null);
+  /** Zoomed renders of the shown photo by tone (enhanced / «до»), so a hold swaps them at once. */
+  const fullRenders = useRef<FullRenders | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<Gesture | null>(null);
   const trapTab = useDialogFocus(rootRef);
@@ -152,14 +204,21 @@ export function PhotoViewer({ itemIds, startIndex, actionsFor, onClose }: PhotoV
   });
   const view = viewState.id === itemId ? viewState.view : FIT_VIEW;
   const [fullFor, setFullFor] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<{ id: string; state: 'ready' | 'error' } | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
   const status = loaded !== null && loaded.id === itemId ? loaded.state : 'loading';
+  const [before, setBefore] = useState(false);
 
   const dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1;
   const item = itemId === null || service === null ? null : service.item(itemId);
   const fitted = item === null ? { width: 0, height: 0 } : fitBox(item.width, item.height, stage);
   const max = item === null ? 1 : maxZoom(item.width, fitted, dpr);
   const actions = itemId === null || actionsFor === undefined ? [] : actionsFor(itemId);
+  const slideAdjust = itemId === null || adjustFor === undefined ? null : adjustFor(itemId);
+  const adjust =
+    slideAdjust !== null && before ? { ...slideAdjust, color: IDENTITY_COLOR } : slideAdjust;
+  /** Shown colour as a value key: effects re-render only when the colour really changes. */
+  const tone = adjust === null ? '' : JSON.stringify(adjust);
+  const kind: RenderKind = adjust === null ? 'plain' : before ? 'before' : 'enhanced';
 
   useEffect(() => {
     if (itemIds.length === 0) requestClose();
@@ -180,32 +239,49 @@ export function PhotoViewer({ itemIds, startIndex, actionsFor, onClose }: PhotoV
     if (canvas === null || service === null || it === null || stage.width === 0) return;
     const ctx = canvas.getContext('bitmaprenderer');
     const shown = shownRef.current;
+    // A zoomed (full-resolution) image is kept; the full-resolution effect re-renders its colour.
     if (shown?.id === it.id && shown.full) return;
     if (shown !== null && shown.id !== it.id) {
       ctx?.transferFromImageBitmap(null);
       shownRef.current = null;
     }
+    if (fullRenders.current !== null && fullRenders.current.id !== it.id) {
+      closeRenders(fullRenders.current);
+      fullRenders.current = null;
+    }
     const c = new AbortController();
     const target = screenDecodeSize(it.width, it.height, stage, dpr);
-    service.image(it.id, target, c.signal).then(
-      (bitmap) => {
-        const now = shownRef.current;
-        if (c.signal.aborted || ctx === null || (now?.id === it.id && now.full)) {
-          bitmap.close();
-          return;
-        }
-        ctx.transferFromImageBitmap(bitmap);
-        shownRef.current = { id: it.id, full: false };
-        setLoaded({ id: it.id, state: 'ready' });
-      },
-      (error: unknown) => {
-        if (!c.signal.aborted && failed(error)) setLoaded({ id: it.id, state: 'error' });
-      },
-    );
+    const adjusted = parseAdjust(tone);
+    service
+      .image(it.id, target, c.signal, adjusted)
+      .then(
+        (bitmap) => ({ bitmap, kind }),
+        async (error: unknown) => {
+          // A failed adjusted render falls back to the plain original (the photo stays viewable).
+          if (adjusted === undefined || c.signal.aborted || !failed(error)) throw error;
+          const bitmap = await service.image(it.id, target, c.signal);
+          return { bitmap, kind: 'plain' as RenderKind };
+        },
+      )
+      .then(
+        ({ bitmap, kind: shownKind }) => {
+          const now = shownRef.current;
+          if (c.signal.aborted || ctx === null || (now?.id === it.id && now.full)) {
+            bitmap.close();
+            return;
+          }
+          ctx.transferFromImageBitmap(bitmap);
+          shownRef.current = { id: it.id, full: false, tone };
+          setLoaded({ id: it.id, state: 'ready', kind: shownKind });
+        },
+        (error: unknown) => {
+          if (!c.signal.aborted && failed(error)) setLoaded({ id: it.id, state: 'error' });
+        },
+      );
     return () => {
       c.abort();
     };
-  }, [service, itemId, stage, dpr]);
+  }, [service, itemId, stage, dpr, tone, kind]);
 
   // Full-resolution decode once the user zooms in (prd 3.11.5: zoom to 100 % pixels).
   useEffect(() => {
@@ -213,18 +289,35 @@ export function PhotoViewer({ itemIds, startIndex, actionsFor, onClose }: PhotoV
     if (canvas === null || service === null || fullFor === null || fullFor !== itemId) return;
     const it = service.item(fullFor);
     const shown = shownRef.current;
-    if (it === null || (shown?.id === fullFor && shown.full)) return;
+    if (it === null || (shown?.id === fullFor && shown.full && shown.tone === tone)) return;
     const ctx = canvas.getContext('bitmaprenderer');
     const c = new AbortController();
-    service.image(fullFor, { widthPx: it.width, heightPx: it.height }, c.signal).then(
+    const size = { widthPx: it.width, heightPx: it.height };
+    let renders = fullRenders.current;
+    if (renders?.id !== fullFor) {
+      closeRenders(renders);
+      renders = { id: fullFor, byTone: new Map() };
+      fullRenders.current = renders;
+    }
+    const kept = renders;
+    const hit = tone === '' ? undefined : kept.byTone.get(tone);
+    const render =
+      hit !== undefined
+        ? createImageBitmap(hit) // instant «До/после» swap after the first render
+        : service.image(fullFor, size, c.signal, parseAdjust(tone)).then((bitmap) => {
+            if (tone === '' || fullRenders.current !== kept) return bitmap;
+            keepRender(kept, tone, bitmap);
+            return createImageBitmap(bitmap);
+          });
+    render.then(
       (bitmap) => {
         if (c.signal.aborted || ctx === null) {
           bitmap.close();
           return;
         }
         ctx.transferFromImageBitmap(bitmap);
-        shownRef.current = { id: fullFor, full: true };
-        setLoaded({ id: fullFor, state: 'ready' });
+        shownRef.current = { id: fullFor, full: true, tone };
+        setLoaded({ id: fullFor, state: 'ready', kind });
       },
       (error: unknown) => {
         failed(error); // the screen-size image stays
@@ -233,14 +326,22 @@ export function PhotoViewer({ itemIds, startIndex, actionsFor, onClose }: PhotoV
     return () => {
       c.abort();
     };
-  }, [service, fullFor, itemId]);
+  }, [service, fullFor, itemId, tone, kind]);
 
-  // Release the shown bitmap when the viewer closes.
+  // Release the shown bitmap, the kept zoomed renders and the cached decodes when the viewer
+  // closes.
+  const serviceRef = useRef(service);
+  useEffect(() => {
+    serviceRef.current = service;
+  });
   useEffect(() => {
     const canvas = canvasRef.current;
     return () => {
       canvas?.getContext('bitmaprenderer')?.transferFromImageBitmap(null);
       shownRef.current = null;
+      closeRenders(fullRenders.current);
+      fullRenders.current = null;
+      serviceRef.current?.releaseViewerSources();
     };
   }, []);
 
@@ -406,6 +507,7 @@ export function PhotoViewer({ itemIds, startIndex, actionsFor, onClose }: PhotoV
           data-testid="viewer-canvas"
           data-state={status}
           data-scale={view.scale}
+          data-render={loaded?.id === itemId ? loaded.kind : undefined}
         />
         {status === 'loading' && (
           <span className="absolute text-sm text-white/70">{t('viewer.loading')}</span>
@@ -465,6 +567,15 @@ export function PhotoViewer({ itemIds, startIndex, actionsFor, onClose }: PhotoV
         >
           →
         </button>
+        {slideAdjust !== null && (
+          <HoldButton
+            label={t('review.enhance.beforeAfter')}
+            hint={t('review.enhance.beforeAfterHint')}
+            onHold={setBefore}
+            className={`${CONTROL} aria-pressed:bg-white/20`}
+            testId="viewer-before-after"
+          />
+        )}
       </div>
       {actions.length > 0 && (
         <div className="flex flex-wrap justify-center gap-2 px-2 pb-4">
