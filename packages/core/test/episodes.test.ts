@@ -314,6 +314,137 @@ describe('segmentChapters episodes', () => {
   });
 });
 
+describe('segmentChapters adaptive split', () => {
+  it('does not cut an episode of exactly 60 photos', () => {
+    // prd 3.18.1.2a: cut only with > 60 kept photos; a 41–60 chapter without a 30 min gap stays
+    const a = burst(may(1, 10), 30);
+    const b = burst(after(a, 20 * M), 30);
+
+    const chapters = segment([...a, ...b]);
+
+    expect(chapterIds(chapters)).toEqual([idsOf([...a, ...b])]);
+    expect(chapters[0]?.episode).toBeNull();
+  });
+
+  it('cuts an episode of 61 photos at a gap of exactly 10 min', () => {
+    // prd 3.18.1.2a: > 60 photos, gap ≥ 10 min
+    const a = burst(may(1, 10), 30);
+    const b = burst(after(a, 10 * M), 31);
+
+    const chapters = segment([...a, ...b]);
+
+    expect(chapterIds(chapters)).toEqual([idsOf(a), idsOf(b)]);
+    expect(chapters.map((c) => c.episode)).toEqual([
+      { group: 0, index: 0, count: 2 },
+      { group: 0, index: 1, count: 2 },
+    ]);
+  });
+
+  it('does not cut at a gap of 9 min 59 s', () => {
+    // prd 3.18.1.2a: gap ≥ 10 min
+    const a = burst(may(1, 10), 35);
+    const b = burst(after(a, 10 * M - S), 35);
+
+    const chapters = segment([...a, ...b]);
+
+    expect(chapterIds(chapters)).toEqual([idsOf([...a, ...b])]);
+    expect(chapters[0]?.episode).toBeNull();
+  });
+
+  it('cuts at the largest eligible gap', () => {
+    // prd 3.18.1.2a: 20 min beats 15 min → 50 + 25
+    const a = burst(may(1, 10), 25);
+    const b = burst(after(a, 15 * M), 25);
+    const c = burst(after(b, 20 * M), 25);
+
+    expect(chapterIds(segment([...a, ...b, ...c]))).toEqual([idsOf([...a, ...b]), idsOf(c)]);
+  });
+
+  it('skips a larger gap that leaves fewer than 12 photos on a side', () => {
+    // prd 3.18.1.2a: the 25 min gap leaves 11 photos before it → cut at the 15 min gap
+    const a = burst(may(1, 10), 11);
+    const b = burst(after(a, 25 * M), 40);
+    const c = burst(after(b, 15 * M), 30);
+
+    expect(chapterIds(segment([...a, ...b, ...c]))).toEqual([idsOf([...a, ...b]), idsOf(c)]);
+  });
+
+  it('cuts at the earliest gap when the largest gaps tie', () => {
+    // prd 3.18.1.2a: tie → the earliest gap
+    const a = burst(may(1, 10), 25);
+    const b = burst(after(a, 20 * M), 25);
+    const c = burst(after(b, 20 * M), 25);
+
+    expect(chapterIds(segment([...a, ...b, ...c]))).toEqual([idsOf(a), idsOf([...b, ...c])]);
+  });
+
+  it('cuts both parts again until each has at most 60 photos', () => {
+    // prd 3.18.1.2a: 120 photos → 40 + 80 at the 20 min gap → the 80 cut at the 15 min gap
+    const a = burst(may(1, 10), 40);
+    const b = burst(after(a, 20 * M), 40);
+    const c = burst(after(b, 15 * M), 40);
+
+    const chapters = segment([...a, ...b, ...c]);
+
+    expect(chapterIds(chapters)).toEqual([idsOf(a), idsOf(b), idsOf(c)]);
+    expect(chapters.map((ch) => ch.episode)).toEqual([
+      { group: 0, index: 0, count: 3 },
+      { group: 0, index: 1, count: 3 },
+      { group: 0, index: 2, count: 3 },
+    ]);
+  });
+
+  it('keeps a part of more than 60 photos when it has no valid gap', () => {
+    // prd 3.18.1.2a: no such gap → the episode stays
+    const a = burst(may(1, 10), 70);
+    const b = burst(after(a, 20 * M), 20);
+
+    expect(chapterIds(segment([...a, ...b]))).toEqual([idsOf(a), idsOf(b)]);
+  });
+
+  it('cuts an episode of more than 60 photos left by the 30 min split', () => {
+    // prd 3.18.1.1 → 3.18.1.2a: [20 | 70] after step 1, the 70 cut at its 15 min gap
+    const a = burst(may(1, 10), 20);
+    const b = burst(after(a, 30 * M), 35);
+    const c = burst(after(b, 15 * M), 35);
+
+    expect(chapterIds(segment([...a, ...b, ...c]))).toEqual([idsOf(a), idsOf(b), idsOf(c)]);
+  });
+
+  it('measures gaps between all items including videos', () => {
+    // prd 3.18.1.2a: a video halfway through the 12 min photo gap leaves two 6 min gaps
+    const a = burst(may(1, 10), 31);
+    const clip = video(after(a, 6 * M));
+    const b = burst(after([clip], 6 * M), 31);
+
+    const chapters = segment([...a, clip, ...b]);
+
+    expect(chapterIds(chapters)).toEqual([idsOf([...a, clip, ...b])]);
+    expect(chapters[0]?.episode).toBeNull();
+  });
+
+  it('does not count videos as photos for the 12-photo sides', () => {
+    // prd 3.18.1.2a: 11 photos + 5 videos before the only gap → no valid cut
+    const a = burst(may(1, 10), 11);
+    const clips = [1, 2, 3, 4, 5].map((i) => video(after(a, i * M)));
+    const b = burst(after(clips, 15 * M), 50);
+
+    const chapters = segment([...a, ...clips, ...b]);
+
+    expect(chapterIds(chapters)).toEqual([idsOf([...a, ...clips, ...b])]);
+    expect(chapters[0]?.episode).toBeNull();
+  });
+
+  it('does not count videos as photos for the 60-photo limit', () => {
+    // prd 3.18.1.2a: 60 photos + 5 videos stay one episode
+    const a = burst(may(1, 10), 30);
+    const clips = [1, 2, 3, 4, 5].map((i) => video(after(a, i * M)));
+    const b = burst(after(clips, 15 * M), 30);
+
+    expect(segment([...a, ...clips, ...b])).toHaveLength(1);
+  });
+});
+
 describe('dayPart', () => {
   it.each([
     [4, 59, 'ночь'],
@@ -379,6 +510,19 @@ describe('nameChapters episodes', () => {
     expect(titles([...a, ...b], null)).toEqual([
       'День 1 · 1 мая · день, часть 1',
       'День 1 · 1 мая · день, часть 2',
+    ]);
+  });
+
+  it('names the episodes of an adaptively cut chapter with parts and part numbers', () => {
+    // prd 3.18.1.2a + 3.18.1.4: 144 photos without a 30 min gap → 3 episodes
+    const a = burst(may(4, 10), 48, { gps: ISTANBUL });
+    const b = burst(after(a, 13 * M), 48, { gps: ISTANBUL });
+    const c = burst(after(b, 15 * M), 48, { gps: ISTANBUL });
+
+    expect(titles([...a, ...b, ...c])).toEqual([
+      'Стамбул, 4 мая · утро, часть 1',
+      'Стамбул, 4 мая · утро, часть 2',
+      'Стамбул, 4 мая · день',
     ]);
   });
 

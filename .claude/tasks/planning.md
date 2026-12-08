@@ -329,4 +329,8 @@ no plan schema change (`version` stays 1: episodes are ordinary chapters).
 | Wave | Tasks |
 |---|---|
 | 26 | T41 episodes in dense chapters ∥ T42 per-chapter floor |
-| 27 | T43 eval on trips A and B → owner gate |
+| 27 | T44 adaptive split (added after the first T43 run: continuous-shooting days on trips A and C stayed whole) |
+| 28 | T43 eval on trips A, B, C → owner gate |
+
+T44: a pure recursive splitter in `segment.ts` applied to each episode after `mergeSmall` (and to a chapter left as one episode),
+before the "one episode → unsplit" check; gaps over all items (videos too), photo counts over photos only.

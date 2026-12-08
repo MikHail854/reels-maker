@@ -422,6 +422,12 @@ Inside the dense day, time gaps ≥ 30 min and moves of 2–2.8 km between geota
    2. Merge: an episode with < `EPISODE_MIN_PHOTOS` = 12 kept photos merges into its time-closer neighbour episode of the same
       chapter (closeness = gap between the last item of the earlier and the first item of the later episode; tie → previous).
       Repeat (the chronologically first small episode first) until no episode is small or one episode is left.
+   2a. **Adaptive split (T44, after the T43 eval).** On trips A and C (Astana) days of continuous shooting stayed whole: no 30-min gap
+      (videos fill the pauses between photos) and few geotagged photos (C: 52 of 415). After step 2, while an episode has more than
+      `EPISODE_ADAPTIVE_MAX_PHOTOS` = 60 kept photos, it is cut at its largest gap between consecutive items (photos and videos) such
+      that the gap ≥ `EPISODE_ADAPTIVE_MIN_GAP_MS` = 10 min and both sides keep ≥ `EPISODE_MIN_PHOTOS` = 12 kept photos (tie → the
+      earliest gap); both parts are checked again. No such gap → the episode stays. Simulation: trip A 13 Aug 144 photos → 5 episodes
+      (34 · 13 · 64 · 19 · 14), trip C 14 Sep 72 → 14 + 58, 15 Sep 87 → 39 + 48; trip B unchanged.
    3. One episode left → the chapter is not split. Otherwise each episode becomes a regular chapter of the plan: id, place, dates,
       `itemIds`/`videoIds`, carousel, alternates, summary coverage, export folders — everything per 3.6.4–3.17 on its own items.
       The place is the majority place of the episode itself (3.6.4).

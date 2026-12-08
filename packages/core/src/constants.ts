@@ -51,6 +51,10 @@ export const EPISODE_MAX_JUMP_KM = 1.5; // prd 3.18.1
 export const EPISODE_JUMP_MIN_GAP_MS = 10 * 60_000; // prd 3.18.1
 /** Episodes with fewer kept photos merge into the time-closer neighbour episode. */
 export const EPISODE_MIN_PHOTOS = 12; // prd 3.18.1
+/** Episodes with more kept photos than this are cut again at their largest eligible gap. */
+export const EPISODE_ADAPTIVE_MAX_PHOTOS = 60; // prd 3.18.1.2a
+/** The adaptive cut only uses gaps of at least this much. */
+export const EPISODE_ADAPTIVE_MIN_GAP_MS = 10 * 60_000; // prd 3.18.1.2a
 
 /** A city farther than this from the point is not used as the place name. */
 export const GEO_MAX_CITY_DISTANCE_KM = 50; // prd 3.10

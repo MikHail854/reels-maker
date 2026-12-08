@@ -1,7 +1,8 @@
 /**
  * Chapter segmentation (prd 3.6.1–3.6.3, 3.6.5, 3.18.1): splits the kept items of a trip into
  * chapters at time / day / distance boundaries, merges too-small chapters into a same-day
- * neighbour and splits dense chapters into episodes.
+ * neighbour and splits dense chapters into episodes (long episodes are cut adaptively,
+ * prd 3.18.1.2a).
  * Pure and deterministic: no clock, no time zone access (the browser offset is injected).
  */
 import {
@@ -10,6 +11,8 @@ import {
   CHAPTER_MAX_GAP_MS,
   CHAPTER_MAX_JUMP_KM,
   CHAPTER_MERGE_MIN_PHOTOS,
+  EPISODE_ADAPTIVE_MAX_PHOTOS,
+  EPISODE_ADAPTIVE_MIN_GAP_MS,
   EPISODE_JUMP_MIN_GAP_MS,
   EPISODE_MAX_GAP_MS,
   EPISODE_MAX_JUMP_KM,
@@ -243,9 +246,46 @@ function splitAtEpisodeBoundaries<T extends ChapterItem>(
 }
 
 /**
+ * Index `j` of the adaptive cut of an episode (prd 3.18.1.2a): the cut lies between items
+ * `j - 1` and `j`. Picks the largest gap (`capturedAt`, between consecutive items, videos
+ * included) that is ≥ 10 min and leaves ≥ 12 kept photos on both sides; tie → the earliest gap.
+ * Null when no gap qualifies.
+ */
+function adaptiveCutIndex(entries: ReadonlyArray<ChapterEntry>): number | null {
+  const total = photoCount(entries);
+  let best: number | null = null;
+  let bestGapMs = -1;
+  let photosBefore = 0;
+  for (let j = 1; j < entries.length; j += 1) {
+    const prev = at(entries, j - 1);
+    if (prev.item.kind === 'photo') photosBefore += 1;
+    const gapMs = at(entries, j).item.capturedAt - prev.item.capturedAt;
+    const sidesOk =
+      photosBefore >= EPISODE_MIN_PHOTOS && total - photosBefore >= EPISODE_MIN_PHOTOS;
+    if (sidesOk && gapMs >= EPISODE_ADAPTIVE_MIN_GAP_MS && gapMs > bestGapMs) {
+      best = j;
+      bestGapMs = gapMs;
+    }
+  }
+  return best;
+}
+
+/**
+ * Adaptive split of a long episode (prd 3.18.1.2a): while it has > 60 kept photos it is cut at
+ * {@link adaptiveCutIndex} and both parts are checked again; without a valid gap it stays whole.
+ */
+function splitLongEpisode<T extends ChapterItem>(entries: ChapterEntry<T>[]): ChapterEntry<T>[][] {
+  if (photoCount(entries) <= EPISODE_ADAPTIVE_MAX_PHOTOS) return [entries];
+  const cut = adaptiveCutIndex(entries);
+  if (cut === null) return [entries];
+  return [...splitLongEpisode(entries.slice(0, cut)), ...splitLongEpisode(entries.slice(cut))];
+}
+
+/**
  * Splits every chapter with > 40 kept photos into episodes (prd 3.18.1): boundaries per
  * {@link isEpisodeBoundary}, then episodes with < 12 kept photos merge into the time-closer
- * neighbour episode (tie → previous). A chapter left with one episode stays unsplit
+ * neighbour episode (tie → previous), then episodes with > 60 kept photos are cut at their
+ * largest eligible gap (prd 3.18.1.2a). A chapter left with one episode stays unsplit
  * (`episode = null`); otherwise each episode becomes a segment tagged with its position.
  *
  * @param chapters chapters after the merge of prd 3.6.3, chronological
@@ -256,7 +296,11 @@ function splitDenseChapters<T extends ChapterItem>(
   return chapters.flatMap((chapter, group): ChapterSegment<T>[] => {
     if (photoCount(chapter) <= EPISODE_SPLIT_MIN_PHOTOS)
       return [{ entries: chapter, episode: null }];
-    const episodes = mergeSmall(splitAtEpisodeBoundaries(chapter), EPISODE_MIN_PHOTOS, plainGapMs);
+    const episodes = mergeSmall(
+      splitAtEpisodeBoundaries(chapter),
+      EPISODE_MIN_PHOTOS,
+      plainGapMs,
+    ).flatMap(splitLongEpisode);
     if (episodes.length <= 1) return [{ entries: chapter, episode: null }];
     return episodes.map((entries, index) => ({
       entries,
@@ -269,8 +313,9 @@ function splitDenseChapters<T extends ChapterItem>(
  * Splits the kept photos and videos of a trip into chapters (prd 3.6.1–3.6.3, 3.18.1).
  * Items are sorted by capture order (`capturedAt`, then path, then id); day boundaries use the
  * local wall time of capture (item `tzOffsetMin`, else `options.fallbackOffsetMin`). After the
- * merge of small chapters, chapters with > 40 kept photos are split into episodes (prd 3.18.1);
- * the first episode starts with the chapter's first item, so it keeps the chapter id.
+ * merge of small chapters, chapters with > 40 kept photos are split into episodes (prd 3.18.1),
+ * including the adaptive cut of episodes with > 60 kept photos (prd 3.18.1.2a); the first
+ * episode starts with the chapter's first item, so it keeps the chapter id.
  * Deterministic; the input is not modified. Empty input → no chapters.
  *
  * @param items kept items only (excluded items must be filtered out by the caller)

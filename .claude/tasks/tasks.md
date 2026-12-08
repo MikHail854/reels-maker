@@ -483,9 +483,18 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** prd 3.18.2; tests: a weak chapter (all strengths below the trip P50, ≥ 6 candidates) gets a carousel of its upper half; a strong chapter is still cut at the trip P50; < 3 eligible → no carousel; summary floor unchanged; lint/typecheck/test green.
 **Done (2026-12-08):** code review APPROVED iter 1 (MEDIUM fixed: `Floors.chapter` → `Floors.trip`), test review APPROVED iter 1. **Deferred:** test of a weak chapter with 5 candidates. **Found:** flaky export-web browser test `createTripFolder › name_exhausted` (failed once, passed on rerun).
 
+## Task 44: core — adaptive split of long episodes
+**Status:** DONE
+**Depends on:** Task 41
+**Files:**
+- EDIT: `packages/core/src/constants.ts` — `EPISODE_ADAPTIVE_MAX_PHOTOS` 60, `EPISODE_ADAPTIVE_MIN_GAP_MS` 10 min (prd 3.18.1.2a)
+- EDIT: `packages/core/src/chapters/segment.ts` (+ `test/episodes.test.ts`) — recursive cut at the largest eligible gap
+**Done when:** prd 3.18.1.2a; tests: episode ≤ 60 photos not cut; > 60 cut at the largest gap ≥ 10 min; a larger gap that would leave < 12 photos on a side is skipped for a smaller valid one; tie → earliest; recursion until ≤ 60 or no valid gap; videos count as items for gaps but not as photos; a chapter of 41–60 photos with no 30-min gap stays whole; result feeds step 3 (one episode → unsplit) and naming; lint/typecheck/test green.
+**Done (2026-12-08):** code review APPROVED iter 1 (MEDIUM comment wrap fixed in the main session), test review APPROVED iter 1 (13 tests). **Deferred:** tests for exactly 12 photos on a side and a ≤ 40 chapter never cut.
+
 ## Task 43: eval — dense chapters on trips A and B
-**Status:** TODO
-**Depends on:** Task 41, Task 42
+**Status:** IN_PROGRESS
+**Depends on:** Task 41, Task 42, Task 44
 **Files:**
 - EDIT: `docs/eval.md` — rows for trip A (vs T36c) and trip B (chapters, carousels, summary), numbers only
 **Done when:** prd 3.18.3 checks recorded; trip A scene recall not lower than T36c; trip B: dense day → 3–4 chapters with carousels, summary present; owner gate (chapter list, titles, two episode carousels).
@@ -537,5 +546,6 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 39 | originals in the ZIP, parts | MVP-1.4 | 25 | DONE | 100% |
 | 41 | core: episodes in dense chapters | MVP-1.5 | 26 | DONE | 100% |
 | 42 | core: per-chapter floor | MVP-1.5 | 26 | DONE | 100% |
-| 43 | eval: dense chapters | MVP-1.5 | 27 | TODO | 0% |
+| 44 | core: adaptive split of long episodes | MVP-1.5 | 27 | DONE | 100% |
+| 43 | eval: dense chapters | MVP-1.5 | 28 | IN_PROGRESS | 50% |
 | | **TOTAL** | | | | **98%** |
