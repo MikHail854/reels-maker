@@ -1,8 +1,10 @@
 import {
   applyOverrides,
+  CAROUSEL_SIZE_MAX,
   EMPTY_PLAN_OVERRIDES,
   type PhotoItem,
   type PlanOverrides,
+  safeParsePlanOverrides,
   type Slide,
   SUMMARY_KEY,
   type TripPlan,
@@ -10,6 +12,7 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import {
+  addSlide,
   clearSuspect,
   confirmSuspects,
   moveSlide,
@@ -268,5 +271,218 @@ describe('suspects', () => {
 
     expect(o.clearedSuspects).toEqual(['s1']);
     expect(o.confirmedSuspects).toEqual([]);
+  });
+});
+
+/** prd 3.19.4: every builder result must pass `parsePlanOverrides`. */
+function expectValid(o: PlanOverrides): void {
+  expect(safeParsePlanOverrides(o).ok).toBe(true);
+}
+
+/** Effective slide ids of `plan` after applying `o`. */
+function slidesIn(plan: TripPlan, o: PlanOverrides): string[] {
+  return (
+    applyOverrides(plan, o, ITEMS).plan.chapters[0]?.carousel?.slides.map((s) => s.itemId) ?? []
+  );
+}
+
+describe('addSlide', () => {
+  it('appends the photo as the last slide when it is a kept alternate', () => {
+    // prd 3.19.4 show: appended to `added`, slideOrder = [...order, id], coverId = order[0]
+    const o = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'd', 'kept');
+
+    expect(o.carousels[KEY]).toEqual({
+      added: ['d'],
+      slideOrder: ['a', 'b', 'c', 'd'],
+      coverId: 'a',
+    });
+    expect(slidesOf(o)).toEqual(['a', 'b', 'c', 'd']);
+    expectValid(o);
+  });
+
+  it('takes a removed generated slide out of removed when it is added back', () => {
+    // prd 3.19.4 show: out of `removed` (added ∩ removed stays empty, prd 3.19.1)
+    const removed = removeSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'b');
+
+    const o = addSlide(removed, KEY, ['a', 'c'], 'b', 'kept');
+
+    expect(o.carousels[KEY]?.removed).toBeUndefined();
+    expect(slidesOf(o)).toEqual(['a', 'c', 'b']);
+    expectValid(o);
+  });
+
+  it('shows a stale removed id that is not a generated slide', () => {
+    // prd 3.19.4 show: a `removed` id that is no longer generated (after a rebuild) is added
+    const stale: PlanOverrides = {
+      ...EMPTY_PLAN_OVERRIDES,
+      carousels: { [KEY]: { removed: ['d'] } },
+    };
+
+    const o = addSlide(stale, KEY, ORDER, 'd', 'kept');
+
+    expect(o.carousels[KEY]?.added).toEqual(['d']);
+    expect(slidesOf(o)).toEqual(['a', 'b', 'c', 'd']);
+    expectValid(o);
+  });
+
+  it('also lists the photo in restored when it is an excluded photo', () => {
+    // prd 3.19.4 how = "restore" (prd 2.3 restored)
+    const o = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'nd', 'restore');
+
+    expect(o.restored).toEqual(['nd']);
+    expect(o.carousels[KEY]?.added).toEqual(['nd']);
+    expectValid(o);
+  });
+
+  it('moves the photo to clearedSuspects when it is a confirmed suspect', () => {
+    // prd 3.19.4 how = "clearSuspect": out of confirmedSuspects, into clearedSuspects
+    const confirmed = confirmSuspects(EMPTY_PLAN_OVERRIDES, ['s1']);
+
+    const o = addSlide(confirmed, KEY, ORDER, 's1', 'clearSuspect');
+
+    expect(o.clearedSuspects).toEqual(['s1']);
+    expect(o.confirmedSuspects).toEqual([]);
+    expect(o.carousels[KEY]?.added).toEqual(['s1']);
+    expectValid(o);
+  });
+
+  it('returns the same overrides when the carousel already has 20 slides', () => {
+    // prd 3.19.4: no-op when `order` has CAROUSEL_SIZE_MAX = 20 ids
+    const full = Array.from({ length: CAROUSEL_SIZE_MAX }, (_, i) => `p${String(i)}`);
+
+    const o = addSlide(EMPTY_PLAN_OVERRIDES, KEY, full, 'd', 'kept');
+
+    expect(o).toBe(EMPTY_PLAN_OVERRIDES);
+  });
+
+  it('returns the same overrides when the photo is already a slide', () => {
+    // prd 3.19.4: no-op when `order` already contains the id
+    const o = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'b', 'restore');
+
+    expect(o).toBe(EMPTY_PLAN_OVERRIDES);
+  });
+
+  it('keeps added entries when another edit of the carousel follows', () => {
+    const added = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'd', 'kept');
+
+    const o = setSlideMode(added, KEY, 'a', 'fit');
+
+    expect(o.carousels[KEY]?.added).toEqual(['d']);
+  });
+});
+
+describe('removeSlide of added slides', () => {
+  it('moves the id from added to removed when an added slide is removed', () => {
+    // prd 3.19.4 hide
+    const added = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'd', 'kept');
+
+    const o = removeSlide(added, KEY, ['a', 'b', 'c', 'd'], 'd');
+
+    expect(o.carousels[KEY]?.added).toBeUndefined();
+    expect(o.carousels[KEY]?.removed).toEqual(['d']);
+    expect(slidesOf(o)).toEqual(['a', 'b', 'c']);
+    expectValid(o);
+  });
+
+  it('keeps restored when an added excluded photo is removed again', () => {
+    // prd 3.19.4: removing an added photo keeps the `restored` entry it caused
+    const added = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'nd', 'restore');
+
+    const o = removeSlide(added, KEY, ['a', 'b', 'c', 'nd'], 'nd');
+
+    expect(o.restored).toEqual(['nd']);
+    expect(o.carousels[KEY]?.added).toBeUndefined();
+    expectValid(o);
+  });
+
+  it('hides an added id that has become a generated slide', () => {
+    // prd 3.19.4 hide: correct whether or not the id is generated (e.g. after «Пересобрать»)
+    const rebuilt: PlanOverrides = {
+      ...EMPTY_PLAN_OVERRIDES,
+      carousels: { [KEY]: { added: ['b'] } },
+    };
+
+    const o = removeSlide(rebuilt, KEY, ORDER, 'b');
+
+    expect(slidesOf(o)).toEqual(['a', 'c']);
+    expectValid(o);
+  });
+
+  it('does not remove the origin when it is shown as an added slide', () => {
+    // prd 3.19.4 hide: replace b → d, add b, remove d (no added ∩ removed)
+    const replaced = replaceSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'b', 'd', false);
+    const added = addSlide(replaced, KEY, ['a', 'd', 'c'], 'b', 'kept');
+
+    const o = removeSlide(added, KEY, ['a', 'd', 'c', 'b'], 'd');
+
+    expect(o.carousels[KEY]?.removed).toBeUndefined();
+    expect(slidesOf(o)).toEqual(['a', 'c', 'b']);
+    expectValid(o);
+  });
+});
+
+describe('replaceSlide of added slides', () => {
+  it('rewrites the added entry in place when an added slide is replaced', () => {
+    // prd 3.19.4: added[i] = to, `from` → removed, no `replaced`
+    const added = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'd', 'kept');
+
+    const o = replaceSlide(added, KEY, ['a', 'b', 'c', 'd'], 'd', 'e', false);
+
+    expect(o.carousels[KEY]?.added).toEqual(['e']);
+    expect(o.carousels[KEY]?.removed).toEqual(['d']);
+    expect(o.carousels[KEY]?.replaced).toBeUndefined();
+    expect(slidesOf(o)).toEqual(['a', 'b', 'c', 'e']);
+    expectValid(o);
+  });
+
+  it('does not duplicate the target when it is a stale entry of added', () => {
+    // prd 3.19.1: added ids stay unique
+    const stale: PlanOverrides = {
+      ...EMPTY_PLAN_OVERRIDES,
+      carousels: { [KEY]: { added: ['e', 'd'] } },
+    };
+    const plan: TripPlan = {
+      ...PLAN,
+      suspects: [{ itemId: 'e', reason: 'document' }], // e is not addable, so a stale entry
+    };
+
+    const o = replaceSlide(stale, KEY, ['a', 'b', 'c', 'd'], 'd', 'e', false);
+
+    expect(o.carousels[KEY]?.added).toEqual(['e']);
+    expect(slidesIn(plan, o)).toEqual(['a', 'b', 'c']);
+    expectValid(o);
+  });
+
+  it('shows a removed added photo again when it replaces a slide', () => {
+    // prd 3.19.4: to ∈ removed → show(to) + hide(from); the slide count is unchanged
+    const added = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'd', 'kept');
+    const removed = removeSlide(added, KEY, ['a', 'b', 'c', 'd'], 'd');
+
+    const o = replaceSlide(removed, KEY, ['a', 'b', 'c'], 'b', 'd', false);
+
+    expect(slidesOf(o)).toEqual(['a', 'd', 'c']);
+    expectValid(o);
+  });
+
+  it('brings a removed generated slide back when an added slide is replaced by it', () => {
+    // prd 3.19.4: to ∈ removed → show(to) + hide(from)
+    const removed = removeSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'b');
+    const added = addSlide(removed, KEY, ['a', 'c'], 'd', 'kept');
+
+    const o = replaceSlide(added, KEY, ['a', 'c', 'd'], 'd', 'b', false);
+
+    expect(slidesOf(o)).toEqual(['a', 'c', 'b']);
+    expectValid(o);
+  });
+
+  it('keeps clearedSuspects when an added suspect is replaced', () => {
+    // prd 3.19.4: replacing an added photo keeps the `clearedSuspects` entry it caused
+    const added = addSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 's1', 'clearSuspect');
+
+    const o = replaceSlide(added, KEY, ['a', 'b', 'c', 's1'], 's1', 'e', false);
+
+    expect(o.clearedSuspects).toEqual(['s1']);
+    expect(o.carousels[KEY]?.added).toEqual(['e']);
+    expectValid(o);
   });
 });

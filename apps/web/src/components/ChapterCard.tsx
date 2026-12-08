@@ -48,6 +48,8 @@ type ChapterCardProps = {
   readonly look: Look;
   readonly onOpen: (source: ViewerSource, index: number) => void;
   readonly onReplace: (key: CarouselKey, itemId: string) => void;
+  /** Opens the «Добавить фото» picker of carousel `key` (prd 3.19.3). */
+  readonly onAdd: (key: CarouselKey) => void;
 };
 
 /** Rename field (prd 3.11.2): commits on Enter / blur, Esc reverts, blank = generated title. */
@@ -205,7 +207,7 @@ function PhotoGrid({
  * carousel editor (or a note when the chapter has < 3 photos, prd 3.6.5), "exclude from export",
  * the suspects group (prd 3.11.6) and the chapter's photos (lazy, paged).
  */
-export function ChapterCard({ model, look, onOpen, onReplace }: ChapterCardProps) {
+export function ChapterCard({ model, look, onOpen, onReplace, onAdd }: ChapterCardProps) {
   const setOverrides = useApp((s) => s.setOverrides);
   const exportId = useId();
   const { key, counts, carousel } = model;
@@ -252,6 +254,9 @@ export function ChapterCard({ model, look, onOpen, onReplace }: ChapterCardProps
             }}
             onReplace={(itemId) => {
               onReplace(key, itemId);
+            }}
+            onAdd={() => {
+              onAdd(key);
             }}
           />
           <div className="flex items-center gap-2">

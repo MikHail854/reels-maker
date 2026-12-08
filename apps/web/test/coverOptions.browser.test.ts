@@ -63,6 +63,7 @@ function mount(c: Carousel): { el: HTMLElement; edits: Updater[] } {
         look: 'natural',
         onOpenSlide: () => undefined,
         onReplace: () => undefined,
+        onAdd: () => undefined,
       }),
     );
   });

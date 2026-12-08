@@ -5,15 +5,25 @@
  */
 import { type Carousel, SUMMARY_KEY, type TripPlan } from '@trip-pack/core';
 
+import type { AddTab } from './addCandidates';
 import { chapterSuspects } from './chapterInfo';
 import type { CarouselKey } from './edits';
 
-/** A list of photos on the review screen. */
-export type ViewerSource =
+/** A list of photos of the plan on the review screen. */
+export type PlanSource =
   | { readonly kind: 'slides'; readonly key: CarouselKey }
   | { readonly kind: 'alternates'; readonly key: CarouselKey; readonly from: string }
   | { readonly kind: 'photos'; readonly key: CarouselKey }
   | { readonly kind: 'suspects'; readonly key: CarouselKey };
+
+/**
+ * A list of the «Добавить фото» picker (prd 3.19.3): its ids come from `candidatesOf`
+ * (addCandidates.ts), which also needs the trip items and overrides.
+ */
+export type AddSource = { readonly kind: 'add'; readonly key: CarouselKey; readonly tab: AddTab };
+
+/** A list of photos on the review screen. */
+export type ViewerSource = PlanSource | AddSource;
 
 type Editable = { readonly carousel: Carousel | null; readonly alternates: ReadonlyArray<string> };
 
@@ -29,7 +39,7 @@ export function editableOf(
 /** Item ids of a list in display order; empty when the list no longer exists. */
 export function listOf(
   plan: Pick<TripPlan, 'chapters' | 'summary' | 'suspects'>,
-  source: ViewerSource,
+  source: PlanSource,
 ): ReadonlyArray<string> {
   if (source.kind === 'slides') {
     return editableOf(plan, source.key)?.carousel?.slides.map((s) => s.itemId) ?? [];

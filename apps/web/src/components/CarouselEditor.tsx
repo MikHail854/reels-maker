@@ -1,4 +1,4 @@
-import type { Carousel, Look } from '@trip-pack/core';
+import { CAROUSEL_SIZE_MAX, type Carousel, type Look } from '@trip-pack/core';
 import { type DragEvent, useId, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
@@ -18,6 +18,8 @@ type CarouselEditorProps = {
   readonly onOpenSlide: (index: number) => void;
   /** Opens the alternates drawer to replace slide `itemId`. */
   readonly onReplace: (itemId: string) => void;
+  /** Opens the «Добавить фото» picker (prd 3.19.3). */
+  readonly onAdd: () => void;
 };
 
 /**
@@ -25,6 +27,7 @@ type CarouselEditorProps = {
  * above it, the «Другие варианты обложки» row (prd 3.16.7: one tap = the same override as ★,
  * hidden when empty); per slide: move left/right (keyboard alternative to drag), set cover,
  * crop/fit, replace from the alternates, remove. Slides can also be reordered by drag and drop (pointer devices).
+ * Below the row, «Добавить фото» opens the picker (prd 3.19.3; hidden at `CAROUSEL_SIZE_MAX` = 20).
  */
 export function CarouselEditor({
   carouselKey,
@@ -32,6 +35,7 @@ export function CarouselEditor({
   look,
   onOpenSlide,
   onReplace,
+  onAdd,
 }: CarouselEditorProps) {
   const setOverrides = useApp((s) => s.setOverrides);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
@@ -225,6 +229,16 @@ export function CarouselEditor({
           );
         })}
       </ol>
+      {total < CAROUSEL_SIZE_MAX && (
+        <button
+          type="button"
+          onClick={onAdd}
+          className="self-start rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+          data-testid="carousel-add"
+        >
+          {t('review.add.open')}
+        </button>
+      )}
       <p className="text-xs text-neutral-500">{t('review.dragHint')}</p>
     </div>
   );

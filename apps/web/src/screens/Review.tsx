@@ -1,13 +1,20 @@
-import { type MediaItem, SUMMARY_KEY, type TripPlan } from '@trip-pack/core';
-import { useCallback, useMemo, useState } from 'react';
+import { CAROUSEL_SIZE_MAX, type MediaItem, SUMMARY_KEY, type TripPlan } from '@trip-pack/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
+import { AddPhotosDrawer } from '../components/AddPhotosDrawer';
 import { AlternatesDrawer } from '../components/AlternatesDrawer';
 import { type CardModel, ChapterCard } from '../components/ChapterCard';
 import { PhotoViewer, type ViewerAction } from '../components/PhotoViewer';
 import { TripSettingsForm } from '../components/TripSettingsForm';
 import type { TripSession } from '../pipeline/session';
+import {
+  type AddCandidate,
+  type AddContext,
+  alternateCandidates,
+  tripCandidates,
+} from '../review/addCandidates';
 import {
   chapterDates,
   chapterSuspects,
@@ -16,6 +23,7 @@ import {
   visibleUndated,
 } from '../review/chapterInfo';
 import {
+  addSlide,
   type CarouselKey,
   clearSuspect,
   confirmSuspects,
@@ -24,12 +32,27 @@ import {
   setCover,
   setSlideMode,
 } from '../review/edits';
-import { editableOf, listOf, type ViewerSource } from '../review/viewerSource';
+import { type AddSource, editableOf, listOf, type ViewerSource } from '../review/viewerSource';
 import { DEBUG_MODE, debugReport, downloadDebugReport } from '../debug/debugMode';
 import { NAV_BUTTON } from './navButton';
 
 type Drawer = { readonly key: CarouselKey; readonly from: string };
 type Viewer = { readonly source: ViewerSource; readonly index: number };
+/** Dialog changes applied once the viewer has closed (`undefined` = leave as is). */
+type AfterViewer = {
+  readonly drawer?: Drawer | null;
+  readonly adder?: CarouselKey | null;
+  /** Carousel that became full: focus its first slide (its «Добавить фото» button is gone). */
+  readonly refocus?: CarouselKey;
+};
+
+/** Focus fallback after the picker closed at 20 slides: the carousel's first slide. */
+function focusFirstSlide(key: CarouselKey): void {
+  const card = [...document.querySelectorAll<HTMLElement>('[data-key]')].find(
+    (el) => el.dataset['key'] === key,
+  );
+  card?.querySelector<HTMLElement>('[data-testid="slide-open"]')?.focus();
+}
 
 /** Card models: the summary first (when present), then chapters (prd 3.11.1). */
 function cardModels(
@@ -76,7 +99,7 @@ function cardModels(
 /**
  * Review screen (prd 3.11): the "Итоги поездки" card and the chapters with their carousel editors,
  * suspects and photos; global settings + «Пересобрать» (prd 3.11.4); the full-screen preview
- * (prd 3.11.5) and the alternates drawer; skipped-files / undated notes; links to Excluded and
+ * (prd 3.11.5), the alternates drawer and the «Добавить фото» picker (prd 3.19.3); skipped-files / undated notes; links to Excluded and
  * Export.
  */
 export function Review() {
@@ -89,11 +112,15 @@ export function Review() {
   const reset = useApp((s) => s.reset);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [drawer, setDrawer] = useState<Drawer | null>(null);
+  /** Carousel whose «Добавить фото» picker is open (prd 3.19.3). */
+  const [adder, setAdder] = useState<CarouselKey | null>(null);
   /**
    * Drawer change applied after the viewer has closed (so focus moves from the viewer to the next
-   * dialog): open it for a slide, or close it after a choice.
+   * dialog): open the replace drawer for a slide, or close a drawer after a choice.
    */
-  const [afterViewer, setAfterViewer] = useState<{ readonly drawer: Drawer | null } | null>(null);
+  const [afterViewer, setAfterViewer] = useState<AfterViewer | null>(null);
+  /** Carousel whose first slide gets focus once the full picker has closed. */
+  const refocus = useRef<CarouselKey | null>(null);
 
   const items = useMemo(
     () => new Map((session?.items ?? []).map((i) => [i.id, i])),
@@ -111,13 +138,49 @@ export function Review() {
     [plan],
   );
 
+  const addContext = useMemo<AddContext | null>(
+    () =>
+      plan === null || session === null ? null : { plan, items, overrides: session.overrides },
+    [plan, session, items],
+  );
+
+  /** Candidate lists of the open picker (or the preview over them), built once per plan change. */
+  const addKey = adder ?? (viewer?.source.kind === 'add' ? viewer.source.key : null);
+  const addLists = useMemo(() => {
+    if (addContext === null || addKey === null) return null;
+    const alternates = alternateCandidates(addContext, addKey);
+    const groups = tripCandidates(addContext, addKey);
+    const all = groups.flatMap((g) => g.candidates);
+    const byId = new Map([...all, ...alternates].map((c) => [c.itemId, c]));
+    const ids = {
+      alternates: alternates.map((c) => c.itemId),
+      all: all.map((c) => c.itemId),
+    } as const;
+    return { alternates, groups, byId, ids };
+  }, [addContext, addKey]);
+
   const closeViewer = useCallback(() => {
     setViewer(null);
-    if (afterViewer !== null) setDrawer(afterViewer.drawer);
+    if (afterViewer?.drawer !== undefined) setDrawer(afterViewer.drawer);
+    if (afterViewer?.adder !== undefined) setAdder(afterViewer.adder);
+    if (afterViewer?.refocus !== undefined) refocus.current = afterViewer.refocus;
     setAfterViewer(null);
   }, [afterViewer]);
 
-  if (plan === null || session === null) return null;
+  // The picker's carousel no longer exists (e.g. after «Пересобрать»): close it (state adjusted
+  // during render, React's pattern for derived resets).
+  if (adder !== null && plan !== null && (editableOf(plan, adder)?.carousel ?? null) === null) {
+    setAdder(null);
+  }
+
+  useEffect(() => {
+    const key = refocus.current;
+    if (key === null || adder !== null || viewer !== null) return;
+    refocus.current = null;
+    focusFirstSlide(key);
+  }, [adder, viewer]);
+
+  if (plan === null || session === null || addContext === null) return null;
 
   const orderOf = (key: CarouselKey): string[] =>
     editableOf(plan, key)?.carousel?.slides.map((s) => s.itemId) ?? [];
@@ -125,6 +188,30 @@ export function Review() {
   const choose = (key: CarouselKey, from: string, to: string): void => {
     const order = orderOf(key);
     setOverrides((o) => replaceSlide(o, key, order, from, to, nearDups.has(to)));
+  };
+
+  /** Adds a picked photo (prd 3.19.4); true when the carousel is then full (the picker closes). */
+  const add = (key: CarouselKey, candidate: AddCandidate): boolean => {
+    const order = orderOf(key);
+    setOverrides((o) => addSlide(o, key, order, candidate.itemId, candidate.how));
+    return order.length + 1 >= CAROUSEL_SIZE_MAX;
+  };
+
+  const addActions = (source: AddSource, id: string): ViewerAction[] => {
+    const candidate = addLists?.byId.get(id);
+    if (candidate === undefined) return [];
+    const fills = orderOf(source.key).length + 1 >= CAROUSEL_SIZE_MAX; // prd 3.19.3: closes at 20
+    return [
+      {
+        id: 'add',
+        label: t('review.add.add'),
+        closeAfter: fills,
+        onSelect: () => {
+          add(source.key, candidate);
+          if (fills) setAfterViewer({ adder: null, refocus: source.key });
+        },
+      },
+    ];
   };
 
   const suspectActions = (id: string): ViewerAction[] => [
@@ -209,12 +296,21 @@ export function Review() {
           return suspectActions(id);
         case 'photos':
           return plan.suspects.some((s) => s.itemId === id) ? suspectActions(id) : [];
+        case 'add':
+          return addActions(source, id);
       }
     };
 
   const undated = visibleUndated(plan).length;
   const skippedOther = session.ingest.skippedOtherCount;
   const drawerAlternates = drawer === null ? [] : (editableOf(plan, drawer.key)?.alternates ?? []);
+  const adderCount = adder === null ? 0 : orderOf(adder).length;
+  const viewerIds =
+    viewer === null
+      ? []
+      : viewer.source.kind === 'add'
+        ? (addLists?.ids[viewer.source.tab] ?? [])
+        : listOf(plan, viewer.source);
 
   return (
     <section className="flex flex-col gap-4" data-testid="screen-review">
@@ -298,6 +394,9 @@ export function Review() {
           onReplace={(key, from) => {
             setDrawer({ key, from });
           }}
+          onAdd={(key) => {
+            setAdder(key);
+          }}
         />
       ))}
       {drawer !== null && (
@@ -316,9 +415,27 @@ export function Review() {
           }}
         />
       )}
+      {adder !== null && adderCount > 0 && (
+        <AddPhotosDrawer
+          count={adderCount}
+          alternates={addLists?.alternates ?? []}
+          groups={addLists?.groups ?? []}
+          onAdd={(candidate) => {
+            if (!add(adder, candidate)) return;
+            refocus.current = adder;
+            setAdder(null);
+          }}
+          onOpen={(tab, index) => {
+            setViewer({ source: { kind: 'add', key: adder, tab }, index });
+          }}
+          onClose={() => {
+            setAdder(null);
+          }}
+        />
+      )}
       {viewer !== null && (
         <PhotoViewer
-          itemIds={listOf(plan, viewer.source)}
+          itemIds={viewerIds}
           startIndex={viewer.index}
           actionsFor={actionsFor(viewer.source)}
           onClose={closeViewer}

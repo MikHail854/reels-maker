@@ -5,15 +5,24 @@
  * user saw:
  * - a replacement chain collapses to its origin (`replaced[A] = B`, then B → C gives
  *   `replaced[A] = C`; choosing A back deletes the entry);
- * - `removed` lists generated slides only (removing a replacement drops its entry and removes the
- *   origin instead);
  * - every order change writes the full `slideOrder` and `coverId = slideOrder[0]` (prd 2.3: slide 0
- *   is the cover).
+ *   is the cover);
+ * - photos are shown / hidden through two primitives (prd 3.19.4), {@link show} and {@link hide},
+ *   correct whether or not an id is a generated slide (it may become one, or stop being one, after
+ *   «Пересобрать»): `removed` lists hidden ids (a generated slide, an added one, or the origin of a
+ *   removed replacement), `added` lists shown ids; the applier ignores a `removed` id that is not a
+ *   slide and skips an `added` id that already is one. `added` never overlaps `removed` or the
+ *   `replaced` targets (prd 3.19.1, the schema rejects such overrides).
  *
  * `order` arguments are the effective slide ids of that carousel (`carousel.slides` of the plan in
  * the store, overrides applied).
  */
-import type { CarouselOverride, PlanOverrides, SlideMode } from '@trip-pack/core';
+import {
+  CAROUSEL_SIZE_MAX,
+  type CarouselOverride,
+  type PlanOverrides,
+  type SlideMode,
+} from '@trip-pack/core';
 
 /** Carousel override key: a chapter id or `SUMMARY_KEY` (prd 2.3). */
 export type CarouselKey = string;
@@ -21,6 +30,7 @@ export type CarouselKey = string;
 type Draft = {
   slideOrder?: string[];
   removed?: string[];
+  added?: string[];
   replaced?: Record<string, string>;
   coverId?: string;
   modes?: Record<string, SlideMode>;
@@ -33,6 +43,7 @@ function toDraft(c: CarouselOverride | undefined): Draft {
   if (c === undefined) return d;
   if (c.slideOrder !== undefined) d.slideOrder = [...c.slideOrder];
   if (c.removed !== undefined) d.removed = [...c.removed];
+  if (c.added !== undefined) d.added = [...c.added];
   if (c.replaced !== undefined) d.replaced = { ...c.replaced };
   if (c.coverId !== undefined) d.coverId = c.coverId;
   if (c.modes !== undefined) d.modes = { ...c.modes };
@@ -46,6 +57,7 @@ function pruned(d: Draft): CarouselOverride | null {
   const out: Draft = {};
   if (d.slideOrder !== undefined && d.slideOrder.length > 0) out.slideOrder = d.slideOrder;
   if (d.removed !== undefined && d.removed.length > 0) out.removed = d.removed;
+  if (d.added !== undefined && d.added.length > 0) out.added = d.added;
   if (d.replaced !== undefined && Object.keys(d.replaced).length > 0) out.replaced = d.replaced;
   if (d.coverId !== undefined) out.coverId = d.coverId;
   if (d.modes !== undefined && Object.keys(d.modes).length > 0) out.modes = d.modes;
@@ -86,12 +98,42 @@ function originOf(d: Draft, itemId: string): string {
   return entry === undefined ? itemId : entry[0];
 }
 
-/** Takes a current slide out: a replacement drops its entry and its origin is removed. */
-function takeOut(d: Draft, itemId: string): void {
-  const origin = originOf(d, itemId);
-  if (origin !== itemId && d.replaced !== undefined) delete d.replaced[origin];
-  d.removed = withAdded(d.removed, origin);
+/** Drops replacements to `itemId`: they would overlap `added` (prd 3.19.1). */
+function dropReplacementsTo(d: Draft, itemId: string): void {
+  for (const [from, to] of Object.entries(d.replaced ?? {})) {
+    if (to === itemId && d.replaced !== undefined) delete d.replaced[from];
+  }
+}
+
+/**
+ * `show(id)` (prd 3.19.4): out of `removed`, no replacement targets it, appended to `added` (the
+ * applier skips it when it is a generated slide anyway).
+ */
+function show(d: Draft, itemId: string): void {
+  d.removed = without(d.removed, itemId);
+  dropReplacementsTo(d, itemId);
+  d.added = withAdded(d.added, itemId);
+}
+
+/**
+ * `hide(id)` (prd 3.19.4): drops its mode; an added id leaves `added` and goes to `removed` (it
+ * may also be a generated slide after a rebuild); a replacement drops its entry and its origin is
+ * removed unless the origin is shown as an added slide; any other id goes to `removed`.
+ */
+function hide(d: Draft, itemId: string): void {
   if (d.modes !== undefined) delete d.modes[itemId];
+  if ((d.added ?? []).includes(itemId)) {
+    d.added = without(d.added, itemId);
+    d.removed = withAdded(d.removed, itemId);
+    return;
+  }
+  const origin = originOf(d, itemId);
+  if (origin === itemId) {
+    d.removed = withAdded(d.removed, itemId);
+    return;
+  }
+  if (d.replaced !== undefined) delete d.replaced[origin];
+  if (!(d.added ?? []).includes(origin)) d.removed = withAdded(d.removed, origin);
 }
 
 /**
@@ -129,7 +171,8 @@ export function setCover(
 }
 
 /**
- * Removes a slide (prd 3.11.2). Removing the last slide is ignored, as in the applier (prd 2.3).
+ * Removes a slide (prd 3.11.2) = {@link hide} (prd 3.19.4). Removing the last slide is ignored, as
+ * in the applier (prd 2.3). A `restored` / `clearedSuspects` entry an added slide caused stays.
  */
 export function removeSlide(
   o: PlanOverrides,
@@ -139,7 +182,7 @@ export function removeSlide(
 ): PlanOverrides {
   if (order.length <= 1 || !order.includes(itemId)) return o;
   return withCarousel(o, key, (d) => {
-    takeOut(d, itemId);
+    hide(d, itemId);
     setOrder(
       d,
       order.filter((id) => id !== itemId),
@@ -150,8 +193,10 @@ export function removeSlide(
 /**
  * Replaces slide `from` with alternate `to` (prd 3.11.2), keeping the slide position.
  * `restore` = `to` is an excluded near-duplicate (prd 3.7.5): it is also written to `restored`,
- * otherwise the applier ignores the replacement (prd 2.3). A `to` that is a removed generated
- * slide is un-removed instead of chained.
+ * otherwise the applier ignores the replacement (prd 2.3).
+ * prd 3.19.4: a `to` in `removed` → {@link show}(to) + {@link hide}(from); an added `from` → its
+ * `added` entry is rewritten in place (`added[i] = to`) and `from` goes to `removed`; otherwise the
+ * replacement chain of prd 2.3.
  * Reverting such a replacement (replacing back) keeps the photo in `restored`: it stays a kept
  * photo instead of returning to the Excluded bin (intentional).
  */
@@ -166,9 +211,17 @@ export function replaceSlide(
   if (from === to || !order.includes(from) || order.includes(to)) return o;
   const next = withCarousel(o, key, (d) => {
     if ((d.removed ?? []).includes(to)) {
-      d.removed = without(d.removed, to); // a removed generated slide comes back
-      takeOut(d, from);
+      show(d, to);
+      hide(d, from);
+    } else if ((d.added ?? []).includes(from)) {
+      dropReplacementsTo(d, to);
+      const added = without(d.added, to); // a stale entry of `to` must not duplicate it
+      added[added.indexOf(from)] = to; // prd 3.19.4: rewritten in place
+      d.added = added;
+      d.removed = withAdded(d.removed, from);
+      if (d.modes !== undefined) delete d.modes[from];
     } else {
+      if (d.added !== undefined) d.added = without(d.added, to); // stale entry (prd 3.19.1)
       const origin = originOf(d, from);
       d.replaced ??= {};
       // Re-insert at the end: the applier walks entries in insertion order, so a `to` that was
@@ -184,6 +237,38 @@ export function replaceSlide(
   });
   if (!restore || next.restored.includes(to)) return next;
   return { ...next, restored: [...next.restored, to] };
+}
+
+/**
+ * How a picked photo becomes addable (prd 3.19.4): `kept` — already a kept photo; `restore` — an
+ * excluded photo with a restorable reason (→ `restored`); `clearSuspect` — an uncleared or
+ * confirmed suspect (→ `clearedSuspects`).
+ */
+export type AddHow = 'kept' | 'restore' | 'clearSuspect';
+
+/**
+ * Appends photo `itemId` to the carousel (prd 3.19.4) = {@link show}(itemId). Writes
+ * `slideOrder = [...order, itemId]` and `coverId = order[0]` (prd 2.3). `how = "restore"` also
+ * lists it in `restored`, `how = "clearSuspect"` moves it to `clearedSuspects`. Ignored (same
+ * object) when the carousel already has `CAROUSEL_SIZE_MAX` = 20 slides or `itemId` is a slide.
+ */
+export function addSlide(
+  o: PlanOverrides,
+  key: CarouselKey,
+  order: ReadonlyArray<string>,
+  itemId: string,
+  how: AddHow,
+): PlanOverrides {
+  if (order.length >= CAROUSEL_SIZE_MAX || order.includes(itemId)) return o; // prd 3.19.4
+  const next = withCarousel(o, key, (d) => {
+    show(d, itemId);
+    setOrder(d, [...order, itemId]);
+  });
+  if (how === 'clearSuspect') return clearSuspect(next, itemId);
+  if (how === 'restore' && !next.restored.includes(itemId)) {
+    return { ...next, restored: [...next.restored, itemId] };
+  }
+  return next;
 }
 
 /** Forces `crop` or `fit` for a slide (prd 3.8, prd 3.11.2). */
