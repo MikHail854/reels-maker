@@ -14,6 +14,13 @@ window.REPORT_DATA = {
   lastUpdated: "2026-12-08",
   userActions: [
     {
+      title: "Попробуйте «Добавить фото» (2 минуты)",
+      details: [
+        "В любой карусели — кнопка «Добавить фото»: вкладка «Запасные» или «Все фото поездки» (включая исключённые). До 20 слайдов.",
+        "Скажите, удобно ли, или что поправить."
+      ]
+    },
+    {
       title: "Посмотрите Осаку (5–10 минут)",
       details: [
         "npx -y pnpm@10.34.9 dev → http://localhost:5173 → папка fixtures/private/trip/Osaka 2025.",
@@ -221,14 +228,14 @@ window.REPORT_DATA = {
       id: "TP-MVP1.6",
       title: "Trip Pack — MVP-1.6 adding photos to a carousel (prd 3.19)",
       titleRu: "Версия 1.6: добавление фото в карусель",
-      status: "in_progress",
+      status: "done", endDate: "2026-12-08",
       startDate: "2026-12-08",
       stages: [
         { title: "Добавление фото в карусель", taskIds: [45, 46], milestone: true, note: "Кнопка «Добавить фото»: запасные фото главы или любое фото поездки, до 20 слайдов." }
       ],
       tasks: [
         { id: 45, name: "core: added carousel override", title: "Правило «добавленные фото»", what: "Приложение запоминает фото, которые вы добавили в карусель, и сохраняет их при пересборке.", status: "done", progress: 100, notes: "Wave 29. prd 3.19.1-2. Plan schema: slides <= 20, chapter slide may come from another chapter. Code/test review APPROVED iter 1.", updatedAt: "2026-12-08T21:50:00" },
-        { id: 46, name: "web: add photos picker", title: "Кнопка «Добавить фото»", what: "В карусели можно добавить фото из запасных или любое фото поездки (даже исключённое — оно вернётся), до 20 слайдов.", status: "todo", progress: 0, notes: "Wave 30. prd 3.19.3-4.", updatedAt: "2026-12-08T21:00:00" }
+        { id: 46, name: "web: add photos picker", title: "Кнопка «Добавить фото»", what: "В карусели можно добавить фото из запасных или любое фото поездки (даже исключённое — оно вернётся), до 20 слайдов.", status: "done", progress: 100, notes: "Wave 30. prd 3.19.3-4. Code review APPROVED iter 2 (show/hide normalization), test review APPROVED iter 1.", updatedAt: "2026-12-08T23:30:00" }
       ]
     }
   ]

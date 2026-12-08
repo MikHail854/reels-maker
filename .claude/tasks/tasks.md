@@ -511,7 +511,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-08):** code review APPROVED iter 1 (LOW comments fixed; plan schema loosened: slides ≤ 20, chapter slide from any chapter — prd 3.19.2), test review APPROVED iter 1 (MEDIUM: alternates assertions added). **Deferred:** summary 20-cap test; direct buildPlan `≤ carouselSize` assertion.
 
 ## Task 46: web — «Добавить фото» picker
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 45
 **Files:**
 - EDIT: `apps/web/src/review/edits.ts` (+ tests) — `addSlide(o, key, order, itemId, how)`; `removeSlide`/`replaceSlide` aware of `added`
@@ -522,6 +522,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - EDIT: `apps/web/src/app/i18n/ru.ts` — texts
 - EDIT: `apps/web/e2e/edits.spec.ts` — add from alternates, from another chapter, an excluded photo; remove an added slide; export slide count
 **Done when:** prd 3.19.3–4; unit tests of `addSlide` (append, un-remove, restore, clearSuspect, cap 20, no-op on a current slide, remove/replace of an added slide) and `addCandidates` (grouping, order, exclusions of videos / non-restorable / current slides, badges); e2e green; lint/typecheck/test green.
+**Done (2026-12-08):** code review CHANGES REQUESTED iter 1 (CRITICAL added∩removed via replace→add origin→remove; HIGH duplicate `added`, rebuild edge) → show/hide model, prd 3.19.4 rewritten; perf memo, focus, a11y fixed; APPROVED iter 2. Test review APPROVED iter 1 (e2e «Запасные» step made unconditional). **Deferred:** cap test at 19; e2e of the viewer «Добавить» and close-at-20.
 
 ---
 
@@ -573,5 +574,5 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 44 | core: adaptive split of long episodes | MVP-1.5 | 27 | DONE | 100% |
 | 43 | eval: dense chapters | MVP-1.5 | 28 | IN_REVIEW | 90% |
 | 45 | core: `added` override | MVP-1.6 | 29 | DONE | 100% |
-| 46 | web: «Добавить фото» picker | MVP-1.6 | 30 | TODO | 0% |
-| | **TOTAL** | | | | **96%** |
+| 46 | web: «Добавить фото» picker | MVP-1.6 | 30 | DONE | 100% |
+| | **TOTAL** | | | | **98%** |

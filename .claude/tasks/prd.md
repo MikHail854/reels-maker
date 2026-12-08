@@ -475,17 +475,20 @@ Owner request (2026-12-08): slides can be removed and replaced, but not added; t
    - Tap on a thumbnail opens the full-screen preview (3.11.5) over that list with the action «Добавить»; the button
      «Добавить» under each thumbnail adds directly. After adding, the picker stays open (several photos in a row) and the
      added photo disappears from both tabs; the counter «N из 20» is shown in the header; at 20 the picker closes.
-4. **Override builders (web, pure).** `addSlide(o, key, order, itemId, how)`:
-   - `how = "kept"`: the id is appended to `added`, unless it is a removed generated slide of this carousel — then it is taken
-     out of `removed` instead (un-remove, as `replaceSlide` does);
-   - `how = "restore"` (excluded, restorable): additionally appended to `restored` (2.3; it becomes a kept photo of its chapter,
-     not a candidate on regeneration);
-   - `how = "clearSuspect"`: additionally moved to `clearedSuspects` (removed from `confirmedSuspects`);
-   - writes `slideOrder = [...order, itemId]` and `coverId = order[0]` (2.3 normalization); ignored when `order` has 20 ids or
-     already contains the id.
-   `removeSlide` of an added slide drops it from `added` (not into `removed`); `replaceSlide` of an added slide rewrites the
-   `added` entry in place (`added[i] = to`) instead of writing `replaced`. Removing or replacing an added photo keeps any
-   `restored`/`clearedSuspects` entry it caused (same as reverting a replacement, 3.11.2).
+4. **Override builders (web, pure).** Two primitives keep `added`/`removed` disjoint and correct whether or not an id is a
+   generated slide (it may become one, or stop being one, after «Пересобрать»; the applier skips an `added` id that is already a
+   slide and ignores a `removed` id that is not):
+   - `show(id)`: drop it from `removed`, drop `replaced` entries whose target is it, append it to `added`;
+   - `hide(id)`: drop its mode; if it is in `added` → drop it from `added` and append it to `removed`; else if it is a
+     replacement (`replaced[origin] = id`) → delete that entry and append `origin` to `removed` unless `origin` is in `added`
+     (then the origin is already shown as an added slide); else append it to `removed`.
+   `addSlide(o, key, order, itemId, how)` = `show(itemId)`; `how = "restore"` (excluded, restorable) also appends to `restored`;
+   `how = "clearSuspect"` also moves it to `clearedSuspects` (out of `confirmedSuspects`). It writes `slideOrder = [...order,
+   itemId]`, `coverId = order[0]`; no-op when `order` has 20 ids or already contains the id.
+   `removeSlide` = `hide`. `replaceSlide(from → to)`: `to` in `removed` → `show(to)` + `hide(from)`; `from` in `added` → drop `to`
+   from `added`, rewrite `added[i] = to` in place, append `from` to `removed`; otherwise the replacement chain of 2.3 (unchanged).
+   Removing or replacing an added photo keeps any `restored`/`clearedSuspects` entry it caused (same as reverting a replacement,
+   3.11.2). Every builder result must pass `parsePlanOverrides`.
 5. **Regeneration.** `added` entries survive «Пересобрать» and settings changes like other overrides; ids that no longer exist
    or are no longer kept (e.g. out of the new date range) are skipped. Export needs no change (it renders the applied plan).
 6. Errors: none new (invalid entries are ignored by the applier; an invalid stored override fails `parsePlanOverrides` and is
