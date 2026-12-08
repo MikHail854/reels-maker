@@ -116,6 +116,8 @@ The eval also writes the full debug report next to `EVAL_OUT` as `<name>.rows.js
 | 2026-12-08 | T35 (quality floor: chapters P50, summary P90; 3–10 slides) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 9 |
 | 2026-12-08 | T36 (order: strong start and end) | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 9 |
 | 2026-12-08 | T36c (order: strong second slide, kind run limit with lookahead) + T37 cover options | trip A | 25 | 0.04 (1/25) | 0.16 (4/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.04 (1/25) | 0.20 (5/25) | 0 of 9 |
+| 2026-12-08 | T41+T42 (episodes in dense chapters, per-chapter floor; t43) | trip A | 25 | 0.04 (1/25) | 0.36 (9/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.08 (2/25) | 0.40 (10/25) | — (18 carousels) |
+| 2026-12-08 | T44 (adaptive split of long episodes; t44) | trip A | 25 | 0.08 (2/25) | 0.40 (10/25) | 1.00 (25/25) | same as T26 | 164 of 530 | 0.12 (3/25) | 0.44 (11/25) | — (22 carousels) |
 
 Baseline observations (trip A, GPU, Chromium; plan: 430 of 832 photos excluded, 395 kept; 102 chapter slides + 10 summary slides):
 - The summary is 7 food photos + 3 landscapes, no people — reproduces the owner's complaint.
@@ -149,3 +151,22 @@ by strength.
 After the owner review of t36: no strong last slot; slot 2 = strongest of the other people/scene group (t36b), plus a run limit
 (no three slides of one kind in a row) with a lookahead (t36c) — t36b still ended one chapter with three food photos. t36c: same
 slide sets and covers as t35 in all 9 carousels, longest same-kind run 2 everywhere (t36b: 3 in two chapters).
+
+## Dense chapters (prd 3.18, MVP-1.5)
+
+Trips without a golden set run the same spec with an empty golden file (`posts: []`); only chapters and carousels are read.
+Trip B = 329 photos / 97 videos (6 days), trip C = 415 photos / 148 videos (5 days, 52 geotagged photos).
+
+| Run | Trip | Chapters | Chapter carousels | Summary | Dense days (> 40 kept photos) |
+|---|---|---|---|---|---|
+| before (T36c code) | B | 7 | 1 | none | 1 day of 141 photos = 1 chapter; the 6 other chapters had 0–2 photos above the trip P50 |
+| T41+T42 (t43) | B | 9 | 9 | 10 slides | that day → 61 · 54 · 26 |
+| T41+T42 (t43) | C | 8 | 8 | 10 slides | 72 and 87 stayed whole (no 30-min gap: videos fill the pauses; few geotags); one day → 19 · 33 · 25 |
+| T41+T42 (t43) | A | 18 | 18 | 10 slides | 144 stayed whole (124 photos + ~40 videos over 5 h without a 30-min gap) |
+| T44 (t44) | B | 9 | 9 | 10 slides | unchanged |
+| T44 (t44) | C | 10 | 10 | 10 slides | 72 → 14 · 58; 87 → 39 · 48 |
+| T44 (t44) | A | 22 | 22 | 10 slides | 144 → 34 · 13 · 64 · 19 · 14 |
+
+Trip A scene recall rose with the extra carousels (carousel 0.20 → 0.44, summary 0.04 → 0.12) — more carousels hold more photos, the
+selection itself did not change. Every chapter with ≥ 6 candidates has a carousel on all three trips.
+

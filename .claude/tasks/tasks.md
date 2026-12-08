@@ -493,7 +493,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-08):** code review APPROVED iter 1 (MEDIUM comment wrap fixed in the main session), test review APPROVED iter 1 (13 tests). **Deferred:** tests for exactly 12 photos on a side and a ≤ 40 chapter never cut.
 
 ## Task 43: eval — dense chapters on trips A and B
-**Status:** IN_PROGRESS
+**Status:** IN_REVIEW
 **Depends on:** Task 41, Task 42, Task 44
 **Files:**
 - EDIT: `docs/eval.md` — rows for trip A (vs T36c) and trip B (chapters, carousels, summary), numbers only
@@ -547,5 +547,5 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 41 | core: episodes in dense chapters | MVP-1.5 | 26 | DONE | 100% |
 | 42 | core: per-chapter floor | MVP-1.5 | 26 | DONE | 100% |
 | 44 | core: adaptive split of long episodes | MVP-1.5 | 27 | DONE | 100% |
-| 43 | eval: dense chapters | MVP-1.5 | 28 | IN_PROGRESS | 50% |
+| 43 | eval: dense chapters | MVP-1.5 | 28 | IN_REVIEW | 90% |
 | | **TOTAL** | | | | **98%** |
