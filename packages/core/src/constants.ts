@@ -41,6 +41,17 @@ export const CHAPTER_MERGE_MIN_PHOTOS = 6; // prd 3.6.3
 /** Chapters with fewer kept photos get no carousel (`carousel = null`). */
 export const CHAPTER_CAROUSEL_MIN_PHOTOS = 3; // prd 3.6.5
 
+/** Chapters with more kept photos than this are split into episodes. */
+export const EPISODE_SPLIT_MIN_PHOTOS = 40; // prd 3.18.1
+/** Inside a dense chapter, a gap of at least this much starts a new episode. */
+export const EPISODE_MAX_GAP_MS = 30 * 60_000; // prd 3.18.1
+/** A move of at least this far from the last geotagged item may start a new episode. */
+export const EPISODE_MAX_JUMP_KM = 1.5; // prd 3.18.1
+/** The distance rule needs at least this gap between consecutive items (no split while driving). */
+export const EPISODE_JUMP_MIN_GAP_MS = 10 * 60_000; // prd 3.18.1
+/** Episodes with fewer kept photos merge into the time-closer neighbour episode. */
+export const EPISODE_MIN_PHOTOS = 12; // prd 3.18.1
+
 /** A city farther than this from the point is not used as the place name. */
 export const GEO_MAX_CITY_DISTANCE_KM = 50; // prd 3.10
 /**

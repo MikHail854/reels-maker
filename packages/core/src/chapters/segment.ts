@@ -1,6 +1,7 @@
 /**
- * Chapter segmentation (prd 3.6.1–3.6.3, 3.6.5): splits the kept items of a trip into chapters at
- * time / day / distance boundaries and merges too-small chapters into a same-day neighbour.
+ * Chapter segmentation (prd 3.6.1–3.6.3, 3.6.5, 3.18.1): splits the kept items of a trip into
+ * chapters at time / day / distance boundaries, merges too-small chapters into a same-day
+ * neighbour and splits dense chapters into episodes.
  * Pure and deterministic: no clock, no time zone access (the browser offset is injected).
  */
 import {
@@ -9,11 +10,16 @@ import {
   CHAPTER_MAX_GAP_MS,
   CHAPTER_MAX_JUMP_KM,
   CHAPTER_MERGE_MIN_PHOTOS,
+  EPISODE_JUMP_MIN_GAP_MS,
+  EPISODE_MAX_GAP_MS,
+  EPISODE_MAX_JUMP_KM,
+  EPISODE_MIN_PHOTOS,
+  EPISODE_SPLIT_MIN_PHOTOS,
 } from '../constants';
 import { compareCaptureOrder } from '../ingest/limit';
 import { localDayNumber, type OffsetResolver, toLocalWallMs } from '../time/localWall';
 import { AppError } from '../types/errors';
-import type { MediaItem } from '../types/media';
+import type { GeoPoint, MediaItem } from '../types/media';
 import { haversineKm } from './geo';
 
 /** The fields of a kept item that chapters use (a `MediaItem` fits). */
@@ -29,10 +35,25 @@ export type ChapterEntry<T extends ChapterItem = ChapterItem> = {
   readonly wallMs: number;
 };
 
+/** Position of an episode inside its split chapter (prd 3.18.1). */
+export type EpisodeInfo = {
+  /** Index of the parent chapter among the chapters after the merge of prd 3.6.3. */
+  readonly group: number;
+  /** Index of the episode among the episodes of its parent chapter (0-based, time order). */
+  readonly index: number;
+  /** Number of episodes of the parent chapter (≥ 2). */
+  readonly count: number;
+};
+
 /** One chapter before naming: its entries in capture order (never empty). */
 export type ChapterSegment<T extends ChapterItem = ChapterItem> = {
   readonly entries: ReadonlyArray<ChapterEntry<T>>;
+  /** Episode of a split dense chapter (prd 3.18.1); `null` for a chapter that was not split. */
+  readonly episode: EpisodeInfo | null;
 };
+
+/** The entries of a segment (a {@link ChapterSegment} fits). */
+type SegmentEntries<T extends ChapterItem = ChapterItem> = Pick<ChapterSegment<T>, 'entries'>;
 
 /** Options of {@link segmentChapters}. */
 export type SegmentOptions = {
@@ -61,8 +82,29 @@ export function isChapterBoundary(a: ChapterEntry, b: ChapterEntry): boolean {
   );
 }
 
+/**
+ * True when an episode boundary lies between consecutive items `a` → `b` of a dense chapter
+ * (prd 3.18.1.1): gap (`capturedAt`) ≥ 30 min; or `b` is geotagged, `lastGps` (the position of
+ * the last geotagged item before `b` in the chapter, possibly `a` itself) exists, it is
+ * ≥ 1.5 km from `b` (haversine) and the gap `a` → `b` is ≥ 10 min — so frames shot from a moving
+ * car or train every few minutes do not split.
+ *
+ * @param lastGps GPS of the last geotagged item before `b` in the chapter, null when none
+ */
+export function isEpisodeBoundary(
+  a: ChapterEntry,
+  b: ChapterEntry,
+  lastGps: GeoPoint | null,
+): boolean {
+  const gapMs = b.item.capturedAt - a.item.capturedAt;
+  if (gapMs >= EPISODE_MAX_GAP_MS) return true;
+  const gb = b.item.gps;
+  if (gb === null || lastGps === null || gapMs < EPISODE_JUMP_MIN_GAP_MS) return false;
+  return haversineKm(lastGps.lat, lastGps.lon, gb.lat, gb.lon) >= EPISODE_MAX_JUMP_KM;
+}
+
 /** Number of kept photos (not videos) of a segment. */
-export function segmentPhotoCount(segment: ChapterSegment): number {
+export function segmentPhotoCount(segment: SegmentEntries): number {
   return segment.entries.reduce((n, e) => n + (e.item.kind === 'photo' ? 1 : 0), 0);
 }
 
@@ -111,19 +153,34 @@ function sameDayGapMs(earlier: ReadonlyArray<ChapterEntry>, later: ReadonlyArray
   return b.item.capturedAt - a.item.capturedAt;
 }
 
+/** Gap (ms) between two adjacent episodes of one chapter; every neighbour is eligible. */
+function plainGapMs(earlier: ReadonlyArray<ChapterEntry>, later: ReadonlyArray<ChapterEntry>) {
+  return first(later).item.capturedAt - last(earlier).item.capturedAt;
+}
+
+/** Gap between adjacent groups, or null when the later one may not merge with the earlier one. */
+type NeighbourGap = (
+  earlier: ReadonlyArray<ChapterEntry>,
+  later: ReadonlyArray<ChapterEntry>,
+) => number | null;
+
 /**
- * Index of the neighbour chapter `i` merges into (prd 3.6.3), or null. Eligible neighbours meet
- * chapter `i` on the same local day (the last item of the earlier and the first item of the
- * later chapter share a local calendar day); the time-closer one wins (gap between those two
- * items); a tie goes to the previous neighbour.
+ * Index of the neighbour group `i` merges into (prd 3.6.3, 3.18.1.2), or null. Eligible
+ * neighbours are those with a non-null `gapOf` (chapters: same local day; episodes: always); the
+ * time-closer one wins (gap between the last item of the earlier and the first item of the later
+ * group); a tie goes to the previous neighbour.
  */
-function mergeTarget(chapters: ReadonlyArray<ReadonlyArray<ChapterEntry>>, i: number) {
-  const self = chapters[i];
+function mergeTarget(
+  groups: ReadonlyArray<ReadonlyArray<ChapterEntry>>,
+  i: number,
+  gapOf: NeighbourGap,
+) {
+  const self = groups[i];
   if (self === undefined) return null;
-  const prev = chapters[i - 1];
-  const next = chapters[i + 1];
-  const prevGap = prev === undefined ? null : sameDayGapMs(prev, self);
-  const nextGap = next === undefined ? null : sameDayGapMs(self, next);
+  const prev = groups[i - 1];
+  const next = groups[i + 1];
+  const prevGap = prev === undefined ? null : gapOf(prev, self);
+  const nextGap = next === undefined ? null : gapOf(self, next);
   if (prevGap === null) return nextGap === null ? null : i + 1;
   if (nextGap === null) return i - 1;
   return nextGap < prevGap ? i + 1 : i - 1;
@@ -134,22 +191,25 @@ function photoCount(entries: ReadonlyArray<ChapterEntry>): number {
 }
 
 /**
- * Merges chapters with < 6 kept photos into their time-closer same-day neighbour (prd 3.6.3),
- * repeatedly: each step merges the chronologically first small chapter that has an eligible
- * neighbour, until none is left (a merged chapter that is still small may merge again). Chapters
- * without an eligible neighbour stay as they are.
+ * Merges groups with < `minPhotos` kept photos into their time-closer eligible neighbour,
+ * repeatedly: each step merges the chronologically first small group that has an eligible
+ * neighbour, until none is left (a merged group that is still small may merge again). Groups
+ * without an eligible neighbour stay as they are. Chapters: prd 3.6.3 (< 6, same local day);
+ * episodes: prd 3.18.1.2 (< 12, any neighbour of the same chapter).
  *
- * After merging `lo` and `lo + 1`, chapters before `lo - 1` keep their neighbours and stay
+ * After merging `lo` and `lo + 1`, groups before `lo - 1` keep their neighbours and stay
  * ineligible, so the scan resumes at `lo - 1` (same result as rescanning from 0).
  */
-function mergeSmallChapters<T extends ChapterItem>(
+function mergeSmall<T extends ChapterItem>(
   initial: ReadonlyArray<ChapterEntry<T>[]>,
+  minPhotos: number,
+  gapOf: NeighbourGap,
 ): ChapterEntry<T>[][] {
   const chapters = [...initial];
   const counts = chapters.map(photoCount);
   let i = 0;
   while (i < chapters.length) {
-    const target = (counts[i] ?? 0) < CHAPTER_MERGE_MIN_PHOTOS ? mergeTarget(chapters, i) : null;
+    const target = (counts[i] ?? 0) < minPhotos ? mergeTarget(chapters, i, gapOf) : null;
     if (target === null) {
       i += 1;
       continue;
@@ -162,10 +222,55 @@ function mergeSmallChapters<T extends ChapterItem>(
   return chapters;
 }
 
+/** Splits the capture-ordered entries of one chapter at every episode boundary (prd 3.18.1.1). */
+function splitAtEpisodeBoundaries<T extends ChapterItem>(
+  entries: ReadonlyArray<ChapterEntry<T>>,
+): ChapterEntry<T>[][] {
+  const episodes: ChapterEntry<T>[][] = [];
+  let current: ChapterEntry<T>[] = [];
+  let lastGps: GeoPoint | null = null;
+  for (const entry of entries) {
+    const prev = current[current.length - 1];
+    if (prev !== undefined && isEpisodeBoundary(prev, entry, lastGps)) {
+      episodes.push(current);
+      current = [];
+    }
+    current.push(entry);
+    if (entry.item.gps !== null) lastGps = entry.item.gps;
+  }
+  if (current.length > 0) episodes.push(current);
+  return episodes;
+}
+
 /**
- * Splits the kept photos and videos of a trip into chapters (prd 3.6.1–3.6.3).
+ * Splits every chapter with > 40 kept photos into episodes (prd 3.18.1): boundaries per
+ * {@link isEpisodeBoundary}, then episodes with < 12 kept photos merge into the time-closer
+ * neighbour episode (tie → previous). A chapter left with one episode stays unsplit
+ * (`episode = null`); otherwise each episode becomes a segment tagged with its position.
+ *
+ * @param chapters chapters after the merge of prd 3.6.3, chronological
+ */
+function splitDenseChapters<T extends ChapterItem>(
+  chapters: ReadonlyArray<ChapterEntry<T>[]>,
+): ChapterSegment<T>[] {
+  return chapters.flatMap((chapter, group): ChapterSegment<T>[] => {
+    if (photoCount(chapter) <= EPISODE_SPLIT_MIN_PHOTOS)
+      return [{ entries: chapter, episode: null }];
+    const episodes = mergeSmall(splitAtEpisodeBoundaries(chapter), EPISODE_MIN_PHOTOS, plainGapMs);
+    if (episodes.length <= 1) return [{ entries: chapter, episode: null }];
+    return episodes.map((entries, index) => ({
+      entries,
+      episode: { group, index, count: episodes.length },
+    }));
+  });
+}
+
+/**
+ * Splits the kept photos and videos of a trip into chapters (prd 3.6.1–3.6.3, 3.18.1).
  * Items are sorted by capture order (`capturedAt`, then path, then id); day boundaries use the
- * local wall time of capture (item `tzOffsetMin`, else `options.fallbackOffsetMin`).
+ * local wall time of capture (item `tzOffsetMin`, else `options.fallbackOffsetMin`). After the
+ * merge of small chapters, chapters with > 40 kept photos are split into episodes (prd 3.18.1);
+ * the first episode starts with the chapter's first item, so it keeps the chapter id.
  * Deterministic; the input is not modified. Empty input → no chapters.
  *
  * @param items kept items only (excluded items must be filtered out by the caller)
@@ -178,7 +283,8 @@ export function segmentChapters<T extends ChapterItem>(
   const entries = [...items]
     .sort(compareCaptureOrder)
     .map((item) => ({ item, wallMs: toLocalWallMs(item, options.fallbackOffsetMin) }));
-  return mergeSmallChapters(splitAtBoundaries(entries)).map((chapter) => ({ entries: chapter }));
+  const chapters = mergeSmall(splitAtBoundaries(entries), CHAPTER_MERGE_MIN_PHOTOS, sameDayGapMs);
+  return splitDenseChapters(chapters);
 }
 
 /**
@@ -187,7 +293,7 @@ export function segmentChapters<T extends ChapterItem>(
  * @throws AppError `E_INTERNAL` when the segment is empty (segments from
  *   {@link segmentChapters} never are)
  */
-export function segmentFirst<T extends ChapterItem>(segment: ChapterSegment<T>): ChapterEntry<T> {
+export function segmentFirst<T extends ChapterItem>(segment: SegmentEntries<T>): ChapterEntry<T> {
   return first(segment.entries);
 }
 
@@ -196,6 +302,6 @@ export function segmentFirst<T extends ChapterItem>(segment: ChapterSegment<T>):
  *
  * @throws AppError `E_INTERNAL` when the segment is empty
  */
-export function segmentLast<T extends ChapterItem>(segment: ChapterSegment<T>): ChapterEntry<T> {
+export function segmentLast<T extends ChapterItem>(segment: SegmentEntries<T>): ChapterEntry<T> {
   return last(segment.entries);
 }

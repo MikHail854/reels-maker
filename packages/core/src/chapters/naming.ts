@@ -1,6 +1,6 @@
 /**
- * Chapter place, title and day index (prd 3.6.4) and the chapter drafts handed to carousel
- * building (prd 3.6.5). Titles are Russian; dates are formatted from a fixed genitive month table
+ * Chapter place, title and day index (prd 3.6.4), episode title parts (prd 3.18.1.4) and the
+ * chapter drafts handed to carousel building (prd 3.6.5). Titles are Russian; dates are formatted from a fixed genitive month table
  * (no `Intl`, so the output is identical on every engine).
  */
 import { localDayNumber } from '../time/localWall';
@@ -190,10 +190,51 @@ export function tripDayIndex(wallMs: number, tripStartWallMs: number): number {
   return localDayNumber(wallMs) - localDayNumber(tripStartWallMs) + 1;
 }
 
+/** Part of the day in an episode title (prd 3.18.1.4). */
+export type DayPart = 'утро' | 'день' | 'вечер' | 'ночь';
+
+/**
+ * Part of the day of a local wall time (prd 3.18.1.4): `утро` 05:00–11:59, `день` 12:00–16:59,
+ * `вечер` 17:00–22:59, `ночь` 23:00–04:59.
+ *
+ * @param wallMs local wall time, see `toLocalWallMs`
+ */
+export function dayPart(wallMs: number): DayPart {
+  const hour = new Date(wallMs).getUTCHours();
+  if (hour >= 5 && hour < 12) return 'утро';
+  if (hour >= 12 && hour < 17) return 'день';
+  if (hour >= 17 && hour < 23) return 'вечер';
+  return 'ночь';
+}
+
+/**
+ * Title suffixes of the segments (prd 3.18.1.4): `" · {part}"` for an episode, part from the
+ * local wall time of its first item; when several episodes of one split chapter share a part,
+ * each gets `" · {part}, часть {k}"`, k = 1, 2… in time order among them. Unsplit chapters → `""`.
+ *
+ * @param segments all segments of the trip in chronological order
+ */
+export function episodeTitleSuffixes(segments: ReadonlyArray<ChapterSegment>): string[] {
+  const parts = segments.map((s) => (s.episode === null ? null : dayPart(segmentFirst(s).wallMs)));
+  const key = (i: number): string => JSON.stringify([segments[i]?.episode?.group, parts[i]]);
+  const totals = new Map<string, number>();
+  parts.forEach((part, i) => {
+    if (part !== null) totals.set(key(i), (totals.get(key(i)) ?? 0) + 1);
+  });
+  const seen = new Map<string, number>();
+  return parts.map((part, i) => {
+    if (part === null) return '';
+    const k = (seen.get(key(i)) ?? 0) + 1;
+    seen.set(key(i), k);
+    return (totals.get(key(i)) ?? 0) > 1 ? ` · ${part}, часть ${k}` : ` · ${part}`;
+  });
+}
+
 function toDraft(
   segment: ChapterSegment,
   tripStartWallMs: number,
   geo: GeoDataset | null,
+  titleSuffix: string,
 ): ChapterDraft {
   const head = segmentFirst(segment);
   const tail = segmentLast(segment);
@@ -207,7 +248,9 @@ function toDraft(
   const photoCount = segmentPhotoCount(segment);
   return {
     id: `${CHAPTER_ID_PREFIX}${head.item.id}`,
-    title: chapterTitle(place, fromWallMs, toWallMs, tripDayIndex(fromWallMs, tripStartWallMs)),
+    title:
+      chapterTitle(place, fromWallMs, toWallMs, tripDayIndex(fromWallMs, tripStartWallMs)) +
+      titleSuffix,
     place,
     dateFrom: head.item.capturedAt,
     dateTo: tail.item.capturedAt,
@@ -227,6 +270,8 @@ function toDraft(
  * video ids, `hasCarousel`, plus the wall-time range and per-item places that the trip summary
  * title needs (prd 3.7b.8). The id is `chapter:<first item id>` — deterministic, stable while
  * the chapter starts with the same item, unique for unique item ids, never `"summary"`.
+ * Episodes of a split dense chapter (prd 3.18.1) are named like chapters from their own items,
+ * plus the part-of-day suffix of {@link episodeTitleSuffixes}.
  * Pass all segments of the trip at once: day indexes count from the earliest local day among them.
  */
 export function nameChapters(
@@ -235,5 +280,8 @@ export function nameChapters(
 ): ChapterDraft[] {
   const walls = segments.flatMap((s) => s.entries.map((e) => e.wallMs));
   const tripStartWallMs = walls.reduce((min, w) => Math.min(min, w), Number.POSITIVE_INFINITY);
-  return segments.map((segment) => toDraft(segment, tripStartWallMs, options.geo));
+  const suffixes = episodeTitleSuffixes(segments);
+  return segments.map((segment, i) =>
+    toDraft(segment, tripStartWallMs, options.geo, suffixes[i] ?? ''),
+  );
 }
