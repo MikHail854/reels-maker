@@ -2,7 +2,8 @@
  * Slide renderer worker: owns one {@link SlideRenderer} (WebGL2 on an OffscreenCanvas) and answers
  * the typed protocol of `protocol.ts`. Use it through `createRendererWorkerClient`.
  *
- * Messages are handled in order: `init` (LUT URLs) must come first; each `render` transfers its
+ * Messages are handled in order: `init` (LUT URLs) must come first; each `render` (slide) or
+ * `renderAdjusted` (full-frame photo with a colour, always a bitmap) transfers its
  * input ImageBitmap here and the worker closes it when the render settles; the result
  * (ImageBitmap or JPEG Blob) is transferred back. `cancel` aborts a render: a queued one is skipped
  * (bitmap closed), a running one is answered with `E_CANCELLED` after its draw. Unexpected errors
@@ -12,7 +13,7 @@ import { AppError, safeParseWith, serializeAppError, toAppError } from '@trip-pa
 
 import { createLutLoader } from './lutLoader';
 import { type RenderOutput, type WorkerResponse, workerRequestSchema } from './protocol';
-import { type RenderSlideRequest, SlideRenderer } from './renderSlide';
+import { type RenderSlideRequest, SlideRenderer, adjustedSlideRequest } from './renderSlide';
 
 let renderer: SlideRenderer | null = null;
 const inFlight = new Map<number, AbortController>();
@@ -30,6 +31,7 @@ function rejectInvalid(data: unknown, error: AppError): void {
     post({ type: 'failed', id: raw.id, error: serializeAppError(error) });
 }
 
+/** Runs one render on the worker's renderer; takes ownership of `request.bitmap`. */
 async function render(
   id: number,
   request: Omit<RenderSlideRequest, 'signal'>,
@@ -74,6 +76,12 @@ self.addEventListener('message', (event: MessageEvent<unknown>) => {
         message.output,
       );
       return;
+    case 'renderAdjusted': {
+      // prd 3.20.7: the full-frame slide the in-thread `renderAdjusted` renders (same path)
+      const { slide, bitmap, look, size } = adjustedSlideRequest(message);
+      void render(message.id, { slide, bitmap, look, size }, 'bitmap');
+      return;
+    }
     case 'cancel':
       inFlight.get(message.id)?.abort();
       return;

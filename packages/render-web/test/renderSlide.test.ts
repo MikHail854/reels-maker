@@ -16,6 +16,7 @@ import {
   EXPORT_MIN_SIZE,
   JPEG_MARKER,
   type Rgb,
+  canvasWith,
   countingLutLoader,
   expectRgbClose,
   flatBitmap,
@@ -30,6 +31,7 @@ import {
   rejection,
   testCardBitmap,
 } from './helpers';
+import { enhancePixel } from './enhanceReference';
 
 const PREVIEW = { widthPx: 80, heightPx: 100 };
 const SMALL = { widthPx: 216, heightPx: 270 };
@@ -53,23 +55,6 @@ afterEach(() => {
 });
 
 type GlMethod = 'texImage2D' | 'texImage3D' | 'drawArrays';
-
-/** Canvas whose WebGL2 context is passed once to `patch` when the renderer creates it. */
-function canvasWith(patch: (context: WebGL2RenderingContext) => void): OffscreenCanvas {
-  const canvas = new OffscreenCanvas(1, 1);
-  const getContext = canvas.getContext.bind(canvas) as (type: string, options?: unknown) => unknown;
-  let patched = false;
-  const patchedGetContext = (type: string, options?: unknown): unknown => {
-    const context = getContext(type, options);
-    if (!patched && context instanceof WebGL2RenderingContext) {
-      patched = true;
-      patch(context);
-    }
-    return context;
-  };
-  canvas.getContext = patchedGetContext as typeof canvas.getContext;
-  return canvas;
-}
 
 /** Runs `before` right before call number `afterCalls + 1` of `method` on `context`. */
 function beforeCall(
@@ -259,8 +244,8 @@ describe('SlideRenderer framing', () => {
 });
 
 describe('SlideRenderer colour', () => {
-  it('applies WB gains when the look is natural', async () => {
-    // TODO(T49): interim c · wbGain on gamma-encoded values until the prd 3.20.6 shader
+  it('applies WB gains in linear light when the look is natural', async () => {
+    // prd 3.20.6: sRGB → linear, WB gains, → sRGB
     const renderer = newRenderer();
     const slide = makeSlide(
       'crop',
@@ -275,7 +260,8 @@ describe('SlideRenderer colour', () => {
       size: PREVIEW,
     });
 
-    expectRgbClose(pixelAt(image, 40, 50), [138, 128, 118], 1);
+    // 128 → 0.2159 linear; ·1.08 → 0.2331 → 133; ·0.92 → 0.1986 → 123
+    expectRgbClose(pixelAt(image, 40, 50), [133, 128, 123], 1);
   });
 
   it('clamps gained colours to 1 when they overflow', async () => {
@@ -324,7 +310,7 @@ describe('SlideRenderer colour', () => {
   it.each<Look>(['warm', 'cinematic', 'film'])(
     'mixes the %s LUT with the normalized colour by the preset intensity',
     async (look) => {
-      // prd 3.8.7: mix(normalized, lut(normalized), intensity), after normalization (3.8.6)
+      // prd 3.8.7: mix(c, lut(c), intensity) after the prd 3.20.6 colour (WB in linear light)
       const preset = LOOK_PRESETS[look];
       const lut = parseCube(await readLutText(preset.lutId ?? 'warm'));
       const renderer = newRenderer();
@@ -338,9 +324,7 @@ describe('SlideRenderer colour', () => {
         size: PREVIEW,
       });
 
-      const normalized = [77, 128, 179].map((v, i) =>
-        Math.min(1, (v / 255) * (color.wbGain[i] ?? 1)),
-      );
+      const normalized = [...enhancePixel([77, 128, 179], color, 0)];
       const graded = lutLookup(lut, normalized);
       const expected = normalized.map((v, i) =>
         Math.round((v + ((graded[i] ?? 0) - v) * preset.intensity) * 255),
@@ -963,6 +947,44 @@ describe('SlideRenderer GPU failures and releases', () => {
 
     expect(created).toHaveLength(1); // the downscaled copy
     expect(created[0]?.width).toBe(0); // closed
+  });
+
+  it('deletes every render target, the luma base pair included, when the size changes and when disposed', async () => {
+    // conventions §4: GL resources freed; prd 3.20.6 adds the luma base pair
+    const created: WebGLFramebuffer[] = [];
+    const deleted: WebGLFramebuffer[] = [];
+    const renderer = newRenderer({
+      createCanvas: () =>
+        canvasWith((gl) => {
+          const create = gl.createFramebuffer.bind(gl);
+          const remove = gl.deleteFramebuffer.bind(gl);
+          gl.createFramebuffer = () => {
+            const fb = create();
+            created.push(fb);
+            return fb;
+          };
+          gl.deleteFramebuffer = (fb) => {
+            if (fb !== null) deleted.push(fb);
+            remove(fb);
+          };
+        }),
+    });
+    const color = { ...IDENTITY_COLOR, shadows: 0.3 };
+    const renderAt = async (size: typeof SMALL): Promise<void> => {
+      await renderPixels(renderer, {
+        slide: makeSlide('fit', undefined, color),
+        bitmap: await testCardBitmap(600, 300),
+        look: 'natural',
+        size,
+      });
+    };
+
+    await renderAt(SMALL);
+    await renderAt(EXPORT_MIN_SIZE);
+    renderer.dispose();
+
+    expect(created).toHaveLength(8); // (blur pair + base pair) per size
+    expect(new Set(deleted)).toEqual(new Set(created));
   });
 
   it('loses its WebGL context when disposed', async () => {

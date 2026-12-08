@@ -12,7 +12,8 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc -p tsconfig.src.json && tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:update-golden": "vitest run --mode update-golden"
+    "test:update-golden": "vitest run --mode update-golden",
+    "test:perf": "vitest run --mode perf"
   },
   "dependencies": {
     "@trip-pack/core": "workspace:*",

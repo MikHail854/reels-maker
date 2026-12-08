@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { BLUR_MAX_RADIUS_TAPS } from '../src/constants';
-import { blurPlan, centeredWindow, fitForegroundRect, nestRect } from '../src/gl/layout';
+import {
+  BLUR_MAX_RADIUS_TAPS,
+  LOCAL_TONE_BASE_MAX_LONG_SIDE_PX,
+  LOCAL_TONE_BASE_MIN_LONG_SIDE_PX,
+  LOCAL_TONE_BASE_SIZE_STEP_PX,
+} from '../src/constants';
+import { basePlan, blurPlan, centeredWindow, fitForegroundRect, nestRect } from '../src/gl/layout';
 
 describe('blurPlan', () => {
   it('uses σ = 40 px at 1080 width and blurs at quarter resolution when rendering the export size', () => {
@@ -80,5 +85,52 @@ describe('nestRect', () => {
     expect(r.y).toBeCloseTo(0.5, 9);
     expect(r.w).toBeCloseTo(0.25, 9);
     expect(r.h).toBeCloseTo(0.4, 9);
+  });
+});
+
+describe('basePlan', () => {
+  it('renders the luma base at 1/16 of the output resolution, rounded up to 32 px, with σ = 2 % of the long side per axis when the source is drawn at export scale', () => {
+    // prd 3.20.6: base at 1/16 resolution, σ = 2 % of the long side (80 source px)
+    const plan = basePlan(4000, 3000, 0.5); // 2000 × 1500 output px → 125 × 93.75 → 128 × 96
+
+    expect(plan).toEqual({
+      widthPx: 128,
+      heightPx: 96,
+      sigmaXPx: expect.closeTo((80 * 128) / 4000, 9) as number, // 2.56 texels
+      sigmaYPx: expect.closeTo((80 * 96) / 3000, 9) as number, // 2.56 texels
+    });
+  });
+
+  it('keeps the same texture size when export slides differ slightly in size', () => {
+    // M2: consecutive export slides reuse one base render target pair
+    const a = basePlan(4032, 3024, 0.95); // 239 px long → 256
+    const b = basePlan(4032, 3024, 0.92); // 232 px long → 256
+
+    expect([a.widthPx, a.heightPx]).toEqual([b.widthPx, b.heightPx]);
+    expect(a.widthPx % LOCAL_TONE_BASE_SIZE_STEP_PX).toBe(0);
+  });
+
+  it('keeps σ the same share of the frame on both axes when rounding stretches the texels', () => {
+    const plan = basePlan(400, 300, 0.25); // 32 × 24 → 32 × 32
+
+    expect(plan.sigmaXPx / plan.widthPx).toBeCloseTo(0.02 * (400 / 400), 9);
+    expect(plan.sigmaYPx / plan.heightPx).toBeCloseTo(0.02 * (400 / 300), 9);
+  });
+
+  it('keeps the long side at the minimum when the output is a tiny preview', () => {
+    const plan = basePlan(400, 300, 0.25); // 100 px → 6 px, raised to the minimum
+
+    expect([plan.widthPx, plan.heightPx]).toEqual([
+      LOCAL_TONE_BASE_MIN_LONG_SIDE_PX,
+      LOCAL_TONE_BASE_SIZE_STEP_PX, // 24 rounded up
+    ]);
+  });
+
+  it('caps the long side so the blur kernel fits the shader when a panorama is cropped at a large scale', () => {
+    const plan = basePlan(30000, 2000, 1);
+
+    expect(plan.widthPx).toBe(LOCAL_TONE_BASE_MAX_LONG_SIDE_PX);
+    expect(Math.ceil(3 * plan.sigmaXPx)).toBeLessThanOrEqual(BLUR_MAX_RADIUS_TAPS);
+    expect(Math.ceil(3 * plan.sigmaYPx)).toBeLessThanOrEqual(BLUR_MAX_RADIUS_TAPS);
   });
 });

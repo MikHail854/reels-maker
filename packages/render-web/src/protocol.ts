@@ -1,4 +1,10 @@
-import { type LutId, type SerializedAppError, lookSchema, slideSchema } from '@trip-pack/core';
+import {
+  type LutId,
+  type SerializedAppError,
+  lookSchema,
+  slideColorSchema,
+  slideSchema,
+} from '@trip-pack/core';
 import { z } from 'zod';
 
 /** URL of each look LUT file (`@trip-pack/assets/luts/<id>.cube`, resolved by the app bundler). */
@@ -41,6 +47,15 @@ export const workerRequestSchema = z.discriminatedUnion('type', [
     look: lookSchema,
     size: sizeSchema,
     output: z.enum(RENDER_OUTPUTS),
+    bitmap: imageBitmapSchema,
+  }),
+  /** Full-frame photo with a colour, always an ImageBitmap (slide viewer, prd 3.20.7). */
+  z.object({
+    type: z.literal('renderAdjusted'),
+    id: z.number().int(),
+    color: slideColorSchema,
+    look: lookSchema,
+    size: sizeSchema,
     bitmap: imageBitmapSchema,
   }),
   /** Aborts render `id` in the worker: skipped while queued, its result dropped otherwise. */

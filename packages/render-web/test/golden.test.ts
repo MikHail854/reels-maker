@@ -21,8 +21,20 @@ import {
 
 /** Golden output size: a small 4:5 preview keeps the PNGs tiny; export uses the same path. */
 const SIZE = { widthPx: 216, heightPx: 270 };
-// TODO(T49): exercise the prd 3.20.6 parameters; the interim shader applies WB gains only.
+/** WB gains only (prd 3.20.6: applied in linear light). */
 const GAINS: SlideColor = { ...IDENTITY_COLOR, wbGain: [1.06, 1, 0.94] };
+/** Every prd 3.20.6 step at once, near the prd 3.20.3 clamps. */
+const ENHANCE: SlideColor = {
+  wbGain: [1.08, 1, 0.92],
+  black: 0.05,
+  white: 0.9,
+  gamma: 0.8,
+  shadows: 0.5,
+  highlights: 0.5,
+  contrast: 0.3,
+  pivot: 0.45,
+  vibrance: 0.3,
+};
 
 type Case = {
   readonly name: string;
@@ -35,6 +47,8 @@ type Case = {
 
 const LANDSCAPE_CROP: Rect = { x: 0.2, y: 0, w: 0.6, h: 1 }; // 400×300 → 240×300 (4:5)
 
+// The NEUTRAL cases use the identity colour: their goldens predate prd 3.20 and still match, which
+// is the "identity colour = natural path without normalization" golden check of prd 3.20.6.
 const CASES: ReadonlyArray<Case> = [
   // prd 3.8.3: 0.8 < a < 1.5 → crop, full height
   {
@@ -63,7 +77,7 @@ const CASES: ReadonlyArray<Case> = [
     look: 'natural',
     color: NEUTRAL,
   },
-  // prd 3.8.6: WB / exposure gains
+  // prd 3.20.6: WB gains in linear light
   {
     name: 'gains-natural',
     source: [400, 300],
@@ -105,6 +119,24 @@ const CASES: ReadonlyArray<Case> = [
     crop: { x: 0, y: 0, w: 1, h: 1 },
     look: 'natural',
     color: NEUTRAL,
+  },
+  // prd 3.20.6: levels, gamma, local tone (luma base), contrast, vibrance on the test card
+  {
+    name: 'enhance-crop',
+    source: [400, 300],
+    mode: 'crop',
+    crop: LANDSCAPE_CROP,
+    look: 'natural',
+    color: ENHANCE,
+  },
+  // prd 3.20.6: the fit background takes the same colour; then the look LUT
+  {
+    name: 'enhance-fit-film',
+    source: [600, 300],
+    mode: 'fit',
+    crop: { x: 0, y: 0, w: 1, h: 1 },
+    look: 'film',
+    color: ENHANCE,
   },
   {
     name: 'fit-look-film',

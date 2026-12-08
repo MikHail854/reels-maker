@@ -366,6 +366,75 @@ describe('createRendererWorkerClient', () => {
 
     expect(await reply).toMatchObject({ type: 'failed', id: 999, error: { code: 'E_INTERNAL' } });
   });
+
+  it('renders the adjusted full frame in the worker with the same pixels as in-thread when given the same colour', async () => {
+    // prd 3.20.7: the slide viewer's full-frame enhanced photo, same renderer as the slides
+    const client = newClient();
+    const local = new SlideRenderer({ loadLut: countingLutLoader().load });
+    const color = { ...IDENTITY_COLOR, gamma: 0.8, shadows: 0.4, contrast: 0.2, vibrance: 0.2 };
+    const size = { widthPx: 120, heightPx: 60 };
+    const bitmap = await testCardBitmap(240, 120);
+
+    const remote = await client.renderAdjusted({ bitmap, color, look: 'film', size });
+    const reference = await local.renderAdjusted({
+      bitmap: await testCardBitmap(240, 120),
+      color,
+      look: 'film',
+      size,
+    });
+    const a = readPixels(remote);
+    const b = readPixels(reference);
+    remote.close();
+    reference.close();
+    local.dispose();
+
+    expect(bitmap.width).toBe(0); // transferred to the worker
+    expect([a.width, a.height]).toEqual([size.widthPx, size.heightPx]);
+    const maxDiff = a.data.reduce((m, v, i) => Math.max(m, Math.abs(v - (b.data[i] ?? 0))), 0);
+    expect(maxDiff).toBeLessThanOrEqual(1);
+  });
+
+  it('rejects an adjusted render with E_CANCELLED and closes the bitmap when the signal is already aborted', async () => {
+    const client = newClient();
+    const bitmap = await flatBitmap(10, 10, [1, 2, 3]);
+    const controller = new AbortController();
+    controller.abort();
+
+    const error = await rejection(
+      client.renderAdjusted({
+        bitmap,
+        color: IDENTITY_COLOR,
+        look: 'natural',
+        size: SIZE,
+        signal: controller.signal,
+      }),
+    );
+
+    expect(error.code).toBe('E_CANCELLED');
+    expect(bitmap.width).toBe(0);
+  });
+
+  it('answers an invalid adjusted render with an E_INTERNAL failure when the colour is malformed', async () => {
+    // prd 3.20.2 bounds are validated at the worker boundary (zod)
+    const worker = newWorker();
+    newClient(worker); // sends init and owns termination
+    const bitmap = await flatBitmap(10, 10, [1, 2, 3]);
+    const reply = replyFor(worker, 998);
+
+    worker.postMessage(
+      {
+        type: 'renderAdjusted',
+        id: 998,
+        color: { ...IDENTITY_COLOR, gamma: 3 },
+        look: 'natural',
+        size: SIZE,
+        bitmap,
+      },
+      [bitmap],
+    );
+
+    expect(await reply).toMatchObject({ type: 'failed', id: 998, error: { code: 'E_INTERNAL' } });
+  });
 });
 
 describe('renderer worker', () => {

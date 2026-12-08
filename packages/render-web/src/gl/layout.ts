@@ -1,9 +1,15 @@
 import type { Rect } from '@trip-pack/core';
 
 import {
+  BLUR_MAX_RADIUS_TAPS,
   BLUR_REDUCED_SIGMA_PX,
   BLUR_REFERENCE_WIDTH_PX,
   BLUR_SIGMA_PX_AT_REFERENCE,
+  LOCAL_TONE_BASE_DIVISOR,
+  LOCAL_TONE_BASE_MAX_LONG_SIDE_PX,
+  LOCAL_TONE_BASE_MIN_LONG_SIDE_PX,
+  LOCAL_TONE_BASE_SIGMA_SHARE,
+  LOCAL_TONE_BASE_SIZE_STEP_PX,
 } from '../constants';
 
 /** The whole output / source frame. */
@@ -65,4 +71,54 @@ export function blurPlan(outWidthPx: number, outHeightPx: number): BlurPlan {
   const widthPx = Math.max(1, Math.round(outWidthPx * scale));
   const heightPx = Math.max(1, Math.round(outHeightPx * scale));
   return { widthPx, heightPx, sigmaPx: (sigmaOut * widthPx) / outWidthPx };
+}
+
+/**
+ * Size and per-axis σ (texels) of the low-resolution luma base of the local tone step
+ * (prd 3.20.6). The texture size is rounded up to {@link LOCAL_TONE_BASE_SIZE_STEP_PX} so export
+ * slides of slightly different sizes reuse one render target pair; the whole frame is still mapped
+ * onto it (uv 0..1), so the texels are not square and σ is given per axis.
+ */
+export type BasePlan = {
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly sigmaXPx: number;
+  readonly sigmaYPx: number;
+};
+
+/**
+ * Luma base plan (prd 3.20.6) for a source of `sourceWidthPx × sourceHeightPx` drawn at
+ * `outputPxPerSourcePx` output pixels per source pixel: the whole source frame at 1/16 of that
+ * resolution (long side clamped to [{@link LOCAL_TONE_BASE_MIN_LONG_SIDE_PX},
+ * {@link LOCAL_TONE_BASE_MAX_LONG_SIDE_PX}]), σ = 2 % of the long side (in frame units, converted
+ * to texels per axis and capped to the blur kernel), texture size rounded up to a multiple of
+ * {@link LOCAL_TONE_BASE_SIZE_STEP_PX}. Normalized to the
+ * frame the base is the same at every output size, so preview, viewer and export agree (only its
+ * sampling resolution scales). The base covers the whole frame (not just the crop) so a photo gets
+ * the same local tone in its slide and in the full-frame viewer (prd 3.20.7).
+ */
+export function basePlan(
+  sourceWidthPx: number,
+  sourceHeightPx: number,
+  outputPxPerSourcePx: number,
+): BasePlan {
+  const sourceLong = Math.max(sourceWidthPx, sourceHeightPx);
+  const scaledLong = Math.round((sourceLong * outputPxPerSourcePx) / LOCAL_TONE_BASE_DIVISOR);
+  const longPx = Math.min(
+    LOCAL_TONE_BASE_MAX_LONG_SIDE_PX,
+    Math.max(LOCAL_TONE_BASE_MIN_LONG_SIDE_PX, scaledLong),
+  );
+  const k = longPx / sourceLong; // base texels per source px before rounding
+  const roundUp = (px: number): number =>
+    Math.ceil(Math.max(1, px) / LOCAL_TONE_BASE_SIZE_STEP_PX) * LOCAL_TONE_BASE_SIZE_STEP_PX;
+  const widthPx = roundUp(sourceWidthPx * k);
+  const heightPx = roundUp(sourceHeightPx * k);
+  const sigmaSourcePx = LOCAL_TONE_BASE_SIGMA_SHARE * sourceLong;
+  const maxSigma = BLUR_MAX_RADIUS_TAPS / 3;
+  return {
+    widthPx,
+    heightPx,
+    sigmaXPx: Math.min(maxSigma, (sigmaSourcePx * widthPx) / sourceWidthPx),
+    sigmaYPx: Math.min(maxSigma, (sigmaSourcePx * heightPx) / sourceHeightPx),
+  };
 }

@@ -6,7 +6,7 @@ import {
   type WorkerRequest,
   workerResponseSchema,
 } from './protocol';
-import type { RenderSlideRequest } from './renderSlide';
+import type { RenderAdjustedRequest, RenderSlideRequest } from './renderSlide';
 
 /** Options of {@link createRendererWorkerClient}. */
 export type RendererWorkerClientOptions = {
@@ -25,6 +25,11 @@ export type RendererWorkerClient = {
    * `request.bitmap`.
    */
   renderToJpeg(request: RenderSlideRequest): Promise<Blob>;
+  /**
+   * Renders the whole photo with a colour and the look (slide viewer, prd 3.20.7) to an
+   * ImageBitmap (caller closes it). Takes ownership of `request.bitmap`.
+   */
+  renderAdjusted(request: RenderAdjustedRequest): Promise<ImageBitmap>;
   /** Rejects pending renders with `E_CANCELLED` and terminates the worker. Idempotent. */
   dispose(): void;
 };
@@ -102,9 +107,13 @@ export function createRendererWorkerClient(
   const init: WorkerRequest = { type: 'init', lutUrls: options.lutUrls };
   worker.postMessage(init);
 
-  function render(request: RenderSlideRequest, output: RenderOutput) {
+  /** Posts the message built for a new id, transferring `bitmap` (ownership taken). */
+  function send(
+    bitmap: ImageBitmap,
+    signal: AbortSignal | undefined,
+    build: (id: number) => WorkerRequest,
+  ): Promise<ImageBitmap | Blob> {
     return new Promise<ImageBitmap | Blob>((resolve, reject) => {
-      const { bitmap, signal } = request;
       if (disposed || broken !== null || signal?.aborted === true) {
         bitmap.close();
         if (disposed) reject(new AppError('E_INTERNAL', 'Renderer client disposed'));
@@ -130,10 +139,8 @@ export function createRendererWorkerClient(
           reject(error);
         },
       });
-      const { slide, look, size } = request;
-      const message: WorkerRequest = { type: 'render', id, slide, look, size, output, bitmap };
       try {
-        worker.postMessage(message, [bitmap]);
+        worker.postMessage(build(id), [bitmap]);
       } catch (error) {
         // e.g. DataCloneError (detached / closed bitmap): the bitmap was not transferred.
         pending.delete(id);
@@ -144,9 +151,26 @@ export function createRendererWorkerClient(
     });
   }
 
+  function render(request: RenderSlideRequest, output: RenderOutput) {
+    const { slide, look, size, bitmap } = request;
+    return send(bitmap, request.signal, (id) => {
+      const message: WorkerRequest = { type: 'render', id, slide, look, size, output, bitmap };
+      return message;
+    });
+  }
+
+  function renderAdjusted(request: RenderAdjustedRequest) {
+    const { color, look, size, bitmap } = request;
+    return send(bitmap, request.signal, (id) => {
+      const message: WorkerRequest = { type: 'renderAdjusted', id, color, look, size, bitmap };
+      return message;
+    });
+  }
+
   return {
     renderToBitmap: (request) => render(request, 'bitmap') as Promise<ImageBitmap>,
     renderToJpeg: (request) => render(request, 'jpeg') as Promise<Blob>,
+    renderAdjusted: (request) => renderAdjusted(request) as Promise<ImageBitmap>,
     dispose: () => {
       if (disposed) return;
       disposed = true;

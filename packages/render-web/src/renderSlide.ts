@@ -2,7 +2,9 @@ import {
   AppError,
   type Look,
   type LutId,
+  type Rect,
   type Slide,
+  type SlideColor,
   lookPreset,
   toAppError,
 } from '@trip-pack/core';
@@ -60,6 +62,42 @@ export type RenderSlideRequest = {
   readonly size: OutputSize;
   readonly signal?: AbortSignal;
 };
+
+/**
+ * Full-frame render of a photo with a colour (prd 3.20.7: the slide viewer shows the photo with
+ * its enhanced colour, full frame, screen size, through the same renderer as the slides).
+ */
+export type RenderAdjustedRequest = {
+  /**
+   * Oriented source image, as in {@link RenderSlideRequest.bitmap}. **Ownership is taken:** closed
+   * when the call settles.
+   */
+  readonly bitmap: ImageBitmap;
+  /** The slide's colour (prd 3.20.2; strength and on/off already folded in by core). */
+  readonly color: SlideColor;
+  /** Trip look (prd 3.8.7). */
+  readonly look: Look;
+  /**
+   * Output size; the whole frame is stretched onto it, so pass the bitmap's aspect (e.g. the
+   * bitmap's own size when it was decoded at screen size).
+   */
+  readonly size: OutputSize;
+  readonly signal?: AbortSignal;
+};
+
+/** Item id of the internal slide behind {@link SlideRenderer.renderAdjusted} (dev warnings only). */
+const ADJUSTED_ITEM_ID = 'adjusted';
+
+const FULL_FRAME: Rect = Object.freeze({ x: 0, y: 0, w: 1, h: 1 });
+
+/** {@link RenderAdjustedRequest} as the full-frame `crop` slide it is rendered as. */
+export function adjustedSlideRequest(request: RenderAdjustedRequest): RenderSlideRequest {
+  const { bitmap, color, look, size, signal } = request;
+  const slide: Slide = { itemId: ADJUSTED_ITEM_ID, mode: 'crop', crop: FULL_FRAME, color };
+  return signal === undefined
+    ? { slide, bitmap, look, size }
+    : { slide, bitmap, look, size, signal };
+}
 
 const defaultCanvas: CanvasFactory = () => new OffscreenCanvas(1, 1);
 
@@ -184,6 +222,15 @@ export class SlideRenderer {
     return this.run(request, (canvas) =>
       canvas.convertToBlob({ type: 'image/jpeg', quality: JPEG_QUALITY }),
     );
+  }
+
+  /**
+   * Renders the whole photo with `color` and the look at `size` to an `ImageBitmap` (slide viewer,
+   * prd 3.20.7): the same shader path as slides, as a full-frame `crop`. The caller owns and must
+   * close the result. Errors as {@link renderToBitmap}.
+   */
+  renderAdjusted(request: RenderAdjustedRequest): Promise<ImageBitmap> {
+    return this.renderToBitmap(adjustedSlideRequest(request));
   }
 
   /** Releases the GL context and the LUT cache. Pending renders still settle. Idempotent. */

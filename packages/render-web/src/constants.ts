@@ -37,3 +37,30 @@ export const BLUR_MAX_RADIUS_TAPS = 64;
 
 /** Largest accepted output side; larger requests are a programming error (`E_INTERNAL`). */
 export const MAX_OUTPUT_SIDE_PX = 4096;
+
+/**
+ * Local tone base (prd 3.20.6): the luma base is rendered at 1/16 of the resolution the source has
+ * in the output (its whole frame at the output scale), blurred, and sampled bilinearly.
+ */
+export const LOCAL_TONE_BASE_DIVISOR = 16; // prd 3.20.6
+
+/** σ of the base blur as a share of the base long side ("2 % of the long side", prd 3.20.6). */
+export const LOCAL_TONE_BASE_SIGMA_SHARE = 0.02; // prd 3.20.6
+
+/**
+ * Smallest long side (px) of the luma base, so tiny previews still get a meaningful base;
+ * engineering value, not a PRD number.
+ */
+export const LOCAL_TONE_BASE_MIN_LONG_SIDE_PX = 32;
+
+/**
+ * Largest long side (px) of the luma base: keeps σ (2 % → ≤ 20.5 px) within the blur kernel cap
+ * ({@link BLUR_MAX_RADIUS_TAPS} = ceil(3σ)) for extreme crops of panoramas; engineering value.
+ */
+export const LOCAL_TONE_BASE_MAX_LONG_SIDE_PX = 1024;
+
+/**
+ * The luma base texture size is rounded up to a multiple of this, so consecutive export slides
+ * (sizes vary per slide, prd 3.17.1) reuse one render target pair; engineering value.
+ */
+export const LOCAL_TONE_BASE_SIZE_STEP_PX = 32;

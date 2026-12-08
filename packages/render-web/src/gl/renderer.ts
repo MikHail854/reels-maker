@@ -17,8 +17,25 @@ import {
   deleteRenderTarget,
   setSampling,
 } from './glUtil';
-import { UNIT_RECT, blurPlan, centeredWindow, fitForegroundRect, nestRect } from './layout';
-import { BLUR_FRAGMENT, COMPOSE_FRAGMENT, QUAD_VERTEX } from './shaders';
+import {
+  UNIT_RECT,
+  basePlan,
+  blurPlan,
+  centeredWindow,
+  fitForegroundRect,
+  nestRect,
+} from './layout';
+import { sCurveConstants, wbSrgbScale } from './colorParams';
+import {
+  BLUR_FRAGMENT,
+  type EnhanceSteps,
+  QUAD_VERTEX,
+  baseFragment,
+  composeFragment,
+  enhanceSteps,
+  enhanceStepsKey,
+  preToneSteps,
+} from './shaders';
 
 /** Everything one draw needs; the framing/colour decision comes from the Slide (prd 3.8). */
 export type GlRenderParams = {
@@ -39,34 +56,46 @@ export type GlRenderParams = {
 const TEX_UNIT_IMAGE = 0;
 const TEX_UNIT_BACKGROUND = 1;
 const TEX_UNIT_LUT = 2;
+const TEX_UNIT_BASE = 3;
 const FLIP_FBO = 1;
 const FLIP_CANVAS = -1;
 
 type ComposeUniforms = {
   readonly srcRect: Rect;
   readonly fgRect: Rect;
+  /** Source rect shown by the cover background (where its pixels sample the luma base). */
+  readonly bgSrcRect: Rect;
   readonly color: SlideColor;
   readonly lut: CubeLut | null;
   readonly lutIntensity: number;
   readonly background: WebGLTexture | null;
+  /** Blurred luma base (prd 3.20.6), `null` when the local tone step is a no-op. */
+  readonly base: WebGLTexture | null;
   readonly flipY: number;
 };
 
+/** Ping-pong pair of render targets of one size (blur passes). */
+type TargetPair = readonly [RenderTarget, RenderTarget];
+
 /**
  * WebGL2 slide renderer on an OffscreenCanvas (prd 3.8): crop or fit with a blurred, darkened
- * cover background, WB/exposure gains and a 3D LUT. Draws into its canvas at the requested output
+ * cover background, the enhance colour of prd 3.20.6 (WB, levels, gamma, local tone on a
+ * low-resolution blurred luma base, contrast, vibrance) and a 3D LUT. Draws into its canvas at the requested output
  * size; the caller reads the canvas (`transferToImageBitmap` / `convertToBlob`). One instance per
  * context; after `webglcontextlost` every call throws a context-lost `E_INTERNAL` and the owner
  * must dispose it and create a new one on a fresh canvas.
  */
 export class GlSlideRenderer {
   private readonly gl: WebGL2RenderingContext;
-  private readonly compose: GlProgram;
   private readonly blur: GlProgram;
+  /** Compose / base programs per prd 3.20.6 step set, compiled on first use. */
+  private readonly programs = new Map<string, GlProgram>();
   private readonly vao: WebGLVertexArrayObject;
   private readonly emptyLut: WebGLTexture;
+  private readonly emptyBase: WebGLTexture;
   private readonly lutTextures = new Map<CubeLut, WebGLTexture>();
-  private blurTargets: readonly [RenderTarget, RenderTarget] | null = null;
+  private blurTargets: TargetPair | null = null;
+  private baseTargets: TargetPair | null = null;
   private lost = false;
   private disposed = false;
 
@@ -78,14 +107,16 @@ export class GlSlideRenderer {
     canvas.addEventListener('webglcontextlost', this.onContextLost);
     const cleanups: Array<() => void> = [];
     try {
-      this.compose = new GlProgram(gl, QUAD_VERTEX, COMPOSE_FRAGMENT);
-      cleanups.push(() => this.compose.dispose());
+      cleanups.push(() => this.disposePrograms());
+      this.program('compose', enhanceSteps(IDENTITY_COLOR)); // enhance off / fit background
       this.blur = new GlProgram(gl, QUAD_VERTEX, BLUR_FRAGMENT);
       cleanups.push(() => this.blur.dispose());
       this.vao = gl.createVertexArray();
       cleanups.push(() => gl.deleteVertexArray(this.vao));
       this.emptyLut = this.createLutTexture({ size: 1, data: new Float32Array([0, 0, 0]) });
       cleanups.push(() => gl.deleteTexture(this.emptyLut));
+      this.emptyBase = this.createEmptyBaseTexture();
+      cleanups.push(() => gl.deleteTexture(this.emptyBase));
       checkGlError(gl, 'init');
     } catch (error) {
       // Partial construction: release what was created and the context itself, then rethrow.
@@ -163,16 +194,25 @@ export class GlSlideRenderer {
       (params.crop.w * params.source.width) / (params.crop.h * params.source.height);
     const outputAspect = params.widthPx / params.heightPx;
     const isFit = params.mode === 'fit';
-    const background = isFit ? this.renderBackground(params, imageAspect, outputAspect) : null;
+    const fgRect = isFit ? fitForegroundRect(imageAspect, outputAspect) : UNIT_RECT;
+    const bgSrcRect = nestRect(params.crop, centeredWindow(imageAspect, outputAspect));
+    const background = isFit ? this.renderBackground(params, bgSrcRect) : null;
+    const outputPxPerSourcePx = (fgRect.w * params.widthPx) / (params.crop.w * params.source.width);
+    // prd 3.20.6: shadows = highlights = 0 → the local tone factor is exactly 1, no base pass
+    const base = enhanceSteps(params.color).localTone
+      ? this.renderBase(params.source, params.color, outputPxPerSourcePx)
+      : null;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, params.widthPx, params.heightPx);
     this.drawCompose({
       srcRect: params.crop,
-      fgRect: isFit ? fitForegroundRect(imageAspect, outputAspect) : UNIT_RECT,
+      fgRect,
+      bgSrcRect,
       color: params.color,
       lut: params.lut,
       lutIntensity: params.lut === null ? 0 : params.lutIntensity,
       background,
+      base,
       flipY: FLIP_CANVAS,
     });
   }
@@ -184,16 +224,19 @@ export class GlSlideRenderer {
     const { gl } = this;
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     if (!gl.isContextLost()) {
-      this.compose.dispose();
+      this.disposePrograms();
       this.blur.dispose();
       gl.deleteVertexArray(this.vao);
       gl.deleteTexture(this.emptyLut);
+      gl.deleteTexture(this.emptyBase);
       this.lutTextures.forEach((t) => gl.deleteTexture(t));
       this.blurTargets?.forEach((t) => deleteRenderTarget(gl, t));
+      this.baseTargets?.forEach((t) => deleteRenderTarget(gl, t));
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
     this.lutTextures.clear();
     this.blurTargets = null;
+    this.baseTargets = null;
   }
 
   // No preventDefault(): this canvas is never restored, the owner recreates the renderer.
@@ -223,28 +266,58 @@ export class GlSlideRenderer {
   }
 
   /** prd 3.8.5: cover-scaled copy at reduced resolution, separable Gaussian blur (H then V). */
-  private renderBackground(
-    params: GlRenderParams,
-    imageAspect: number,
-    outputAspect: number,
-  ): WebGLTexture {
+  private renderBackground(params: GlRenderParams, bgSrcRect: Rect): WebGLTexture {
     const { gl } = this;
     const plan = blurPlan(params.widthPx, params.heightPx);
-    const [a, b] = this.ensureBlurTargets(plan.widthPx, plan.heightPx);
+    this.blurTargets = this.ensureTargets(this.blurTargets, plan.widthPx, plan.heightPx);
+    const [a, b] = this.blurTargets;
     gl.viewport(0, 0, plan.widthPx, plan.heightPx);
     gl.bindFramebuffer(gl.FRAMEBUFFER, a.framebuffer);
     this.drawCompose({
-      srcRect: nestRect(params.crop, centeredWindow(imageAspect, outputAspect)),
+      srcRect: bgSrcRect,
       fgRect: UNIT_RECT,
-      color: IDENTITY_COLOR, // graded once, in the final pass
+      bgSrcRect,
+      color: IDENTITY_COLOR, // graded once, in the final pass (same colour as the photo, prd 3.20.6)
       lut: null,
       lutIntensity: 0,
       background: null,
+      base: null,
       flipY: FLIP_FBO,
     });
-    this.drawBlur(a, b, [1 / plan.widthPx, 0], plan.sigmaPx);
-    this.drawBlur(b, a, [0, 1 / plan.heightPx], plan.sigmaPx);
+    this.blurTwoPass(a, b, plan.sigmaPx, plan.sigmaPx);
     return a.texture;
+  }
+
+  /**
+   * prd 3.20.6 luma base: the whole source frame at 1/16 of its output resolution, coloured up to
+   * gamma (WB, levels, gamma — the values the local tone step sees), reduced to Rec.709 luma and
+   * Gaussian-blurred (σ = 2 % of the long side). Sampled with LINEAR filtering (bilinear up).
+   */
+  private renderBase(
+    source: ImageBitmap,
+    color: SlideColor,
+    outputPxPerSourcePx: number,
+  ): WebGLTexture {
+    const { gl } = this;
+    const base = this.program('base', enhanceSteps(color));
+    const plan = basePlan(source.width, source.height, outputPxPerSourcePx);
+    this.baseTargets = this.ensureTargets(this.baseTargets, plan.widthPx, plan.heightPx);
+    const [a, b] = this.baseTargets;
+    gl.viewport(0, 0, plan.widthPx, plan.heightPx);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, a.framebuffer);
+    base.use();
+    gl.uniform1f(base.uniform('u_flipY'), FLIP_FBO);
+    gl.uniform1i(base.uniform('u_image'), TEX_UNIT_IMAGE);
+    this.setColorUniforms(base, color);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.blurTwoPass(a, b, plan.sigmaXPx, plan.sigmaYPx);
+    return a.texture;
+  }
+
+  /** Separable Gaussian blur of `a` (H into `b`, then V back into `a`); σ in texels per axis. */
+  private blurTwoPass(a: RenderTarget, b: RenderTarget, sigmaXPx: number, sigmaYPx: number): void {
+    this.drawBlur(a, b, [1 / a.widthPx, 0], sigmaXPx);
+    this.drawBlur(b, a, [0, 1 / a.heightPx], sigmaYPx);
   }
 
   private drawBlur(
@@ -266,16 +339,18 @@ export class GlSlideRenderer {
   }
 
   private drawCompose(u: ComposeUniforms): void {
-    const { gl, compose } = this;
+    const { gl } = this;
+    const compose = this.program('compose', enhanceSteps(u.color));
     compose.use();
     gl.uniform1f(compose.uniform('u_flipY'), u.flipY);
     gl.uniform4f(compose.uniform('u_srcRect'), u.srcRect.x, u.srcRect.y, u.srcRect.w, u.srcRect.h);
     gl.uniform4f(compose.uniform('u_fgRect'), u.fgRect.x, u.fgRect.y, u.fgRect.w, u.fgRect.h);
-    const [r, g, b] = u.color.wbGain;
-    gl.uniform3f(compose.uniform('u_wbGain'), r, g, b);
-    // TODO(T49): prd 3.20.6 shader. Until then only the WB gains of SlideColor v2 are applied
-    // (levels, gamma, local tone, contrast and vibrance are ignored; exposureGain no longer exists).
-    gl.uniform1f(compose.uniform('u_exposureGain'), 1.0);
+    const bg = u.bgSrcRect;
+    gl.uniform4f(compose.uniform('u_bgSrcRect'), bg.x, bg.y, bg.w, bg.h);
+    this.setColorUniforms(compose, u.color);
+    gl.activeTexture(gl.TEXTURE0 + TEX_UNIT_BASE);
+    gl.bindTexture(gl.TEXTURE_2D, u.base ?? this.emptyBase);
+    gl.uniform1i(compose.uniform('u_base'), TEX_UNIT_BASE);
     gl.uniform1f(compose.uniform('u_useBackground'), u.background === null ? 0 : 1);
     gl.uniform1f(compose.uniform('u_backgroundBrightness'), 1 - FIT_BACKGROUND_DARKEN);
     gl.uniform1i(compose.uniform('u_image'), TEX_UNIT_IMAGE);
@@ -290,16 +365,57 @@ export class GlSlideRenderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  private ensureBlurTargets(
-    widthPx: number,
-    heightPx: number,
-  ): readonly [RenderTarget, RenderTarget] {
-    const current = this.blurTargets;
-    if (current !== null && current[0].widthPx === widthPx && current[0].heightPx === heightPx) {
+  /**
+   * The compose or base program compiled for `steps` (cached; prd 3.20.6 steps with identity
+   * parameters are left out of the shader).
+   *
+   * @throws AppError `E_INTERNAL` (compile/link failure, context lost)
+   */
+  private program(kind: 'compose' | 'base', steps: EnhanceSteps): GlProgram {
+    const used = kind === 'base' ? preToneSteps(steps) : steps;
+    const key = `${kind}:${enhanceStepsKey(used)}`;
+    let program = this.programs.get(key);
+    if (program === undefined) {
+      const fragment = kind === 'base' ? baseFragment(used) : composeFragment(used);
+      program = new GlProgram(this.gl, QUAD_VERTEX, fragment);
+      this.programs.set(key, program);
+    }
+    return program;
+  }
+
+  private disposePrograms(): void {
+    this.programs.forEach((p) => p.dispose());
+    this.programs.clear();
+  }
+
+  /** SlideColor v2 uniforms of color.glsl (prd 3.20.2 parameters, applied as prd 3.20.6). */
+  private setColorUniforms(program: GlProgram, color: SlideColor): void {
+    const { gl } = this;
+    const [r, g, b] = color.wbGain;
+    gl.uniform3f(program.uniform('u_wbGain'), r, g, b);
+    gl.uniform3f(program.uniform('u_wbSrgbScale'), wbSrgbScale(r), wbSrgbScale(g), wbSrgbScale(b));
+    gl.uniform1f(program.uniform('u_black'), color.black);
+    gl.uniform1f(program.uniform('u_white'), color.white);
+    gl.uniform1f(program.uniform('u_gamma'), color.gamma);
+    gl.uniform1f(program.uniform('u_shadows'), color.shadows);
+    gl.uniform1f(program.uniform('u_highlights'), color.highlights);
+    gl.uniform1f(program.uniform('u_contrast'), color.contrast);
+    gl.uniform1f(program.uniform('u_pivot'), color.pivot);
+    const curve = sCurveConstants(color.pivot);
+    gl.uniform1f(program.uniform('u_sCurveLow'), curve.low);
+    gl.uniform1f(program.uniform('u_sCurveScale'), curve.scale);
+    gl.uniform1f(program.uniform('u_vibrance'), color.vibrance);
+  }
+
+  /**
+   * Returns `current` when it already has the plan's size, else frees it (clearing its cache
+   * field) and allocates a new pair, which the caller stores. Nothing leaks when allocation fails.
+   */
+  private ensureTargets(current: TargetPair | null, widthPx: number, heightPx: number): TargetPair {
+    if (current?.[0].widthPx === widthPx && current[0].heightPx === heightPx) {
       return current;
     }
-    current?.forEach((t) => deleteRenderTarget(this.gl, t));
-    this.blurTargets = null;
+    if (current !== null) this.releaseTargets(current);
     const first = createRenderTarget(this.gl, widthPx, heightPx);
     let second: RenderTarget;
     try {
@@ -308,9 +424,14 @@ export class GlSlideRenderer {
       deleteRenderTarget(this.gl, first);
       throw error;
     }
-    const next = [first, second] as const;
-    this.blurTargets = next;
-    return next;
+    return [first, second] as const;
+  }
+
+  /** Deletes a cached pair and clears whichever cache field references it. */
+  private releaseTargets(pair: TargetPair): void {
+    pair.forEach((t) => deleteRenderTarget(this.gl, t));
+    if (this.blurTargets === pair) this.blurTargets = null;
+    if (this.baseTargets === pair) this.baseTargets = null;
   }
 
   /** The LUT as an RGB16F `TEXTURE_3D`, uploaded once per parsed LUT and cached. */
@@ -319,6 +440,19 @@ export class GlSlideRenderer {
     if (cached !== undefined) return cached;
     const texture = this.createLutTexture(lut);
     this.lutTextures.set(lut, texture);
+    return texture;
+  }
+
+  /** 1×1 base bound when the local tone step is a no-op (its value is then unused). */
+  private createEmptyBaseTexture(): WebGLTexture {
+    const { gl } = this;
+    const texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + TEX_UNIT_BASE);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 1, 1);
+    const pixel = new Uint8Array([128, 128, 128, 255]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    setSampling(gl, gl.TEXTURE_2D, false);
     return texture;
   }
 

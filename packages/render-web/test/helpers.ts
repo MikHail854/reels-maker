@@ -46,6 +46,23 @@ export function makeBitmap(
   return createImageBitmap(data, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
 
+/** Canvas whose WebGL2 context is passed once to `patch` when the renderer creates it. */
+export function canvasWith(patch: (context: WebGL2RenderingContext) => void): OffscreenCanvas {
+  const canvas = new OffscreenCanvas(1, 1);
+  const getContext = canvas.getContext.bind(canvas) as (type: string, options?: unknown) => unknown;
+  let patched = false;
+  const patchedGetContext = (type: string, options?: unknown): unknown => {
+    const context = getContext(type, options);
+    if (!patched && context instanceof WebGL2RenderingContext) {
+      patched = true;
+      patch(context);
+    }
+    return context;
+  };
+  canvas.getContext = patchedGetContext as typeof canvas.getContext;
+  return canvas;
+}
+
 /** Single-colour bitmap. */
 export function flatBitmap(widthPx: number, heightPx: number, rgb: Rgb): Promise<ImageBitmap> {
   return makeBitmap(widthPx, heightPx, () => rgb);

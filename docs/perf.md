@@ -93,3 +93,28 @@ unticks «Оригиналы по папкам глав» so only the slides are
 | Peak memory, rebuild + export | renderer 586 MiB, GPU 1018 MiB, total 1613 MiB | ≤ 1.5 GB | renderer met; GPU process doubled (larger canvases) |
 | Peak memory, cold analysis | renderer 2229 MiB, total 2709 MiB | ≤ 1.5 GB | **deviation**: was 1364 MiB on the T21 trip (568 files, analysis v2); grown with analysis v3 (SFace in the faces worker) and the larger trip — follow-up T40 |
 
+
+## Enhance shader cost (T49, prd 3.20.8, 2026-12-08)
+
+Render-only bench `pnpm --filter @trip-pack/render-web test:perf` (`packages/render-web/test/perf.test.ts`):
+one synthetic 4032×3024 source, landscape crop slide at 2160×2700, look `film`, `renderToJpeg` per slide
+(upload + mipmaps + passes + JPEG q 0.95 encode), median of 20 runs (6 on SwiftShader) after 2 warm-ups.
+"Before" = the same bench on the pre-T49 renderer (WB gains on gamma-encoded values only, other params ignored).
+Machine: AMD Ryzen 5 5600H with Radeon Graphics, Windows 11, HeadlessChrome 159 (Playwright).
+
+| Colour | GPU (ANGLE D3D11) before → after | SwiftShader before → after |
+|---|---|---|
+| identity (enhance off) | 86–88 → 84–88 ms | 417–439 → 380 ms |
+| WB gains only | 87–90 → 84–89 ms | 437–469 → 438 ms |
+| WB, levels, gamma, contrast, vibrance | 94–102 → 99–102 ms | 454–462 → 580 ms |
+| everything incl. shadows/highlights (luma base pass) | 101–104 → 103–105 ms | 458–461 → 625 ms (+36 %) |
+
+- GPU: the enhance passes are within run-to-run noise (≤ ≈ 2 % of the slide render + encode), so the prd 3.20.8
+  target (export +≤ 15 %) is met; the luma base pass alone is ≈ 3–4 ms at 2160×2700.
+- The differences between rows (both columns) come from the image content (JPEG encode of a contrastier picture), not
+  from the shader.
+- First render of a new step combination compiles its shader variant: ≈ 15–35 ms on D3D11 (≤ 32 compose + 4 base
+  variants per renderer, usually a handful).
+- **Software WebGL (SwiftShader):** the full enhance costs +36 % of the slide render (gamma `pow`, contrast `exp`,
+  local tone). Steps with identity parameters are compiled out, so enhance-off slides are cheaper than before. This
+  adds to deviation 2 above (no GPU acceleration); not tuned further.
