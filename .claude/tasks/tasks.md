@@ -547,16 +547,17 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-09):** code/test review APPROVED iter 1 (no e2e set a range; smoke + happy-path re-run). Date section placed below size/look.
 
 ## Task 48: core — enhance, harmonize, overrides
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 47
 **Files:**
 - NEW: `packages/core/src/carousel/enhance.ts` (+ tests) — per-photo estimate, harmonization, strength
 - EDIT: `packages/core/src/types/plan.ts` (+ tests) — `SlideColor` v2, `PlanOverrides.enhance`
 - EDIT: `packages/core/src/carousel/{color,framing}.ts`, `plan/buildPlan.ts`, `plan/applyOverrides.ts`, `constants.ts` (+ tests)
 **Done when:** prd 3.20.2–5; tests: each step 3.20.3 incl. warm-scene k, fog/night guards, clamps; harmonization moves halfway on median luma / temperature / contrast and skips 1-slide carousels and photos without `tone`; strength interpolation; precedence item > carousel > trip; off → identity; edited (added/replaced) slides get colors; deterministic; lint/typecheck/test green.
+**Done (2026-12-09):** code review APPROVED iter 1 (M1 comment, M2 temperature guard ±ln 4 fixed), test review APPROVED iter 1 (976 core tests). prd 3.20.4 contrast sign corrected to `(std* − std_i)` + interpretations recorded. Interim render shim: `u_exposureGain = 1`, goldens regenerated (T49 replaces). **Deferred:** core coverage report (`@vitest/coverage-v8` not installed).
 
 ## Task 49: render — enhance shader
-**Status:** TODO
+**Status:** IN_PROGRESS
 **Depends on:** Task 48
 **Files:**
 - EDIT: `packages/render-web/src/gl/shaders/color.glsl`, `compose.glsl`, `index.ts` — prd 3.20.6 pipeline
@@ -633,8 +634,8 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 46 | web: «Добавить фото» picker | MVP-1.6 | 30 | DONE | 100% |
 | 47 | analysis: tone features | MVP-1.7 | 31 | DONE | 100% |
 | 51 | web: date range under «Дополнительно» | MVP-1.7 | 31 | DONE | 100% |
-| 48 | core: enhance + harmonize | MVP-1.7 | 32 | TODO | 0% |
-| 49 | render: enhance shader | MVP-1.7 | 33 | TODO | 0% |
+| 48 | core: enhance + harmonize | MVP-1.7 | 32 | DONE | 100% |
+| 49 | render: enhance shader | MVP-1.7 | 33 | IN_PROGRESS | 50% |
 | 50 | web: enhance UI | MVP-1.7 | 33 | TODO | 0% |
 | 52 | eval: before/after | MVP-1.7 | 34 | TODO | 0% |
-| | **TOTAL** | | | | **90%** |
+| | **TOTAL** | | | | **92%** |

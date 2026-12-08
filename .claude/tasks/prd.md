@@ -525,8 +525,11 @@ per-photo sliders (light, shadows, contrast, warmth) are deferred (roadmap Phase
    median luma `m_i = L(P50)`, temperature `t_i = ln(r/b)` of the white-balanced `midMean`, contrast `std_i`. Targets
    `m*`, `t*`, `std*` = medians over the carousel's slides. Each slide moves halfway (`α = 0.5`): gamma re-solved for
    `m_i + α(m* − m_i)` (same clamps); `wbGain_r ·= e^{α(t* − t_i)/2}`, `wbGain_b ·= e^{−α(t* − t_i)/2}` (clamp [0.85, 1.15]);
-   `contrast += α · 0.5 · (std_i − std*) / 0.22` (clamp [0, 0.35]). A photo in two carousels may get different params per slide.
-   Photos without `tone` keep the identity and are not counted in the targets.
+   `contrast += α · 0.5 · (std* − std_i) / 0.22` (clamp [0, 0.35]; a flatter-than-target slide gets more contrast);
+   `pivot` follows the re-solved gamma (`L(P50)`); the night guard applies to the re-solved gamma; shadows, highlights and
+   vibrance are not changed. Targets use every toned slide regardless of its on/off switch (switch and strength apply after).
+   A photo in two carousels may get different params per slide. Photos without `tone` keep the identity and are not counted
+   in the targets; `colorfulness = null` → vibrance 0. `L(x)` excludes white balance (T48).
 5. **Strength and on/off (overrides, extends 2.3).** `PlanOverrides.enhance?: { enabled?: boolean (trip, default true),
    strength?: number (0..1, step 0.1, default 1), carousels?: Record<key, boolean>, items?: Record<itemId, boolean> }`
    (overrides `version` stays 1). Effective for a slide of carousel `key`: `items[id] ?? carousels[key] ?? enabled ?? true`.
