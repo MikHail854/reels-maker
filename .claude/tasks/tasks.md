@@ -529,20 +529,22 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 # MVP-1.7 — Auto-enhance and one style per carousel (prd 3.20–3.21)
 
 ## Task 47: analysis — tone features
-**Status:** IN_PROGRESS
+**Status:** DONE
 **Depends on:** none
 **Files:**
 - EDIT: `packages/core/src/types/features.ts` (+ tests) — optional `tone: { lumaHist: Float32Array(64), midMean: [r,g,b] } | null`
 - EDIT: `packages/analysis-web/src/metrics.ts` (+ worker, tests) — compute `tone` in tier 2 from the 512 px image
 - EDIT: `packages/analysis-web/src/cache.ts`, `analyzeTrip.ts` (+ tests) — store `tone`; cached photo without `tone` re-runs tier 2 only
 **Done when:** prd 3.20.1; tests: histogram normalized, luma Rec.709, mid-mean excludes luma < 0.1 / > 0.9 (fallback all pixels); cache round-trip; old cache record without `tone` → tier 2 only (no tier-1/embedding re-run); `ANALYSIS_VERSION` unchanged; lint/typecheck/test green.
+**Done (2026-12-09):** code review APPROVED iter 1 (3 MEDIUM fixed: `LUMA_WEIGHTS` → core constants, finite/≥0 lumaHist refine, `compactFeatures` keeps absent `tone` absent), test review APPROVED iter 1. **Deferred:** explicit test "face model absent → tone cached, next open no work"; typed omit instead of `as never`.
 
 ## Task 51: web — date range under «Дополнительно»
-**Status:** IN_PROGRESS
+**Status:** DONE
 **Depends on:** none
 **Files:**
 - EDIT: `apps/web/src/components/TripSettingsForm.tsx` (+ tests), `apps/web/src/app/i18n/ru.ts` — collapsed `<details>` «Дополнительно», auto-open when a range is set, hint
 **Done when:** prd 3.21; collapsed by default; open when `dateRange` set; existing e2e that set a range still pass; lint/typecheck/test green.
+**Done (2026-12-09):** code/test review APPROVED iter 1 (no e2e set a range; smoke + happy-path re-run). Date section placed below size/look.
 
 ## Task 48: core — enhance, harmonize, overrides
 **Status:** TODO
@@ -629,10 +631,10 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 43 | eval: dense chapters | MVP-1.5 | 28 | IN_REVIEW | 90% |
 | 45 | core: `added` override | MVP-1.6 | 29 | DONE | 100% |
 | 46 | web: «Добавить фото» picker | MVP-1.6 | 30 | DONE | 100% |
-| 47 | analysis: tone features | MVP-1.7 | 31 | IN_PROGRESS | 50% |
-| 51 | web: date range under «Дополнительно» | MVP-1.7 | 31 | IN_PROGRESS | 50% |
+| 47 | analysis: tone features | MVP-1.7 | 31 | DONE | 100% |
+| 51 | web: date range under «Дополнительно» | MVP-1.7 | 31 | DONE | 100% |
 | 48 | core: enhance + harmonize | MVP-1.7 | 32 | TODO | 0% |
 | 49 | render: enhance shader | MVP-1.7 | 33 | TODO | 0% |
 | 50 | web: enhance UI | MVP-1.7 | 33 | TODO | 0% |
 | 52 | eval: before/after | MVP-1.7 | 34 | TODO | 0% |
-| | **TOTAL** | | | | **86%** |
+| | **TOTAL** | | | | **90%** |
