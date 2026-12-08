@@ -1,10 +1,11 @@
 import {
   type Chapter,
+  IDENTITY_COLOR,
   type Look,
+  parseTripPlan,
   type Slide,
   type TripPlan,
   type TripSummary,
-  parseTripPlan,
 } from '@trip-pack/core';
 import type { RenderSlideRequest } from '@trip-pack/render-web';
 
@@ -23,7 +24,7 @@ export function cropSlide(itemId: string): Slide {
     itemId,
     mode: 'crop',
     crop: { x: 0, y: 0.0625, w: 1, h: 0.9375 },
-    color: { wbGain: [1, 1, 1], exposureGain: 1 },
+    color: IDENTITY_COLOR,
   };
 }
 
@@ -33,7 +34,7 @@ export function fitSlide(itemId: string): Slide {
     itemId,
     mode: 'fit',
     crop: { x: 0, y: 0, w: 1, h: 1 },
-    color: { wbGain: [1, 1, 1], exposureGain: 1 },
+    color: IDENTITY_COLOR,
   };
 }
 

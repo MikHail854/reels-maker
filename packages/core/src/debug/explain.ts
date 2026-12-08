@@ -11,7 +11,13 @@ import {
 } from '../plan/buildPlan';
 import type { PhotoIdentity } from '../quality/identity';
 import type { PhotoItem } from '../types/media';
-import { type Carousel, type ExcludeReason, SUMMARY_KEY, type TripPlan } from '../types/plan';
+import {
+  type Carousel,
+  type ExcludeReason,
+  type SlideColor,
+  SUMMARY_KEY,
+  type TripPlan,
+} from '../types/plan';
 
 /** Decimals kept per embedding component in debug rows (dump size; prd 3.16.1 cosines stay ±1e-3). */
 export const DEBUG_EMBEDDING_DECIMALS = 4;
@@ -75,6 +81,8 @@ export type DebugCarousel = {
   readonly chapterId: string | null;
   /** Slide item ids, slide 0 = cover. */
   readonly itemIds: ReadonlyArray<string>;
+  /** Slide colors in slide order (prd 3.20.2; eval of prd 3.20.8). */
+  readonly colors: ReadonlyArray<SlideColor>;
 };
 
 /** Role per item id; the first role set wins (see {@link planRoles}). */
@@ -129,15 +137,17 @@ function debugFaces(photo: PhotoItem, identity: PhotoIdentity | null): DebugFace
  * @param plan the plan (overrides may have been applied)
  */
 export function explainCarousels(plan: TripPlan): DebugCarousel[] {
-  const ids = (c: Carousel) => c.slides.map((s) => s.itemId);
-  const summary: DebugCarousel[] =
-    plan.summary === null
-      ? []
-      : [{ key: SUMMARY_KEY, chapterId: null, itemIds: ids(plan.summary.carousel) }];
+  const row = (key: string, chapterId: string | null, c: Carousel): DebugCarousel => ({
+    key,
+    chapterId,
+    itemIds: c.slides.map((s) => s.itemId),
+    colors: c.slides.map((s) => s.color),
+  });
+  const summary = plan.summary === null ? [] : [row(SUMMARY_KEY, null, plan.summary.carousel)];
   return [
     ...summary,
     ...plan.chapters.flatMap((ch) =>
-      ch.carousel === null ? [] : [{ key: ch.id, chapterId: ch.id, itemIds: ids(ch.carousel) }],
+      ch.carousel === null ? [] : [row(ch.id, ch.id, ch.carousel)],
     ),
   ];
 }

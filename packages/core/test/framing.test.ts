@@ -2,32 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildSlide,
-  EXPOSURE_GAIN_MAX,
-  EXPOSURE_GAIN_MIN,
+  estimateEnhance,
   FULL_FRAME,
   frameSlide,
   frameSlideAs,
-  HIST_BINS,
-  histChannelMeans,
-  NEUTRAL_COLOR,
+  IDENTITY_COLOR,
   type Rect,
-  slideColor,
-  slideColorSchema,
-  WB_GAIN_MAX,
-  WB_GAIN_MIN,
 } from '../src/index';
-import { makeFaces, makeFeatures, makePhoto } from './factories';
+import { makeFaces, makeFeatures, makePhoto, makeTone } from './factories';
 
 /** Faces with the given boxes (normalized). */
 function faces(...boxes: Rect[]) {
   return makeFaces({ boxes });
-}
-
-/** Histogram with all mass in the bin of channel levels (r, g, b), each 0..3. */
-function histAt(r: number, g: number, b: number): Float32Array {
-  const hist = new Float32Array(HIST_BINS);
-  hist[r * 16 + g * 4 + b] = 1;
-  return hist;
 }
 
 describe('frameSlide — tall sources (a ≤ 0.8)', () => {
@@ -168,64 +154,28 @@ describe('frameSlideAs', () => {
   });
 });
 
-describe('slideColor', () => {
-  // prd 3.8.6
-  it('returns neutral gains when there is no histogram', () => {
-    expect(slideColor(null)).toEqual(NEUTRAL_COLOR);
-    expect(slideColor(new Float32Array(HIST_BINS))).toEqual(NEUTRAL_COLOR);
-  });
-
-  // prd 3.8.6
-  it('keeps unit white balance for a gray image at the target luma', () => {
-    // level 1 center = 0.375 ≈ below 0.45 → exposure gain 1.2
-    const color = slideColor(histAt(1, 1, 1));
-
-    expect(color.wbGain).toEqual([1, 1, 1]);
-    expect(color.exposureGain).toBeCloseTo(0.45 / 0.375);
-  });
-
-  // prd 3.8.6
-  it('clamps gray-world gains to [0.92, 1.08] when the cast is strong', () => {
-    const color = slideColor(histAt(3, 1, 0));
-
-    expect(color.wbGain[0]).toBe(WB_GAIN_MIN);
-    expect(color.wbGain[2]).toBe(WB_GAIN_MAX);
-  });
-
-  // prd 3.8.6
-  it('clamps the exposure gain to [0.8, 1.25] for very dark and very bright images', () => {
-    expect(slideColor(histAt(0, 0, 0)).exposureGain).toBe(EXPOSURE_GAIN_MAX);
-    expect(slideColor(histAt(3, 3, 3)).exposureGain).toBe(EXPOSURE_GAIN_MIN);
-  });
-
-  // prd 3.8.6
-  it('produces schema-valid colors', () => {
-    expect(slideColorSchema.safeParse(slideColor(histAt(2, 0, 3))).success).toBe(true);
-  });
-
-  it('returns null channel means for a histogram of the wrong size', () => {
-    expect(histChannelMeans(new Float32Array(8).fill(1))).toBeNull();
-  });
-});
-
 describe('buildSlide', () => {
-  // prd 3.8
-  it('frames from the photo dimensions and faces and normalizes color from its histogram', () => {
+  // prd 3.8, prd 3.20.3
+  it('frames from the photo dimensions and faces and takes the per-photo enhance estimate', () => {
+    const tone = makeTone({ midMean: [0.6, 0.5, 0.4] });
     const photo = makePhoto({
       width: 3000,
       height: 4000,
-      features: makeFeatures({ faces: makeFaces(), hist: histAt(1, 1, 1) }),
+      features: makeFeatures({ faces: makeFaces(), tone, colorfulness: 0.1 }),
     });
 
     const slide = buildSlide(photo);
 
     expect(slide.itemId).toBe(photo.id);
     expect(slide.mode).toBe('crop');
-    expect(slide.color.exposureGain).toBeCloseTo(1.2);
+    expect(slide.color).toEqual(estimateEnhance(tone, 0.1));
   });
 
-  // prd 3.8.6
-  it('uses neutral color when the photo has no features', () => {
-    expect(buildSlide(makePhoto({ features: null })).color).toEqual(NEUTRAL_COLOR);
+  // prd 3.20.1: no tone → identity
+  it('uses the identity color when the photo has no features or no tone', () => {
+    expect(buildSlide(makePhoto({ features: null })).color).toEqual(IDENTITY_COLOR);
+    expect(buildSlide(makePhoto({ features: makeFeatures({ tone: null }) })).color).toEqual(
+      IDENTITY_COLOR,
+    );
   });
 });

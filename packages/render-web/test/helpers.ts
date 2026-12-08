@@ -1,5 +1,6 @@
 import {
   AppError,
+  IDENTITY_COLOR,
   type LutId,
   type Rect,
   type Slide,
@@ -13,7 +14,7 @@ import { commands } from 'vitest/browser';
 /** RGB in 0..255. */
 export type Rgb = readonly [number, number, number];
 
-export const NEUTRAL: SlideColor = { wbGain: [1, 1, 1], exposureGain: 1 };
+export const NEUTRAL: SlideColor = IDENTITY_COLOR;
 export const FULL: Rect = { x: 0, y: 0, w: 1, h: 1 };
 
 /** Smallest and largest export sizes (prd 3.17.1: 1080×1350 … 2160×2700). */

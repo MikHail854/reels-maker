@@ -21,14 +21,87 @@ export const MAX_VIDEO_BYTES = 8 * 1024 * 1024 * 1024; // prd 3.1.3 (8 GiB, bina
 /** Largest valid seed (`seed` is a uint32). */
 export const SEED_MAX = 0xffff_ffff; // prd 2.1
 
-/** Per-channel gray-world white-balance gain clamp. */
-export const WB_GAIN_MIN = 0.92; // prd 3.8.6
-/** Per-channel gray-world white-balance gain clamp. */
-export const WB_GAIN_MAX = 1.08; // prd 3.8.6
-/** Exposure gain clamp (toward mean luma 0.45). */
-export const EXPOSURE_GAIN_MIN = 0.8; // prd 3.8.6
-/** Exposure gain clamp (toward mean luma 0.45). */
-export const EXPOSURE_GAIN_MAX = 1.25; // prd 3.8.6
+// --- Auto-enhance (prd 3.20.3–3.20.5; replaces the prd 3.8.6 normalization) ---------------------
+
+/** Per-channel white-balance gain clamp (also after harmonization, prd 3.20.4). */
+export const WB_GAIN_MIN = 0.85; // prd 3.20.3.1
+/** Per-channel white-balance gain clamp (also after harmonization, prd 3.20.4). */
+export const WB_GAIN_MAX = 1.15; // prd 3.20.3.1
+/** Share `k` of the full gray-world gain that is applied. */
+export const ENHANCE_WB_K = 0.6; // prd 3.20.3.1
+/** Share `k` for warm scenes (sunset, golden hour, warm interiors keep their mood). */
+export const ENHANCE_WB_K_WARM = 0.25; // prd 3.20.3.1
+/** A scene is warm when `midMean_r / midMean_b` exceeds this ratio. */
+export const ENHANCE_WARM_RATIO = 1.4; // prd 3.20.3.1
+
+/** Luma percentile (0..1) that estimates the black point. */
+export const ENHANCE_BLACK_PERCENTILE = 0.005; // prd 3.20.3.2 (P0.5)
+/** The black point is never above this luma (fog/night are not stretched). */
+export const ENHANCE_BLACK_MAX = 0.08; // prd 3.20.3.2
+/** Luma percentile (0..1) that estimates the white point. */
+export const ENHANCE_WHITE_PERCENTILE = 0.995; // prd 3.20.3.2 (P99.5)
+/** The white point is never below this luma (snow/fog are not stretched). */
+export const ENHANCE_WHITE_MIN = 0.85; // prd 3.20.3.2
+
+/** Median luma the gamma step aims for. */
+export const ENHANCE_TARGET_MEDIAN = 0.46; // prd 3.20.3.3
+/** Gamma clamp (`x^gamma`; < 1 brightens). */
+export const ENHANCE_GAMMA_MIN = 0.7; // prd 3.20.3.3
+/** Gamma clamp (`x^gamma`; > 1 darkens). */
+export const ENHANCE_GAMMA_MAX = 1.4; // prd 3.20.3.3
+/** Night guard: a photo with `P50` below this luma is a night shot. */
+export const ENHANCE_NIGHT_P50 = 0.12; // prd 3.20.3.3
+/** Night guard: minimum gamma of a night shot. */
+export const ENHANCE_NIGHT_GAMMA_MIN = 0.85; // prd 3.20.3.3
+/** Night guard: maximum shadows lift of a night shot. */
+export const ENHANCE_NIGHT_SHADOWS_MAX = 0.25; // prd 3.20.3.3
+
+/** Shadows: luma percentile measured after levels + gamma. */
+export const ENHANCE_SHADOWS_PERCENTILE = 0.1; // prd 3.20.3.4 (P10)
+/** Shadows: `shadows = clamp(gain · (threshold − L(P10)) / threshold, 0, max)`. */
+export const ENHANCE_SHADOWS_GAIN = 0.6; // prd 3.20.3.4
+/** Shadows: lift starts when `L(P10)` is below this luma. */
+export const ENHANCE_SHADOWS_THRESHOLD = 0.15; // prd 3.20.3.4
+/** Shadows clamp. */
+export const ENHANCE_SHADOWS_MAX = 0.5; // prd 3.20.3.4
+
+/** Highlights: luma percentile measured after levels + gamma. */
+export const ENHANCE_HIGHLIGHTS_PERCENTILE = 0.97; // prd 3.20.3.5 (P97)
+/** Highlights: `highlights = clamp(gain · (L(P97) − threshold) / range, 0, max)`. */
+export const ENHANCE_HIGHLIGHTS_GAIN = 0.5; // prd 3.20.3.5
+/** Highlights: recovery starts when `L(P97)` is above this luma. */
+export const ENHANCE_HIGHLIGHTS_THRESHOLD = 0.9; // prd 3.20.3.5
+/** Highlights: luma range over which the recovery ramps up. */
+export const ENHANCE_HIGHLIGHTS_RANGE = 0.1; // prd 3.20.3.5
+/** Highlights clamp. */
+export const ENHANCE_HIGHLIGHTS_MAX = 0.5; // prd 3.20.3.5
+
+/** Contrast: `contrast = clamp(gain · (targetStd − std) / targetStd, 0, max)`. */
+export const ENHANCE_CONTRAST_GAIN = 0.5; // prd 3.20.3.6
+/** Contrast: luma standard deviation that needs no extra contrast. */
+export const ENHANCE_CONTRAST_TARGET_STD = 0.22; // prd 3.20.3.6
+/** Contrast clamp. */
+export const ENHANCE_CONTRAST_MAX = 0.35; // prd 3.20.3.6
+
+/** Vibrance: `vibrance = clamp(gain · (threshold − colorfulness), 0, max)`. */
+export const ENHANCE_VIBRANCE_GAIN = 0.8; // prd 3.20.3.7
+/** Vibrance: photos at least this colorful get none. */
+export const ENHANCE_VIBRANCE_THRESHOLD = 0.3; // prd 3.20.3.7
+/** Vibrance clamp. */
+export const ENHANCE_VIBRANCE_MAX = 0.3; // prd 3.20.3.7
+
+/** Harmonization: each slide moves this share of the way to the carousel targets. */
+export const HARMONIZE_ALPHA = 0.5; // prd 3.20.4
+
+/**
+ * Harmonization: the temperature `t_i = ln(r/b)` is clamped to ±ln 4 so a saturated red/orange
+ * subject (`midMean_b` ≈ 0) does not dominate the targets or push its own WB to both clamps.
+ * Implementation guard, not a prd number.
+ */
+export const HARMONIZE_TEMPERATURE_LIMIT = Math.log(4);
+
+/** Strength step of `PlanOverrides.enhance.strength` (0..1). */
+export const ENHANCE_STRENGTH_STEP = 0.1; // prd 3.20.5
 
 /** A gap of at least this much between consecutive items always starts a new chapter. */
 export const CHAPTER_MAX_GAP_MS = 4 * 3_600_000; // prd 3.6.2

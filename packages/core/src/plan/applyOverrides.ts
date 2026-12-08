@@ -1,8 +1,9 @@
 /**
- * Carousel-level user edits on top of a generated plan (prd 2.3, prd 3.11.2). Item-level
- * overrides (`restored`, `clearedSuspects`, `confirmedSuspects`) change which items are kept and
- * are applied by `buildPlan`.
+ * Carousel-level user edits on top of a generated plan (prd 2.3, prd 3.11.2) and the auto-enhance
+ * colors (prd 3.20.5). Item-level overrides (`restored`, `clearedSuspects`, `confirmedSuspects`)
+ * change which items are kept and are applied by `buildPlan`.
  */
+import { enhanceSlides } from '../carousel/enhance';
 import { buildSlide } from '../carousel/framing';
 import { CAROUSEL_SIZE_MAX, SUMMARY_ALTERNATES_MAX } from '../constants';
 import type { MediaItem, PhotoItem } from '../types/media';
@@ -10,6 +11,7 @@ import {
   type Carousel,
   type CarouselOverride,
   type Chapter,
+  type EnhanceOverride,
   parseTripPlan,
   type PlanOverrides,
   type Slide,
@@ -135,6 +137,16 @@ function editChapter(chapter: Chapter, o: CarouselOverride | undefined, ctx: Edi
   return { ...chapter, title, ...edited };
 }
 
+/** Recomputes the colors of a carousel's slides (prd 3.20.3–3.20.5) for its edited slide set. */
+function recolor(
+  carousel: Carousel,
+  key: string,
+  photos: ReadonlyMap<string, PhotoItem>,
+  enhance: EnhanceOverride | undefined,
+): Carousel {
+  return { ...carousel, slides: enhanceSlides(carousel.slides, key, photos, enhance) };
+}
+
 /**
  * Applies the carousel edits of `overrides` (prd 2.3, prd 3.11.2) to a plan from `buildPlan`.
  * Per carousel (chapter id or `"summary"`), in order:
@@ -156,6 +168,10 @@ function editChapter(chapter: Chapter, o: CarouselOverride | undefined, ctx: Edi
  * Chapters with `carousel = null` accept only the title (`added` is ignored too, prd 3.19.2).
  * Overrides of chapters or items that no longer exist are ignored (survival on regeneration,
  * prd 2.3, prd 3.19.5). Summary alternates stay ≤ 30.
+ * Afterwards every carousel's slide colors are recomputed from `items` (prd 3.20.5, so added and
+ * replaced slides get colors too): per-photo estimate → harmonization over the edited slide set →
+ * `overrides.enhance` on/off (item > carousel > trip > on) and strength. With no `enhance`
+ * override the colors equal those of `buildPlan`.
  *
  * @param items the trip's items (slides of replaced / added / re-moded photos are built from them)
  * @throws AppError `E_INTERNAL` when the result violates the plan schema (programming error)
@@ -172,10 +188,13 @@ export function applyOverrides(
   const keptPhotos = new Set(plan.chapters.flatMap((c) => c.itemIds));
   const addable = (id: string): boolean => keptPhotos.has(id) && !suspects.has(id);
   const edits = overrides.carousels;
+  const enhance = overrides.enhance; // prd 3.20.5
   const chapters = plan.chapters.map((chapter) => {
     const own = new Set(chapter.itemIds);
     const allowed = (id: string): boolean => own.has(id) && !suspects.has(id);
-    return editChapter(chapter, edits[chapter.id], { photos, allowed, addable });
+    const edited = editChapter(chapter, edits[chapter.id], { photos, allowed, addable });
+    if (edited.carousel === null) return edited;
+    return { ...edited, carousel: recolor(edited.carousel, chapter.id, photos, enhance) };
   });
   let summary = plan.summary;
   const so = edits[SUMMARY_KEY];
@@ -190,6 +209,9 @@ export function applyOverrides(
       SUMMARY_ALTERNATES_MAX,
     );
     summary = { title: so.title ?? summary.title, ...edited };
+  }
+  if (summary !== null) {
+    summary = { ...summary, carousel: recolor(summary.carousel, SUMMARY_KEY, photos, enhance) };
   }
   const keys = [...(plan.summary === null ? [] : [SUMMARY_KEY]), ...plan.chapters.map((c) => c.id)];
   const skipCarousels = keys.filter((key) => edits[key]?.excludedFromExport === true);

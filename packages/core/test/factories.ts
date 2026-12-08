@@ -11,6 +11,7 @@ import {
   COVER_OPTIONS_MAX,
   FULL_FRAME,
   HIST_BINS,
+  IDENTITY_COLOR,
   type ExcludedItem,
   type ExcludeReason,
   type Faces,
@@ -128,6 +129,20 @@ export function makeTone(overrides: Partial<Tone> = {}): Tone {
 }
 
 /**
+ * Tone features (prd 3.20.1) of a photo whose median luma is `median` (0..1): 98% of the luma
+ * mass in that bin, 1% pure black and 1% pure white.
+ */
+export function makeToneAt(median: number, midMean: Tone['midMean'] = [0.5, 0.5, 0.5]): Tone {
+  const lumaHist = new Float32Array(TONE_HIST_BINS);
+  const binOf = (luma: number): number =>
+    Math.min(TONE_HIST_BINS - 1, Math.floor(luma * TONE_HIST_BINS));
+  lumaHist[binOf(0)] = (lumaHist[binOf(0)] ?? 0) + 0.01;
+  lumaHist[binOf(median)] = (lumaHist[binOf(median)] ?? 0) + 0.98;
+  lumaHist[binOf(1)] = (lumaHist[binOf(1)] ?? 0) + 0.01;
+  return { lumaHist, midMean };
+}
+
+/**
  * Face analysis with one face per box (`count = boxes.length`); default: one face covering 10%
  * of the frame, neutral smile, eyes open, mouth closed, no identities.
  */
@@ -232,13 +247,13 @@ export function makeVideo(
   };
 }
 
-/** A centered 4:5 crop slide of a 4:3 landscape photo with neutral color. */
+/** A centered 4:5 crop slide of a 4:3 landscape photo with the identity color (prd 3.20.2). */
 export function makeSlide(itemId: string, overrides: Partial<Slide> = {}): Slide {
   return {
     itemId,
     mode: 'crop',
     crop: { x: 0.2, y: 0, w: 0.6, h: 1 },
-    color: { wbGain: [1, 1, 1], exposureGain: 1 },
+    color: IDENTITY_COLOR,
     ...overrides,
   };
 }

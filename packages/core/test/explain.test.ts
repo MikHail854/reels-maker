@@ -472,6 +472,7 @@ describe('explainPlan — trip members and strangers (prd 3.16.3)', () => {
 
 describe('explainCarousels', () => {
   // prd 3.16.1: per-carousel slide order and membership
+  // prd 3.20.8: slide colors are dumped for the before/after eval
   it('lists the summary first, then each chapter carousel in plan slide order', () => {
     const t = trip();
     const plan = buildPlan(t.input);
@@ -484,11 +485,13 @@ describe('explainCarousels', () => {
         key: SUMMARY_KEY,
         chapterId: null,
         itemIds: plan.summary?.carousel.slides.map((s) => s.itemId),
+        colors: plan.summary?.carousel.slides.map((s) => s.color),
       },
       ...withCarousel.map((ch) => ({
         key: ch.id,
         chapterId: ch.id,
         itemIds: ch.carousel?.slides.map((s) => s.itemId),
+        colors: ch.carousel?.slides.map((s) => s.color),
       })),
     ]);
     expect(withCarousel.length).toBe(2);

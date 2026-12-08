@@ -1,4 +1,4 @@
-import type { Carousel, Slide } from '@trip-pack/core';
+import { type Carousel, IDENTITY_COLOR, type Slide } from '@trip-pack/core';
 import { describe, expect, it } from 'vitest';
 
 import { visibleCoverOptions } from './coverOptions';
@@ -8,7 +8,7 @@ function slide(itemId: string): Slide {
     itemId,
     mode: 'crop',
     crop: { x: 0, y: 0, w: 1, h: 1 },
-    color: { wbGain: [1, 1, 1], exposureGain: 1 },
+    color: IDENTITY_COLOR,
   };
 }
 

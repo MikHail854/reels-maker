@@ -1,4 +1,10 @@
-import { AppError, type Rect, type SlideColor, type SlideMode } from '@trip-pack/core';
+import {
+  AppError,
+  IDENTITY_COLOR,
+  type Rect,
+  type SlideColor,
+  type SlideMode,
+} from '@trip-pack/core';
 
 import { FIT_BACKGROUND_DARKEN } from '../constants';
 import type { CubeLut } from './cubeParser';
@@ -35,7 +41,6 @@ const TEX_UNIT_BACKGROUND = 1;
 const TEX_UNIT_LUT = 2;
 const FLIP_FBO = 1;
 const FLIP_CANVAS = -1;
-const NEUTRAL_COLOR: SlideColor = { wbGain: [1, 1, 1], exposureGain: 1 };
 
 type ComposeUniforms = {
   readonly srcRect: Rect;
@@ -231,7 +236,7 @@ export class GlSlideRenderer {
     this.drawCompose({
       srcRect: nestRect(params.crop, centeredWindow(imageAspect, outputAspect)),
       fgRect: UNIT_RECT,
-      color: NEUTRAL_COLOR, // graded once, in the final pass
+      color: IDENTITY_COLOR, // graded once, in the final pass
       lut: null,
       lutIntensity: 0,
       background: null,
@@ -268,7 +273,9 @@ export class GlSlideRenderer {
     gl.uniform4f(compose.uniform('u_fgRect'), u.fgRect.x, u.fgRect.y, u.fgRect.w, u.fgRect.h);
     const [r, g, b] = u.color.wbGain;
     gl.uniform3f(compose.uniform('u_wbGain'), r, g, b);
-    gl.uniform1f(compose.uniform('u_exposureGain'), u.color.exposureGain);
+    // TODO(T49): prd 3.20.6 shader. Until then only the WB gains of SlideColor v2 are applied
+    // (levels, gamma, local tone, contrast and vibrance are ignored; exposureGain no longer exists).
+    gl.uniform1f(compose.uniform('u_exposureGain'), 1.0);
     gl.uniform1f(compose.uniform('u_useBackground'), u.background === null ? 0 : 1);
     gl.uniform1f(compose.uniform('u_backgroundBrightness'), 1 - FIT_BACKGROUND_DARKEN);
     gl.uniform1i(compose.uniform('u_image'), TEX_UNIT_IMAGE);

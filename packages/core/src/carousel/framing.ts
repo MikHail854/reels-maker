@@ -6,7 +6,7 @@ import type { Faces } from '../types/features';
 import { FULL_FRAME, type Rect } from '../types/geometry';
 import type { PhotoItem } from '../types/media';
 import type { Slide, SlideMode } from '../types/plan';
-import { slideColor } from './color';
+import { photoEnhance } from './enhance';
 
 /** Output aspect w/h of a slide (4:5). */
 export const SLIDE_ASPECT = 4 / 5; // prd 3.8.1
@@ -134,8 +134,10 @@ export function frameSlideAs(source: FramingSource, mode: SlideMode): Framing {
 }
 
 /**
- * Builds the slide of a photo (prd 3.8): automatic framing (or the forced `mode`) and color
- * normalization (prd 3.8.6) from its features.
+ * Builds the slide of a photo (prd 3.8): automatic framing (or the forced `mode`) and its
+ * per-photo enhance estimate (prd 3.20.3). Carousel harmonization and the user's on/off/strength
+ * (prd 3.20.4–3.20.5) are applied per carousel by `enhanceSlides`: this color is a
+ * pre-harmonization placeholder that `buildPlan` / `applyOverrides` recolor.
  */
 export function buildSlide(photo: PhotoItem, mode?: SlideMode): Slide {
   const source: FramingSource = {
@@ -144,5 +146,5 @@ export function buildSlide(photo: PhotoItem, mode?: SlideMode): Slide {
     faces: photo.features?.faces ?? null,
   };
   const framing = mode === undefined ? frameSlide(source) : frameSlideAs(source, mode);
-  return { itemId: photo.id, ...framing, color: slideColor(photo.features?.hist ?? null) };
+  return { itemId: photo.id, ...framing, color: photoEnhance(photo) };
 }

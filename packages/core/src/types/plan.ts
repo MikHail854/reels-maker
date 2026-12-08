@@ -3,8 +3,15 @@ import { z } from 'zod';
 import {
   CAROUSEL_SIZE_MAX,
   COVER_OPTIONS_MAX,
-  EXPOSURE_GAIN_MAX,
-  EXPOSURE_GAIN_MIN,
+  ENHANCE_BLACK_MAX,
+  ENHANCE_CONTRAST_MAX,
+  ENHANCE_GAMMA_MAX,
+  ENHANCE_GAMMA_MIN,
+  ENHANCE_HIGHLIGHTS_MAX,
+  ENHANCE_SHADOWS_MAX,
+  ENHANCE_STRENGTH_STEP,
+  ENHANCE_VIBRANCE_MAX,
+  ENHANCE_WHITE_MIN,
   SUMMARY_ALTERNATES_MAX,
   WB_GAIN_MAX,
   WB_GAIN_MIN,
@@ -53,10 +60,28 @@ function isFullFrame(r: Rect): boolean {
   return r.x === 0 && r.y === 0 && r.w === 1 && r.h === 1;
 }
 
-/** Per-slide color normalization (prd 3.8.6): gains clamped to their PRD ranges. */
+/**
+ * Per-slide color, v2 (prd 3.20.2; replaces prd 3.8.6 `exposureGain`). All values are on
+ * sRGB-encoded 0..1 values; every parameter is bounded by its prd 3.20.3 clamp:
+ * - `wbGain` `[r, g, b]` white-balance gains (applied in linear light by the renderer);
+ * - `black` / `white` levels (`(x − black) / (white − black)`);
+ * - `gamma` (`x^gamma`, < 1 brightens);
+ * - `shadows` / `highlights` local tone strengths;
+ * - `contrast` mix toward an S-curve centered at `pivot` (0..1 luma);
+ * - `vibrance` chroma boost of muted colors.
+ * Identity (`IDENTITY_COLOR`): `wbGain [1,1,1], black 0, white 1, gamma 1, shadows 0,
+ * highlights 0, contrast 0, pivot 0.5, vibrance 0`.
+ */
 export const slideColorSchema = z.object({
   wbGain: z.tuple([wbGainSchema, wbGainSchema, wbGainSchema]),
-  exposureGain: z.number().min(EXPOSURE_GAIN_MIN).max(EXPOSURE_GAIN_MAX),
+  black: z.number().min(0).max(ENHANCE_BLACK_MAX),
+  white: z.number().min(ENHANCE_WHITE_MIN).max(1),
+  gamma: z.number().min(ENHANCE_GAMMA_MIN).max(ENHANCE_GAMMA_MAX),
+  shadows: z.number().min(0).max(ENHANCE_SHADOWS_MAX),
+  highlights: z.number().min(0).max(ENHANCE_HIGHLIGHTS_MAX),
+  contrast: z.number().min(0).max(ENHANCE_CONTRAST_MAX),
+  pivot: z.number().min(0).max(1),
+  vibrance: z.number().min(0).max(ENHANCE_VIBRANCE_MAX),
 });
 
 /**
@@ -257,7 +282,7 @@ export const tripPlanSchema = tripPlanObjectSchema.superRefine((plan, ctx) => {
   addDuplicateIssues(plan.undated, ctx, ['undated'], 'undated itemIds must be unique');
 });
 
-/** Slide color normalization (prd 3.8.6). */
+/** Slide color v2 (prd 3.20.2). */
 export type SlideColor = DeepReadonly<z.output<typeof slideColorSchema>>;
 /** One carousel slide (prd 2.3). */
 export type Slide = DeepReadonly<z.output<typeof slideSchema>>;
@@ -320,11 +345,38 @@ export const carouselOverrideSchema = z
     addAddedIssues(o.added ?? [], o.removed ?? [], Object.values(o.replaced ?? {}), ctx);
   });
 
+/** Float tolerance of the {@link ENHANCE_STRENGTH_STEP} check (UI sliders produce e.g. 0.30000000000000004). */
+const STRENGTH_STEP_EPSILON = 1e-6;
+
+function isStrengthStep(s: number): boolean {
+  const steps = s / ENHANCE_STRENGTH_STEP;
+  return Math.abs(steps - Math.round(steps)) <= STRENGTH_STEP_EPSILON;
+}
+
+/**
+ * Auto-enhance switches (prd 3.20.5), all optional: `enabled` — the trip switch (default on);
+ * `strength` — 0..1 in steps of 0.1 (default 1), within a float tolerance; `carousels` — per
+ * carousel key (chapter id or `"summary"`); `items` — per photo id. The effective switch of a
+ * slide is `items[id] ?? carousels[key] ?? enabled ?? true`.
+ */
+export const enhanceOverrideSchema = z.object({
+  enabled: z.boolean().optional(),
+  strength: z
+    .number()
+    .min(0)
+    .max(1)
+    .refine(isStrengthStep, { message: 'strength must be a multiple of 0.1' })
+    .optional(),
+  carousels: z.record(z.string().min(1), z.boolean()).optional(),
+  items: z.record(itemIdSchema, z.boolean()).optional(),
+});
+
 /**
  * User overrides of a plan (prd 2.3), persisted per trip (prd 3.9.2).
  * `carousels` is keyed by chapter id or {@link SUMMARY_KEY}; `restored` lists excluded items the
  * user brought back (prd 3.11.3); `clearedSuspects` are suspects the user kept as regular photos,
- * `confirmedSuspects` are suspects the user excluded (prd 3.11.6) — the two lists are disjoint.
+ * `confirmedSuspects` are suspects the user excluded (prd 3.11.6) — the two lists are disjoint;
+ * `enhance` (optional, prd 3.20.5) switches and scales the auto-enhance; `version` stays 1.
  */
 export const planOverridesSchema = z
   .object({
@@ -333,6 +385,7 @@ export const planOverridesSchema = z
     restored: z.array(itemIdSchema),
     clearedSuspects: z.array(itemIdSchema),
     confirmedSuspects: z.array(itemIdSchema),
+    enhance: enhanceOverrideSchema.optional(), // prd 3.20.5
   })
   .superRefine((o, ctx) => {
     addDuplicateIssues(o.restored, ctx, ['restored'], 'restored ids must be unique');
@@ -362,6 +415,8 @@ export const planOverridesSchema = z
 
 /** Edits of one carousel (prd 2.3). */
 export type CarouselOverride = DeepReadonly<z.output<typeof carouselOverrideSchema>>;
+/** Auto-enhance overrides (prd 3.20.5). */
+export type EnhanceOverride = DeepReadonly<z.output<typeof enhanceOverrideSchema>>;
 /** User overrides of a plan (prd 2.3). */
 export type PlanOverrides = DeepReadonly<z.output<typeof planOverridesSchema>>;
 

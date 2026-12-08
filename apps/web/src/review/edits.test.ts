@@ -2,6 +2,7 @@ import {
   applyOverrides,
   CAROUSEL_SIZE_MAX,
   EMPTY_PLAN_OVERRIDES,
+  IDENTITY_COLOR,
   type PhotoItem,
   type PlanOverrides,
   safeParsePlanOverrides,
@@ -52,7 +53,7 @@ function slide(itemId: string): Slide {
     itemId,
     mode: 'crop',
     crop: { x: 0, y: 0, w: 1, h: 1 },
-    color: { wbGain: [1, 1, 1], exposureGain: 1 },
+    color: IDENTITY_COLOR,
   };
 }
 

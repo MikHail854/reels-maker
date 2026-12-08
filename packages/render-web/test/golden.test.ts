@@ -1,4 +1,10 @@
-import type { Look, Rect, SlideColor, SlideMode } from '@trip-pack/core';
+import {
+  IDENTITY_COLOR,
+  type Look,
+  type Rect,
+  type SlideColor,
+  type SlideMode,
+} from '@trip-pack/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { SlideRenderer } from '../src/renderSlide';
@@ -15,7 +21,8 @@ import {
 
 /** Golden output size: a small 4:5 preview keeps the PNGs tiny; export uses the same path. */
 const SIZE = { widthPx: 216, heightPx: 270 };
-const GAINS: SlideColor = { wbGain: [1.06, 1, 0.94], exposureGain: 1.12 };
+// TODO(T49): exercise the prd 3.20.6 parameters; the interim shader applies WB gains only.
+const GAINS: SlideColor = { ...IDENTITY_COLOR, wbGain: [1.06, 1, 0.94] };
 
 type Case = {
   readonly name: string;

@@ -1,4 +1,4 @@
-import { type Look, LOOK_PRESETS, LUT_SIZE, type LutId } from '@trip-pack/core';
+import { IDENTITY_COLOR, type Look, LOOK_PRESETS, LUT_SIZE, type LutId } from '@trip-pack/core';
 import pixelmatch from 'pixelmatch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -259,16 +259,13 @@ describe('SlideRenderer framing', () => {
 });
 
 describe('SlideRenderer colour', () => {
-  it('applies WB and exposure gains when the look is natural', async () => {
-    // prd 3.8.6: c · wbGain · exposureGain on gamma-encoded values
+  it('applies WB gains when the look is natural', async () => {
+    // TODO(T49): interim c · wbGain on gamma-encoded values until the prd 3.20.6 shader
     const renderer = newRenderer();
     const slide = makeSlide(
       'crop',
       { x: 0, y: 0, w: 0.8, h: 1 },
-      {
-        wbGain: [1.08, 1, 0.92],
-        exposureGain: 1.25,
-      },
+      { ...IDENTITY_COLOR, wbGain: [1.08, 1, 0.92] },
     );
 
     const image = await renderPixels(renderer, {
@@ -278,7 +275,7 @@ describe('SlideRenderer colour', () => {
       size: PREVIEW,
     });
 
-    expectRgbClose(pixelAt(image, 40, 50), [173, 160, 147], 1);
+    expectRgbClose(pixelAt(image, 40, 50), [138, 128, 118], 1);
   });
 
   it('clamps gained colours to 1 when they overflow', async () => {
@@ -286,10 +283,7 @@ describe('SlideRenderer colour', () => {
     const slide = makeSlide(
       'crop',
       { x: 0, y: 0, w: 0.8, h: 1 },
-      {
-        wbGain: [1.08, 1.08, 1.08],
-        exposureGain: 1.25,
-      },
+      { ...IDENTITY_COLOR, wbGain: [1.15, 1.15, 1.15] },
     );
 
     const image = await renderPixels(renderer, {
@@ -334,7 +328,7 @@ describe('SlideRenderer colour', () => {
       const preset = LOOK_PRESETS[look];
       const lut = parseCube(await readLutText(preset.lutId ?? 'warm'));
       const renderer = newRenderer();
-      const color = { wbGain: [1.04, 1, 0.96] as const, exposureGain: 1.1 };
+      const color = { ...IDENTITY_COLOR, wbGain: [1.04, 1, 0.96] as const };
       const slide = makeSlide('crop', { x: 0, y: 0, w: 0.8, h: 1 }, color);
 
       const image = await renderPixels(renderer, {
@@ -345,7 +339,7 @@ describe('SlideRenderer colour', () => {
       });
 
       const normalized = [77, 128, 179].map((v, i) =>
-        Math.min(1, (v / 255) * (color.wbGain[i] ?? 1) * color.exposureGain),
+        Math.min(1, (v / 255) * (color.wbGain[i] ?? 1)),
       );
       const graded = lutLookup(lut, normalized);
       const expected = normalized.map((v, i) =>

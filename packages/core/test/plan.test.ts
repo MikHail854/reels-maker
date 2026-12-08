@@ -5,6 +5,7 @@ import {
   AppError,
   type Chapter,
   EMPTY_PLAN_OVERRIDES,
+  IDENTITY_COLOR,
   parsePlanOverrides,
   parseTripPlan,
   planOverridesSchema,
@@ -602,39 +603,62 @@ describe('tripPlanSchema — slide framing and color', () => {
     expect(planIssueKeys(plan)).toEqual(['chapters.0.carousel.slides.0.crop.w: too_small']);
   });
 
-  // prd 3.8.6
+  // prd 3.20.2: WB gains clamped to [0.85, 1.15]
   it.each([
-    [[1, 1.09, 1], `${SLIDE_COLOR}.wbGain.1: too_big`],
-    [[0.91, 1, 1], `${SLIDE_COLOR}.wbGain.0: too_small`],
+    [[1, 1.16, 1], `${SLIDE_COLOR}.wbGain.1: too_big`],
+    [[0.84, 1, 1], `${SLIDE_COLOR}.wbGain.0: too_small`],
   ] as const)('rejects a slide when wbGain is %j', (wbGain, key) => {
-    const plan = withSingleSlide(makeSlide('ch1-p1', { color: { wbGain, exposureGain: 1 } }));
+    const plan = withSingleSlide(makeSlide('ch1-p1', { color: { ...IDENTITY_COLOR, wbGain } }));
 
     expect(planIssueKeys(plan)).toEqual([key]);
   });
 
-  // prd 3.8.6
+  // prd 3.20.2, prd 3.20.3: every v2 parameter is bounded by its clamp
   it.each([
-    [0.79, `${SLIDE_COLOR}.exposureGain: too_small`],
-    [1.26, `${SLIDE_COLOR}.exposureGain: too_big`],
-  ])('rejects a slide when exposureGain is %s', (exposureGain, key) => {
-    const color = { wbGain: [1, 1, 1] as const, exposureGain };
+    ['black', -0.01, 'too_small'],
+    ['black', 0.081, 'too_big'],
+    ['white', 0.84, 'too_small'],
+    ['white', 1.01, 'too_big'],
+    ['gamma', 0.69, 'too_small'],
+    ['gamma', 1.41, 'too_big'],
+    ['shadows', -0.01, 'too_small'],
+    ['shadows', 0.51, 'too_big'],
+    ['highlights', 0.51, 'too_big'],
+    ['contrast', 0.36, 'too_big'],
+    ['pivot', 1.01, 'too_big'],
+    ['vibrance', 0.31, 'too_big'],
+  ] as const)('rejects a slide when %s is %s', (field, value, code) => {
+    const color = { ...IDENTITY_COLOR, [field]: value };
     const plan = withSingleSlide(makeSlide('ch1-p1', { color }));
 
-    expect(planIssueKeys(plan)).toEqual([key]);
+    expect(planIssueKeys(plan)).toEqual([`${SLIDE_COLOR}.${field}: ${code}`]);
   });
 
-  // prd 3.8.6
-  it.each([
-    [[0.92, 1.08, 1], 1.25],
-    [[1, 1, 1], 0.8],
-  ] as const)(
-    'accepts a slide when gains sit on the PRD bounds (wb %j, exposure %s)',
-    (wbGain, exposureGain) => {
-      const plan = withSingleSlide(makeSlide('ch1-p1', { color: { wbGain, exposureGain } }));
+  // prd 3.20.2
+  it('accepts a slide when every parameter sits on its PRD bound', () => {
+    const color = {
+      wbGain: [0.85, 1.15, 1] as const,
+      black: 0.08,
+      white: 0.85,
+      gamma: 1.4,
+      shadows: 0.5,
+      highlights: 0.5,
+      contrast: 0.35,
+      pivot: 1,
+      vibrance: 0.3,
+    };
+    const plan = withSingleSlide(makeSlide('ch1-p1', { color }));
 
-      expect(planIssueKeys(plan)).toEqual([]);
-    },
-  );
+    expect(planIssueKeys(plan)).toEqual([]);
+  });
+
+  // prd 3.20.2: exposureGain was removed; a v1 color misses the v2 parameters
+  it('rejects a v1 color without the v2 parameters', () => {
+    const color = { wbGain: [1, 1, 1], exposureGain: 1 } as unknown as typeof IDENTITY_COLOR;
+    const plan = withSingleSlide(makeSlide('ch1-p1', { color }));
+
+    expect(planIssueKeys(plan)).toContain(`${SLIDE_COLOR}.gamma: invalid_type`);
+  });
 });
 
 describe('parseTripPlan', () => {
@@ -905,6 +929,53 @@ describe('planOverridesSchema — suspects', () => {
     expect(overrideIssues(overrides)).toEqual([
       'clearedSuspects ids must be unique',
       'confirmedSuspects ids must be unique',
+    ]);
+  });
+});
+
+describe('planOverridesSchema — enhance', () => {
+  // prd 3.20.5
+  it('accepts overrides when every enhance field is set', () => {
+    const overrides = makeOverrides({
+      enhance: {
+        enabled: false,
+        strength: 0.7,
+        carousels: { summary: true, 'chapter-1': false },
+        items: { a: true },
+      },
+    });
+
+    expect(overrideIssues(overrides)).toEqual([]);
+  });
+
+  // prd 3.20.5: optional, overrides version stays 1
+  it('accepts overrides when enhance is absent or empty', () => {
+    expect(parsePlanOverrides(EMPTY_PLAN_OVERRIDES).enhance).toBeUndefined();
+    expect(overrideIssues(makeOverrides({ enhance: {} }))).toEqual([]);
+  });
+
+  // prd 3.20.5: strength 0..1 in steps of 0.1 (float tolerance)
+  it.each([0, 0.1, 0.1 + 0.2, 1])('accepts strength %s', (strength) => {
+    expect(overrideIssues(makeOverrides({ enhance: { strength } }))).toEqual([]);
+  });
+
+  // prd 3.20.5
+  it.each([
+    [-0.1, 'enhance.strength: too_small'],
+    [1.1, 'enhance.strength: too_big'],
+    [0.25, 'enhance.strength: custom'],
+  ])('rejects strength %s', (strength, key) => {
+    const overrides = makeOverrides({ enhance: { strength } });
+
+    expect(issueKeys(planOverridesSchema, overrides)).toEqual([key]);
+  });
+
+  // prd 3.20.5
+  it('rejects overrides when a carousel switch is not a boolean', () => {
+    const overrides = { ...makeOverrides(), enhance: { carousels: { summary: 'on' } } };
+
+    expect(issueKeys(planOverridesSchema, overrides)).toEqual([
+      'enhance.carousels.summary: invalid_type',
     ]);
   });
 });

@@ -1,4 +1,5 @@
 export * from './carousel/color';
+export * from './carousel/enhance';
 export * from './carousel/framing';
 export * from './carousel/order';
 export * from './carousel/select';

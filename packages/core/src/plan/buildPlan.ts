@@ -6,6 +6,7 @@
 import { type ChapterDraft, nameChapters } from '../chapters/naming';
 import type { GeoDataset } from '../chapters/geo';
 import { segmentChapters } from '../chapters/segment';
+import { enhanceSlides } from '../carousel/enhance';
 import { buildSlide } from '../carousel/framing';
 import {
   CAROUSEL_MIN_SLIDES,
@@ -49,6 +50,7 @@ import {
   type ExcludeReason,
   parseTripPlan,
   type PlanOverrides,
+  SUMMARY_KEY,
   type SuspectItem,
   type TripPlan,
   type TripSummary,
@@ -333,6 +335,8 @@ type Context = {
   /** Near-duplicate ids per winner id (prd 3.7.5). */
   readonly dupsOf: ReadonlyMap<string, ReadonlyArray<string>>;
   readonly carouselSize: number;
+  /** Analysed photos by id (slide colors, prd 3.20). */
+  readonly photos: ReadonlyMap<string, PhotoItem>;
 };
 
 /** Trip quality floors (prd 3.16.5, prd 3.18.2); `null` = no floor (no carousel candidates). */
@@ -373,7 +377,8 @@ function buildContext(
     if (list === undefined) dupsOf.set(d.duplicateOf, [d.itemId]);
     else list.push(d.itemId);
   }
-  return { states: byId, candidates, dupsOf, carouselSize };
+  const photos = new Map(states.map((s) => [s.photo.id, s.photo]));
+  return { states: byId, candidates, dupsOf, carouselSize, photos };
 }
 
 /**
@@ -409,14 +414,17 @@ function tripFloors(ctx: Context, drafts: ReadonlyArray<ChapterDraft>): Floors {
 }
 
 /**
- * Carousel of `ids` in their automatic order; `coverOptions` = the first
- * {@link COVER_OPTIONS_MAX} slide ids of that order (prd 3.16.7).
+ * Carousel `key` of `ids` in their automatic order; `coverOptions` = the first
+ * {@link COVER_OPTIONS_MAX} slide ids of that order (prd 3.16.7). Slide colors: per-photo
+ * estimate + harmonization at full strength, on (prd 3.20.3–3.20.5 defaults) — exactly what
+ * `applyOverrides` produces without `enhance` overrides.
  */
-function toCarousel(ctx: Context, ids: ReadonlyArray<string>): Carousel | null {
-  const slides = ids.flatMap((id) => {
+function toCarousel(ctx: Context, key: string, ids: ReadonlyArray<string>): Carousel | null {
+  const built = ids.flatMap((id) => {
     const s = ctx.states.get(id);
     return s === undefined ? [] : [buildSlide(s.photo)];
   });
+  const slides = enhanceSlides(built, key, ctx.photos, undefined);
   const first = slides[0];
   if (first === undefined) return null;
   const coverOptions = slides.slice(0, COVER_OPTIONS_MAX).map((s) => s.itemId); // prd 3.16.7
@@ -454,6 +462,7 @@ function fillChapter(ctx: Context, tripFloor: number | null, draft: ChapterDraft
   const picked = selectChapterCarousel(candidates, ctx.carouselSize, floor);
   const carousel = toCarousel(
     ctx,
+    id,
     picked.length < CAROUSEL_MIN_SLIDES ? [] : picked.map((c) => c.id), // prd 3.16.5, prd 3.18.2
   );
   const slideIds = new Set(carousel?.slides.map((s) => s.itemId) ?? []);
@@ -488,6 +497,7 @@ function buildSummary(
   );
   const carousel = toCarousel(
     ctx,
+    SUMMARY_KEY,
     selectSummaryCarousel(pool, ctx.carouselSize, floor).map((c) => c.id),
   );
   if (carousel === null) return null;
@@ -533,7 +543,9 @@ function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
  * Builds the TripPlan (prd 2.3) from analysed items: P50 tile sharpness (prd 3.15.2) → quality (prd 3.5) → junk
  * and suspects (prd 3.3) → near-duplicates over dated kept photos (prd 3.4) → chapters
  * (prd 3.6) → trip members and strangers over the kept photos (prd 3.16.3) → quality floors
- * (prd 3.16.5; per-chapter `min(F_trip, P50(c))`, prd 3.18.2) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b). `stranger` photos are no carousel
+ * (prd 3.16.5; per-chapter `min(F_trip, P50(c))`, prd 3.18.2) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b).
+ * Slide colors are the auto-enhance defaults (prd 3.20: estimate + harmonization, on, strength 1);
+ * `overrides.enhance` is applied by `applyOverrides`. `stranger` photos are no carousel
  * candidates but stay in the chapter and summary alternates.
  * Overrides applied here: `restored` (prd 3.11.3: the item is kept but is not a carousel
  * candidate — it lands in its chapter's alternates), `clearedSuspects` (regular kept photo) and

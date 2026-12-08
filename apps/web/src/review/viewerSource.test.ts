@@ -1,4 +1,4 @@
-import { SUMMARY_KEY, type TripPlan } from '@trip-pack/core';
+import { IDENTITY_COLOR, SUMMARY_KEY, type TripPlan } from '@trip-pack/core';
 import { describe, expect, it } from 'vitest';
 
 import { listOf } from './viewerSource';
@@ -7,7 +7,7 @@ const slide = (itemId: string) => ({
   itemId,
   mode: 'crop' as const,
   crop: { x: 0, y: 0, w: 1, h: 1 },
-  color: { wbGain: [1, 1, 1] as const, exposureGain: 1 },
+  color: IDENTITY_COLOR,
 });
 
 const PLAN: Pick<TripPlan, 'chapters' | 'summary' | 'suspects'> = {

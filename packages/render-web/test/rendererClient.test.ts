@@ -1,4 +1,4 @@
-import { LUT_IDS, type LutId } from '@trip-pack/core';
+import { IDENTITY_COLOR, LUT_IDS, type LutId } from '@trip-pack/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { LutUrls } from '../src/protocol';
@@ -91,7 +91,7 @@ describe('createRendererWorkerClient', () => {
   it('renders in the worker the same pixels as the in-thread renderer when given the same slide', async () => {
     const client = newClient();
     const local = new SlideRenderer({ loadLut: countingLutLoader().load });
-    const slide = makeSlide('fit', undefined, { wbGain: [1.05, 1, 0.95], exposureGain: 1.1 });
+    const slide = makeSlide('fit', undefined, { ...IDENTITY_COLOR, wbGain: [1.05, 1, 0.95] });
 
     const remote = await client.renderToBitmap({
       slide,
