@@ -566,7 +566,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-09):** code review APPROVED iter 1 (M2 base size rounded to 32 px, comments fixed), test review APPROVED iter 1 (+ all-parameters order test, preview==export mean-diff). Perf: GPU ≈ +2 %, SwiftShader +36 % (no-GPU deviation, docs/perf.md). **Deferred:** halos at strong local tone → T52; shader warm-up / parallel compile.
 
 ## Task 50: web — enhance UI
-**Status:** IN_PROGRESS
+**Status:** DONE
 **Depends on:** Task 48, Task 49
 **Files:**
 - EDIT: `apps/web/src/review/edits.ts` (+ tests) — enhance builders with clearing rules
@@ -574,9 +574,10 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - EDIT: `apps/web/e2e/edits.spec.ts` — toggle trip/carousel/photo, strength persists after reload, before/after does not persist
 **Done when:** prd 3.20.5, 3.20.7; unit tests of builders; e2e green; lint/typecheck/test green.
 **Notes (from T49 review):** `renderAdjusted` stretches the frame onto `size` — derive `size` from the bitmap aspect (screen-fit). Builders' clearing rules (trip switch clears `carousels`/`items`; carousel switch clears `items` of its slides) are tested here.
+**Done (2026-12-09):** code review APPROVED iter 1 (+ fixes: viewer source cache released on close and screen-size only, zoomed before/after renders kept, HoldButton AT click + hint, plain fallback), test review APPROVED iter 1. Interpretations: photo switch back to inherited value deletes the entry; strength slider stays enabled when the trip switch is off. **Deferred:** browser tests for HoldButton (blur, pointercancel) and mediaService caches (eviction close, dispose → E_CANCELLED).
 
 ## Task 52: eval — before/after on trips A, B, C
-**Status:** TODO
+**Status:** IN_PROGRESS
 **Depends on:** Task 50
 **Files:**
 - EDIT: `apps/web/e2e/eval.spec.ts` / debug mode — before/after contact sheets + metrics
@@ -639,6 +640,6 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 51 | web: date range under «Дополнительно» | MVP-1.7 | 31 | DONE | 100% |
 | 48 | core: enhance + harmonize | MVP-1.7 | 32 | DONE | 100% |
 | 49 | render: enhance shader | MVP-1.7 | 33 | DONE | 100% |
-| 50 | web: enhance UI | MVP-1.7 | 33 | IN_PROGRESS | 50% |
-| 52 | eval: before/after | MVP-1.7 | 34 | TODO | 0% |
-| | **TOTAL** | | | | **94%** |
+| 50 | web: enhance UI | MVP-1.7 | 33 | DONE | 100% |
+| 52 | eval: before/after | MVP-1.7 | 34 | IN_PROGRESS | 50% |
+| | **TOTAL** | | | | **97%** |
