@@ -305,3 +305,28 @@ Owner decision 2026-12-08: full-quality slides and originals in the ZIP for ever
 |---|---|
 | 24 | T38 full-quality slides (render-web + export-web carousels) |
 | 25 | T39 originals in the ZIP, parts (export-web zip/exportTrip + web export dialog) → perf re-run |
+
+## MVP-1.5 — Dense chapters (prd 3.18)
+
+Owner complaint 2026-12-08 (trip B, Osaka): one carousel for a 6-day trip. Diagnosis in prd 3.18 (eval dump
+`fixtures/private/eval/osaka/`, git-ignored). Pure `packages/core` work; no analysis change (`ANALYSIS_VERSION` unchanged),
+no plan schema change (`version` stays 1: episodes are ordinary chapters).
+
+- **Episodes (T41):** in `chapters/segment.ts`, after `mergeSmallChapters`: `splitDenseChapters` = boundary scan with the
+  3.18.1 rule (last-geotagged tracking for the distance, reuse `haversineKm`) + a merge reusing the `mergeSmallChapters` shape
+  with `EPISODE_MIN_PHOTOS` and no same-day condition (episodes of one chapter). `ChapterSegment` gains
+  `episode: { readonly group: number; readonly index: number; readonly count: number } | null` (`group` = index of the parent
+  chapter, `index`/`count` among its episodes) so `nameChapters` can add the part suffix and resolve collisions inside a group.
+  Part from local wall time (`toLocalWallMs`, already on every entry). Constants in `constants.ts` with prd refs.
+  Rejected: splitting by embedding scene change (no gain on trip B, adds ML dependency to chapters); fixed-size chunks.
+- **Per-chapter floor (T42):** `buildPlan.ts` `fillChapter` takes `min(F_trip, strengthFloor(chapter strengths, 0.5))`;
+  `tripFloors` unchanged. `explain.ts` needs no change (it reads the plan).
+- **Eval (T43):** `eval.spec.ts` unchanged; trip B uses an empty golden file (`posts: []`) — only the plan and carousel counts
+  matter. Record trip A and trip B rows in `docs/eval.md` (numbers only). Owner gate on trip B.
+- Order of the two core tasks does not matter (disjoint files: segment/naming vs buildPlan), but T42 changes outcomes the
+  T41 split depends on for acceptance, so T43 runs after both.
+
+| Wave | Tasks |
+|---|---|
+| 26 | T41 episodes in dense chapters ∥ T42 per-chapter floor |
+| 27 | T43 eval on trips A and B → owner gate |

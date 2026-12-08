@@ -150,6 +150,7 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 4. Place: reverse geocoding (offline, 3.10) of every geotagged item → most frequent city in the chapter (tie: earliest). Title: `"{city}, {d MMMM}"`; multi-day chapter: `"{city}, {d}–{d MMMM}"`; no GPS: `"День {n} · {d MMMM}"` where n = trip day index starting at 1.
    Clarifications: a city (name + country) beats country-only lookups; country-only lookups count only when no item of the chapter resolved to a city, and then the country name stands in for `{city}` (`"Турция, 12 мая"`). Multi-day over a month change: `"{city}, 30 апреля – 2 мая"` (spaced en dash; the year is never shown). Days come from local wall time (3.6.1); n = calendar days since the trip's first local day + 1 (empty days count), a multi-day chapter uses the n of its first day (`"День 2 · 2–3 мая"`). Month names are genitive from a fixed table (no `Intl`). Chapter id = `chapter:<id of its first item>`.
 5. Chapters with < 3 kept photos get `carousel = null` (their items are still exported as originals and shown in the UI).
+6. MVP-1.5: a chapter with > 40 kept photos is split into episodes (3.18.1) after step 3 and before step 4.
 
 ### 3.7 Carousel per chapter
 0. Candidates = kept photos of the chapter except `suspects` (3.3.6) not cleared by the user.
@@ -341,7 +342,7 @@ recognition; carousel length 3–10.
 5. **Variable length and a quality floor (replaces 3.7.1 and 3.7b.2).** `strength` = cover score (3.7.2, kind-weighted). Trip floors over all
    carousel candidates: `F_chapter` = P50 of strength, `F_summary` = P90 (T35 calibration on trip A: P70 kept only 56 % of the golden scenes above
    `F_chapter`, P50 keeps 80 %; percentile = nearest rank `sorted[min(n − 1, floor(p·n))]` over the trip's carousel candidates).
-   - Chapter: eligible = candidates with `strength ≥ F_chapter`; `N = min(carouselSize, eligible)`; `N < 3` → `carousel = null` (the photos
+   - Chapter (MVP-1.5: per-chapter floor `min(F_chapter, P50 of the chapter)`, see 3.18.2): eligible = candidates with `strength ≥ F_chapter`; `N = min(carouselSize, eligible)`; `N < 3` → `carousel = null` (the photos
      remain in originals and in the chapter UI).
    - Summary: eligible = candidates with `strength ≥ F_summary`; `N = min(carouselSize, eligible)`; `N < 3` → take the top 3 by strength
      (a trip with ≥ 2 chapter carousels always has a summary). If the selection from the eligible set still yields < 3 slides
@@ -404,6 +405,45 @@ originals available in every browser, not only via "В папку" (Chrome/Edge)
    - Progress counts files of the current part; cancel stops the current part (earlier parts stay downloaded) → `E_CANCELLED`.
    - Privacy text: «Всё сохраняется только на этом устройстве. В слайдах каруселей нет метаданных и геолокации; оригиналы
      копируются без изменений, со всеми их данными.» (originals keep their own EXIF/GPS — they are the user's files).
+
+### 3.18 Dense chapters (MVP-1.5)
+Owner complaint (2026-12-08): a dense day gives one chapter and so one carousel, however many photos it has; on a 6-day trip only
+that day got a carousel. Diagnosis on trip B (Osaka, 329 photos, eval dump 2026-12-08): 7 chapters; the dense day had 141 kept
+photos (median gap 1 min) and 83 of the trip's 184 candidates above `F_chapter`; the six other chapters had 0–2 photos above the
+trip P50 (their own P50 0.32–0.51 vs `F_chapter` 0.569), so they lost their carousels (3.16.5), and with them the summary (3.7b.1).
+Inside the dense day, time gaps ≥ 30 min and moves of 2–2.8 km between geotagged photos marked the same 4–5 places.
+
+1. **Episodes (extends 3.6, after the merge of 3.6.3, before naming 3.6.4).** A chapter with more than `EPISODE_SPLIT_MIN_PHOTOS`
+   = 40 kept photos (videos do not count, as in 3.6.3) is split into episodes:
+   1. Boundary between consecutive items a→b of the chapter (photos and videos, capture order) if any: gap (`capturedAt`)
+      ≥ `EPISODE_MAX_GAP_MS` = 30 min; or b is geotagged, the last geotagged item before b in the chapter (`g`) exists, the distance
+      g→b (haversine) ≥ `EPISODE_MAX_JUMP_KM` = 1.5 km and the gap a→b ≥ `EPISODE_JUMP_MIN_GAP_MS` = 10 min (photos from a moving
+      car or train do not split on every frame).
+   2. Merge: an episode with < `EPISODE_MIN_PHOTOS` = 12 kept photos merges into its time-closer neighbour episode of the same
+      chapter (closeness = gap between the last item of the earlier and the first item of the later episode; tie → previous).
+      Repeat (the chronologically first small episode first) until no episode is small or one episode is left.
+   3. One episode left → the chapter is not split. Otherwise each episode becomes a regular chapter of the plan: id, place, dates,
+      `itemIds`/`videoIds`, carousel, alternates, summary coverage, export folders — everything per 3.6.4–3.17 on its own items.
+      The place is the majority place of the episode itself (3.6.4).
+   4. Title = the 3.6.4 title of the episode + `" · {part}"`, part from the local wall time of the episode's first item:
+      `утро` 05:00–11:59, `день` 12:00–16:59, `вечер` 17:00–22:59, `ночь` 23:00–04:59. When several episodes of the same split
+      chapter get the same part, each of them gets `"{part}, часть {k}"`, k = 1, 2… in time order among those episodes
+      (`"Осака, 4 ноября · день, часть 1"`, `"… · день, часть 2"`, `"… · вечер"`). Chapters that were not split keep the 3.6.4 title.
+   5. Deterministic; no ML features are used (a scene-change rule on embeddings is deferred: on trip B it added nothing to time and
+      GPS). A dense day without gaps or moves (one place, continuous shooting) stays one chapter — known limit, manual split is
+      roadmap Phase 4 (chapter editing: split / merge).
+   6. Overrides keyed by a chapter id that no longer exists after the split are ignored (2.3, unchanged); the first episode keeps the
+      old chapter id (`chapter:<first item id>`), so its edits survive.
+2. **Chapter floor per chapter (replaces the chapter part of 3.16.5).** For each chapter eligible for a carousel (3.6.5):
+   `F_chapter(c) = min(F_trip, P50(c))`, where `F_trip` = P50 of strength over all trip carousel candidates (unchanged) and `P50(c)` =
+   P50 of strength over the carousel candidates of `c` (same nearest-rank percentile). Eligible = candidates with `strength ≥ F_chapter(c)`;
+   `N = min(carouselSize, eligible)`; `N < 3` → `carousel = null` (as before). Effect: a chapter weaker than the trip average still gets
+   its own better half (a chapter with ≥ 6 candidates always has ≥ 3 eligible); a strong chapter is still cut at the trip median.
+   The summary floor `F_summary` = trip P90 is unchanged, as are the quotas, near-identical skip and order (3.16).
+3. **Acceptance.** Eval (3.14) on trip A and trip B, plus the owner's one-day trip when provided:
+   - trip B: the dense day becomes 3–4 chapters with carousels; every chapter with ≥ 6 candidates has a carousel; the summary exists;
+   - trip A: `summarySceneRecall` and `carouselSceneRecall` do not drop versus T36c; the carousel count is recorded (9 → expected 11);
+   - the owner reviews trip B's chapter list, titles and two episode carousels by eye (gate).
 
 ## 4. Error table
 
