@@ -82,6 +82,8 @@ export const ru = {
   'settings.dateFrom': 'С даты',
   'settings.dateTo': 'По дату',
   'settings.dateHint': 'Пусто — все даты',
+  'settings.advanced': 'Дополнительно', // prd 3.21
+  'settings.advancedHint': 'Нужно, если выбрали всю галерею телефона', // prd 3.21
   'settings.carouselSize': 'Фото в карусели',
   'settings.carouselSizeOption': 'до {n} фото', // prd 3.16.5: carouselSize is a maximum
   'settings.look': 'Цвет',

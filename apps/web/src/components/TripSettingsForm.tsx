@@ -19,6 +19,9 @@ const INPUT =
  * change is stored at once; with a session (Review, T20b) size and look rebuild at once (prd
  * 3.9.4) and the date range waits for "Применить" (a widened range re-ingests, so each typed
  * digit must not start a run).
+ *
+ * The date range sits in a collapsed «Дополнительно» section (prd 3.21): closed by default, opened
+ * on mount and whenever `dateRange` becomes non-null; the user's own toggling is never overridden.
  */
 export function TripSettingsForm() {
   const settings = useApp((s) => s.settings);
@@ -29,6 +32,14 @@ export function TripSettingsForm() {
   const stored = daysFromDateRange(settings.dateRange);
   const [days, setDays] = useState(stored);
   const dirty = days.from !== stored.from || days.to !== stored.to;
+  // prd 3.21: auto-open when a range is set; adjusted during render, so no closed-frame flash.
+  const hasRange = settings.dateRange !== null;
+  const [open, setOpen] = useState(hasRange);
+  const [hadRange, setHadRange] = useState(hasRange);
+  if (hasRange !== hadRange) {
+    setHadRange(hasRange);
+    if (hasRange) setOpen(true);
+  }
 
   const setDay = (end: 'from' | 'to', value: string) => {
     const next = { ...days, [end]: value };
@@ -41,56 +52,6 @@ export function TripSettingsForm() {
       <h2 id={`${ids.size}-title`} className="text-lg font-semibold">
         {t('settings.title')}
       </h2>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={ids.from} className="text-sm font-medium">
-            {t('settings.dateFrom')}
-          </label>
-          <input
-            id={ids.from}
-            type="date"
-            value={days.from}
-            onChange={(e) => {
-              setDay('from', e.target.value);
-            }}
-            aria-describedby={validation ? ids.error : undefined}
-            className={INPUT}
-            data-testid="date-from"
-          />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={ids.to} className="text-sm font-medium">
-            {t('settings.dateTo')}
-          </label>
-          <input
-            id={ids.to}
-            type="date"
-            value={days.to}
-            onChange={(e) => {
-              setDay('to', e.target.value);
-            }}
-            aria-describedby={validation ? ids.error : undefined}
-            className={INPUT}
-            data-testid="date-to"
-          />
-        </div>
-        {hasSession && dirty && (
-          <button
-            type="button"
-            onClick={() => changeSettings({ dateRange: dateRangeFromDays(days.from, days.to) })}
-            className="rounded-md border border-neutral-900 px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-            data-testid="date-apply"
-          >
-            {t('settings.apply')}
-          </button>
-        )}
-      </div>
-      <p className="-mt-2 text-xs text-neutral-500">{t('settings.dateHint')}</p>
-      {validation !== null && (
-        <p id={ids.error} role="alert" className="text-sm text-red-700" data-testid="validation">
-          {t(validation)}
-        </p>
-      )}
       <div className="flex flex-col gap-1">
         <label htmlFor={ids.size} className="text-sm font-medium">
           {t('settings.carouselSize')}
@@ -110,6 +71,70 @@ export function TripSettingsForm() {
         </select>
       </div>
       <LookPicker value={settings.look} onChange={(look) => changeSettings({ look })} />
+      <details
+        open={open}
+        onToggle={(e) => {
+          setOpen(e.currentTarget.open);
+        }}
+        data-testid="settings-advanced"
+      >
+        <summary className="w-fit cursor-pointer rounded-md text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+          {t('settings.advanced')}
+        </summary>
+        <div className="mt-2 flex flex-col gap-3">
+          <p className="text-xs text-neutral-500">{t('settings.advancedHint')}</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="flex flex-col gap-1">
+              <label htmlFor={ids.from} className="text-sm font-medium">
+                {t('settings.dateFrom')}
+              </label>
+              <input
+                id={ids.from}
+                type="date"
+                value={days.from}
+                onChange={(e) => {
+                  setDay('from', e.target.value);
+                }}
+                aria-describedby={validation ? ids.error : undefined}
+                className={INPUT}
+                data-testid="date-from"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor={ids.to} className="text-sm font-medium">
+                {t('settings.dateTo')}
+              </label>
+              <input
+                id={ids.to}
+                type="date"
+                value={days.to}
+                onChange={(e) => {
+                  setDay('to', e.target.value);
+                }}
+                aria-describedby={validation ? ids.error : undefined}
+                className={INPUT}
+                data-testid="date-to"
+              />
+            </div>
+            {hasSession && dirty && (
+              <button
+                type="button"
+                onClick={() => changeSettings({ dateRange: dateRangeFromDays(days.from, days.to) })}
+                className="rounded-md border border-neutral-900 px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                data-testid="date-apply"
+              >
+                {t('settings.apply')}
+              </button>
+            )}
+          </div>
+          <p className="-mt-2 text-xs text-neutral-500">{t('settings.dateHint')}</p>
+        </div>
+      </details>
+      {validation !== null && (
+        <p id={ids.error} role="alert" className="text-sm text-red-700" data-testid="validation">
+          {t(validation)}
+        </p>
+      )}
     </section>
   );
 }
