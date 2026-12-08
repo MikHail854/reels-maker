@@ -216,6 +216,20 @@ window.REPORT_DATA = {
         { id: 44, name: "core: adaptive split of long episodes", title: "Деление дней без пауз", what: "Если эпизод всё ещё больше 60 фото (снимали без перерывов), он делится по самой длинной паузе от 10 минут — так плотный пляжный день даёт несколько каруселей, а не одну.", status: "done", progress: 100, notes: "Wave 27. prd 3.18.1.2a. Code/test review APPROVED iter 1.", updatedAt: "2026-12-08T20:00:00" },
         { id: 43, name: "eval: dense chapters on trips A and B", title: "Проверка на ваших поездках", what: "Замер на двух реальных поездках и ваш просмотр результата.", status: "in_review", progress: 90, notes: "Wave 28. Evals t43/t44 on trips A, B (Osaka), C (Astana) recorded in docs/eval.md. Waiting for the owner gate.", waitingForUser: true, updatedAt: "2026-12-08T20:30:00" }
       ]
+    },
+    {
+      id: "TP-MVP1.6",
+      title: "Trip Pack — MVP-1.6 adding photos to a carousel (prd 3.19)",
+      titleRu: "Версия 1.6: добавление фото в карусель",
+      status: "in_progress",
+      startDate: "2026-12-08",
+      stages: [
+        { title: "Добавление фото в карусель", taskIds: [45, 46], milestone: true, note: "Кнопка «Добавить фото»: запасные фото главы или любое фото поездки, до 20 слайдов." }
+      ],
+      tasks: [
+        { id: 45, name: "core: added carousel override", title: "Правило «добавленные фото»", what: "Приложение запоминает фото, которые вы добавили в карусель, и сохраняет их при пересборке.", status: "done", progress: 100, notes: "Wave 29. prd 3.19.1-2. Plan schema: slides <= 20, chapter slide may come from another chapter. Code/test review APPROVED iter 1.", updatedAt: "2026-12-08T21:50:00" },
+        { id: 46, name: "web: add photos picker", title: "Кнопка «Добавить фото»", what: "В карусели можно добавить фото из запасных или любое фото поездки (даже исключённое — оно вернётся), до 20 слайдов.", status: "todo", progress: 0, notes: "Wave 30. prd 3.19.3-4.", updatedAt: "2026-12-08T21:00:00" }
+      ]
     }
   ]
 };

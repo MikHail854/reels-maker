@@ -499,6 +499,30 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 - EDIT: `docs/eval.md` — rows for trip A (vs T36c) and trip B (chapters, carousels, summary), numbers only
 **Done when:** prd 3.18.3 checks recorded; trip A scene recall not lower than T36c; trip B: dense day → 3–4 chapters with carousels, summary present; owner gate (chapter list, titles, two episode carousels).
 
+# MVP-1.6 — Adding photos to a carousel (prd 3.19)
+
+## Task 45: core — `added` carousel override
+**Status:** DONE
+**Depends on:** none
+**Files:**
+- EDIT: `packages/core/src/types/plan.ts` (+ tests) — `CarouselOverride.added?: itemId[]`, unique, disjoint from `removed` and `replaced` targets
+- EDIT: `packages/core/src/plan/applyOverrides.ts` (+ tests) — `applyAdded` after `removed`, before `slideOrder`; cap `CAROUSEL_SIZE_MAX` = 20
+**Done when:** prd 3.19.1–2, 3.19.5; tests: append in list order with automatic framing; skipped when already a slide / not a photo / not kept / uncleared suspect / carousel at 20; a kept photo of another chapter is accepted for a chapter carousel and stays in its chapter's `itemIds`; summary accepts any kept photo; added id leaves alternates; `slideOrder`/`coverId`/`modes` apply to added slides; chapter without carousel ignores `added`; schema rejects duplicates and overlaps; old overrides without `added` parse; lint/typecheck/test green.
+**Done (2026-12-08):** code review APPROVED iter 1 (LOW comments fixed; plan schema loosened: slides ≤ 20, chapter slide from any chapter — prd 3.19.2), test review APPROVED iter 1 (MEDIUM: alternates assertions added). **Deferred:** summary 20-cap test; direct buildPlan `≤ carouselSize` assertion.
+
+## Task 46: web — «Добавить фото» picker
+**Status:** TODO
+**Depends on:** Task 45
+**Files:**
+- EDIT: `apps/web/src/review/edits.ts` (+ tests) — `addSlide(o, key, order, itemId, how)`; `removeSlide`/`replaceSlide` aware of `added`
+- NEW: `apps/web/src/review/addCandidates.ts` (+ tests) — picker lists: alternates; all photos by chapter; restorable excluded; suspect flags
+- NEW: `apps/web/src/components/AddPhotosDrawer.tsx` — tabs «Запасные» / «Все фото поездки», paging 60, «Добавить», counter «N из 20»
+- EDIT: `apps/web/src/components/CarouselEditor.tsx` — «Добавить фото» button (hidden at 20 slides)
+- EDIT: `apps/web/src/screens/Review.tsx` — drawer state, viewer source `"add"` with the «Добавить» action
+- EDIT: `apps/web/src/app/i18n/ru.ts` — texts
+- EDIT: `apps/web/e2e/edits.spec.ts` — add from alternates, from another chapter, an excluded photo; remove an added slide; export slide count
+**Done when:** prd 3.19.3–4; unit tests of `addSlide` (append, un-remove, restore, clearSuspect, cap 20, no-op on a current slide, remove/replace of an added slide) and `addCandidates` (grouping, order, exclusions of videos / non-restorable / current slides, badges); e2e green; lint/typecheck/test green.
+
 ---
 
 ## Summary
@@ -548,4 +572,6 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 42 | core: per-chapter floor | MVP-1.5 | 26 | DONE | 100% |
 | 44 | core: adaptive split of long episodes | MVP-1.5 | 27 | DONE | 100% |
 | 43 | eval: dense chapters | MVP-1.5 | 28 | IN_REVIEW | 90% |
-| | **TOTAL** | | | | **98%** |
+| 45 | core: `added` override | MVP-1.6 | 29 | DONE | 100% |
+| 46 | web: «Добавить фото» picker | MVP-1.6 | 30 | TODO | 0% |
+| | **TOTAL** | | | | **96%** |

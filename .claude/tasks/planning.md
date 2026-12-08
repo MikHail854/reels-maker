@@ -334,3 +334,26 @@ no plan schema change (`version` stays 1: episodes are ordinary chapters).
 
 T44: a pure recursive splitter in `segment.ts` applied to each episode after `mergeSmall` (and to a chapter left as one episode),
 before the "one episode → unsplit" check; gaps over all items (videos too), photo counts over photos only.
+
+## MVP-1.6 — Adding photos to a carousel (prd 3.19)
+
+Owner request 2026-12-08: add slides, from the alternates or any other photo of the trip; max 20 slides (`CAROUSEL_SIZE_MAX`,
+already 20 in `packages/core/src/constants.ts`). No new libraries. Plan/overrides `version` stays 1 (`added` is optional).
+
+- **Core (T45):** `carouselOverrideSchema.added` + superRefine (unique; disjoint from `removed` and from `replaced` values);
+  `applyAdded` in `applyOverrides.ts` between `applyRemoved` and `applyOrder`; a second predicate in `EditContext`
+  (`addable`: kept photo of the trip, not an uncleared suspect) — `allowed` (own chapter) stays for `replaced`.
+- **Web (T46):** `review/edits.ts` — `addSlide` (+ `added`-aware `removeSlide`/`replaceSlide`/`takeOut`); new pure
+  `review/addCandidates.ts` (tabs data: alternates, all photos grouped by chapter, restorable excluded with reasons, suspect
+  flags; excludes current slides) — unit-tested; new `components/AddPhotosDrawer.tsx` (tabs, paging 60, lazy thumbs via the
+  existing `SlideThumb`/`ExcludedThumb` pattern, counter, «Добавить»); `CarouselEditor.tsx` «Добавить фото» button;
+  `screens/Review.tsx` — drawer state + viewer source kind `"add"` with the «Добавить» action; `app/i18n/ru.ts`;
+  e2e in `apps/web/e2e/edits.spec.ts` (add from alternates, add from another chapter, add an excluded photo → it leaves the bin,
+  remove an added slide → back to the candidates; the export ZIP has N+1 slides).
+- Rejected: a separate «add» mode inside `AlternatesDrawer` (two different lists and actions make it hard to read); adding
+  photos to chapters without a carousel (not requested; needs a generated carousel shell — roadmap Phase 4).
+
+| Wave | Tasks |
+|---|---|
+| 29 | T45 core: `added` override |
+| 30 | T46 web: «Добавить фото» picker |

@@ -11,6 +11,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 | MVP-1.1–1.3 | Selection rework after the real-trip test: eval, subjects, strangers, floor, order, cover options | done (2026-12-08) | `.claude/tasks/prd.md` 3.14–3.16, `tasks.md` (T23–T37) |
 | MVP-1.4 | Export quality: full-quality slides (up to 2160×2700, q 0.95), originals in the ZIP in parts | done (2026-12-08) | `.claude/tasks/prd.md` 3.17, `tasks.md` (T38–T39) |
 | MVP-1.5 | Dense chapters: a dense day splits into episodes (time gaps, moves), per-chapter quality floor | planned (2026-12-08) | `.claude/tasks/prd.md` 3.18, `tasks.md` (T41–T43) |
+| MVP-1.6 | Adding photos to a carousel: from alternates or any photo of the trip, up to 20 slides | planned (2026-12-08) | `.claude/tasks/prd.md` 3.19, `tasks.md` (T45–T46) |
 | MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
 | 4 | Editor and formats | backlog | below |

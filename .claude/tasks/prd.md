@@ -78,7 +78,7 @@ A country-only place (3.10) is `{ name: null, country }`; at least one of `name`
 `Slide`: `{ itemId, mode: "crop" | "fit", crop: Rect (normalized source coords; for "fit" — full frame), color: { wbGain: [r,g,b], exposureGain } }`.
 `ExcludeReason`: `"exact_duplicate" | "near_duplicate" | "screenshot" | "document" | "blurry" | "dark" | "accidental" | "out_of_range" | "unsupported" | "decode_failed"`.
 
-User edits are applied as **overrides** on top of the generated plan: `{ chapterId | "summary" → { slides order, replaced/removed items, cover, mode per slide, title, excludedFromExport } }`, `{ restored itemIds }`, `{ clearedSuspects itemIds }` (→ regular kept photo), `{ confirmedSuspects itemIds }` (→ `excluded` with the suspect's reason). Regeneration keeps overrides when their items still exist.
+User edits are applied as **overrides** on top of the generated plan: `{ chapterId | "summary" → { slides order, replaced/removed/added items (added: MVP-1.6, 3.19), cover, mode per slide, title, excludedFromExport } }`, `{ restored itemIds }`, `{ clearedSuspects itemIds }` (→ regular kept photo), `{ confirmedSuspects itemIds }` (→ `excluded` with the suspect's reason). Regeneration keeps overrides when their items still exist.
 Application (T18): `restored`/`clearedSuspects`/`confirmedSuspects` change which items are kept and are applied while building the plan. Restorable reasons: `near_duplicate`, `screenshot`, `blurry`, `dark`, `accidental`, `document` (undo of a confirmed suspect); ingest exclusions (`exact_duplicate`, `out_of_range`, `unsupported`, `decode_failed`) are not restorable. A restored item is a kept photo of its chapter that is not a carousel candidate on generation (it lands in the alternates; the user can replace it in). A restored near-duplicate still takes part in near-duplicate grouping (so groups stay stable) but is never marked `near_duplicate`; restored junk of other reasons is not compared. Chapter alternates include excluded near-duplicates (3.7.5): choosing one as a replacement writes both `restored: [id]` and `replaced[from] = id`, otherwise the replacement is ignored. Carousel edits are applied afterwards, per carousel in the order replaced → removed → slide order → cover → mode → title; a replacement must be a kept photo of that chapter (summary: of any chapter), not already a slide and not an uncleared suspect; a removal that would empty the carousel is ignored; replaced/removed items move to the front of the alternates; chapters without a carousel accept only the title; entries for chapters/items that no longer exist are ignored. `excludedFromExport` does not change the plan: the applier returns the skipped carousel keys (`skipCarousels`) for export.
 
 ### 2.4 Output
@@ -197,7 +197,7 @@ Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the
 ### 3.11 Review UI behavior
 1. The "Итоги поездки" card comes first (when present), then the chapters list with title, dates, counts (kept photos / videos / excluded), carousel preview (swipeable, rendered with the export path at preview size).
    The summary supports the same edits as a chapter carousel (2 below); it can be excluded from export.
-2. Per carousel: reorder (drag), remove a slide, replace a slide from alternates, set cover, toggle `crop`/`fit`, rename the chapter, exclude the chapter from export.
+2. Per carousel: reorder (drag), remove a slide, add a photo (MVP-1.6, 3.19), replace a slide from alternates, set cover, toggle `crop`/`fit`, rename the chapter, exclude the chapter from export.
 3. "Excluded" bin grouped by reason; restore an item → it becomes a regular kept photo of its chapter (not auto-added to the carousel).
 4. Global: look, carousel size, date range, "Пересобрать" (new seed, overrides kept).
 5. Any photo thumbnail (slides, alternates, "Excluded" bin, chapter photos) opens a full-screen preview on tap/click: the original decoded to the screen size (not the tier-2 512 px), EXIF orientation applied, pinch/wheel zoom up to 100 % pixels, swipe/arrow keys to the neighbours of the same list, Esc/back closes; actions of the list (restore, replace, remove) are available in the preview. Reason: blur, closed eyes and small text cannot be judged from thumbnails (owner feedback, T3 labelling).
@@ -450,6 +450,46 @@ Inside the dense day, time gaps ≥ 30 min and moves of 2–2.8 km between geota
    - trip B: the dense day becomes 3–4 chapters with carousels; every chapter with ≥ 6 candidates has a carousel; the summary exists;
    - trip A: `summarySceneRecall` and `carouselSceneRecall` do not drop versus T36c; the carousel count is recorded (9 → expected 11);
    - the owner reviews trip B's chapter list, titles and two episode carousels by eye (gate).
+
+### 3.19 Adding photos to a carousel (MVP-1.6)
+Owner request (2026-12-08): slides can be removed and replaced, but not added; the owner wants to add any photo of the trip.
+
+1. **Contract.** `CarouselOverride.added?: itemId[]` (unique; an id may not also be in `removed` or be a `replaced` target — the
+   schema rejects such overlaps). Plan and overrides `version` stay 1 (optional field; old overrides parse unchanged).
+2. **Applier (extends 2.3).** Per carousel the order becomes replaced → removed → **added** → slide order → cover → mode → title.
+   For each `added` id in list order: skipped when it is already a slide, is not a photo of `items`, is not a kept photo of the
+   trip (any chapter, also for a chapter carousel) or is an uncleared suspect, or when the carousel already has
+   `CAROUSEL_SIZE_MAX` = 20 slides; otherwise `buildSlide(photo)` (automatic framing 3.8) is appended and the id leaves the
+   alternates. Chapters with `carousel = null` ignore `added` (unchanged: only the title applies).
+   Plan schema (T45): a carousel has ≤ `CAROUSEL_SIZE_MAX` = 20 slides (was ≤ `carouselSize`; generated carousels still keep
+   ≤ `carouselSize` by construction); a chapter slide must be a kept photo of **some** chapter (was: of its own chapter). A photo of another chapter
+   stays in its own chapter (`itemIds`, originals folder); only the slide is shared, like the summary does.
+3. **Candidates of the «Добавить фото» picker** (opened from the carousel editor; hidden when the carousel has 20 slides):
+   - tab «Запасные» (default): the carousel's alternates (chapter: 3.7.5; summary: 3.7b.9), same order and badges as the
+     replace drawer;
+   - tab «Все фото поездки»: every photo of the trip that is not a slide of this carousel, grouped by chapter in plan order
+     (chapter title as the group header), chronological inside a group; then a group «Исключённые» with photos excluded for a
+     restorable reason (2.3: `near_duplicate`, `screenshot`, `blurry`, `dark`, `accidental`, `document`) with the reason as a
+     badge. Uncleared suspects are listed in their chapter with the badge «Возможно, документ». Videos and non-restorable
+     exclusions are not listed. Thumbnails load lazily, 60 per page with «Показать ещё» (as the replace drawer).
+   - Tap on a thumbnail opens the full-screen preview (3.11.5) over that list with the action «Добавить»; the button
+     «Добавить» under each thumbnail adds directly. After adding, the picker stays open (several photos in a row) and the
+     added photo disappears from both tabs; the counter «N из 20» is shown in the header; at 20 the picker closes.
+4. **Override builders (web, pure).** `addSlide(o, key, order, itemId, how)`:
+   - `how = "kept"`: the id is appended to `added`, unless it is a removed generated slide of this carousel — then it is taken
+     out of `removed` instead (un-remove, as `replaceSlide` does);
+   - `how = "restore"` (excluded, restorable): additionally appended to `restored` (2.3; it becomes a kept photo of its chapter,
+     not a candidate on regeneration);
+   - `how = "clearSuspect"`: additionally moved to `clearedSuspects` (removed from `confirmedSuspects`);
+   - writes `slideOrder = [...order, itemId]` and `coverId = order[0]` (2.3 normalization); ignored when `order` has 20 ids or
+     already contains the id.
+   `removeSlide` of an added slide drops it from `added` (not into `removed`); `replaceSlide` of an added slide rewrites the
+   `added` entry in place (`added[i] = to`) instead of writing `replaced`. Removing or replacing an added photo keeps any
+   `restored`/`clearedSuspects` entry it caused (same as reverting a replacement, 3.11.2).
+5. **Regeneration.** `added` entries survive «Пересобрать» and settings changes like other overrides; ids that no longer exist
+   or are no longer kept (e.g. out of the new date range) are skipped. Export needs no change (it renders the applied plan).
+6. Errors: none new (invalid entries are ignored by the applier; an invalid stored override fails `parsePlanOverrides` and is
+   dropped as before).
 
 ## 4. Error table
 
