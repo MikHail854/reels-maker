@@ -3,7 +3,8 @@
  *
  * - Features are stored per `item.id` under the key `[analysisVersion, modelTag, itemId]`
  *   (prd 3.9.1; planning §3: the key includes model, variant and execution provider). Re-picking the
- *   same folder reuses them; entries of other `analysisVersion`s are pruned on open.
+ *   same folder reuses them; entries of other `analysisVersion`s are pruned on open. Optional
+ *   fields added without a version bump (`tone`, prd 3.20.1) may be absent in older records.
  * - Plan overrides are stored per trip key = SHA-256 of the sorted item ids (prd 3.9.2).
  * - Any storage failure (quota, IndexedDB unavailable, open blocked, connection lost) emits one
  *   `E_STORAGE_QUOTA` warning and switches the cache to a no-op mode: reads miss, writes are
@@ -419,9 +420,16 @@ function compactArray(array: Float32Array): Float32Array {
 }
 
 function compactFeatures(features: ItemFeatures): ItemFeatures {
-  return {
-    ...features,
+  const { tone, ...rest } = features;
+  const compact: ItemFeatures = {
+    ...rest,
     hist: compactArray(features.hist),
     embedding: features.embedding === null ? null : compactArray(features.embedding),
+  };
+  // prd 3.20.1: an absent `tone` stays absent (the record predates 3.20 → tier 2 re-runs)
+  if (tone === undefined) return compact;
+  return {
+    ...compact,
+    tone: tone === null ? null : { lumaHist: compactArray(tone.lumaHist), midMean: tone.midMean },
   };
 }

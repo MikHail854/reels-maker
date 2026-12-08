@@ -3,7 +3,14 @@
  * Every builder returns `itemFeaturesSchema`-valid data; pass overrides for the fields a test
  * cares about.
  */
-import { ANALYSIS_VERSION, FACE_IDENTITY_DIM, HIST_BINS, type ItemFeatures } from '@trip-pack/core';
+import {
+  ANALYSIS_VERSION,
+  FACE_IDENTITY_DIM,
+  HIST_BINS,
+  type ItemFeatures,
+  type Tone,
+  TONE_HIST_BINS,
+} from '@trip-pack/core';
 
 /** Largest unsigned 64-bit dHash. */
 export const DHASH_MAX = (1n << 64n) - 1n;
@@ -11,6 +18,16 @@ export const DHASH_MAX = (1n << 64n) - 1n;
 /** Normalized-looking histogram with {@link HIST_BINS} bins; `seed` varies the values. */
 export function hist(seed = 1): Float32Array {
   return Float32Array.from({ length: HIST_BINS }, (_, i) => ((i * seed) % 7) / 97 + 1e-7 * i);
+}
+
+/** Tone features (prd 3.20.1): a normalized luma histogram and a mid-tone mean. */
+export function tone(seed = 1): Tone {
+  const raw = Array.from({ length: TONE_HIST_BINS }, (_, i) => ((i * seed) % 5) + 1);
+  const total = raw.reduce((a, b) => a + b, 0);
+  return {
+    lumaHist: Float32Array.from(raw, (v) => v / total),
+    midMean: [0.52, 0.47, 0.41],
+  };
 }
 
 /** A 128-d L2-normalised face identity (prd 3.16.3). */
@@ -62,6 +79,7 @@ export function tier2(overrides: Partial<ItemFeatures> = {}): ItemFeatures {
       jawOpen: 0.25,
       identities: [IDENTITY], // prd 3.16.3: cached on the device like the CLIP embedding
     },
+    tone: tone(),
     ...overrides,
   });
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { HIST_BINS } from '../constants';
+import { HIST_BINS, TONE_HIST_BINS } from '../constants';
 import { type Rect, rectSchema } from './geometry';
 
 /**
@@ -73,6 +73,23 @@ export type Faces = {
 };
 
 /**
+ * Tone features of a photo (prd 3.20.1), computed in tier 2 from the 512 px image.
+ * All values are on sRGB-encoded 0..1 values (no linearization).
+ */
+export type Tone = {
+  /**
+   * Normalized histogram (sums to 1) of the Rec.709 luma of sRGB values, {@link TONE_HIST_BINS}
+   * bins over 0..1; bin = `min(63, floor(luma · 64))`.
+   */
+  readonly lumaHist: Float32Array;
+  /**
+   * Mean sRGB `[r, g, b]` (each 0..1) of the pixels with luma in [0.1, 0.9]; of all pixels when
+   * none qualifies.
+   */
+  readonly midMean: readonly [number, number, number];
+};
+
+/**
  * Analysis features of one item (prd 2.2).
  *
  * Tier 1 (prd 3.2.1, every analyzed item): `dHash`, `hist`, `embedding`, `zeroShot`, `subject`,
@@ -121,6 +138,12 @@ export type ItemFeatures = {
   /** Colorfulness 0..1 (Hasler–Süsstrunk, min(1, M/100), prd 3.5). */
   readonly colorfulness: number | null;
   readonly faces: Faces | null;
+  /**
+   * Tone features (prd 3.20.1), tier 2. Optional so that `analysisVersion` stays 3: a record
+   * without the key predates 3.20 (a cached photo without it re-runs only tier 2). `null` = not
+   * analyzed (tier-1 junk, videos, tier 2 not run yet) → the slide gets the identity color.
+   */
+  readonly tone?: Tone | null;
 };
 
 const unit = z.number().min(0).max(1);
@@ -147,6 +170,20 @@ const facesSchema = z
   .refine((f) => f.identities.length === f.boxes.length, {
     message: 'faces.identities must be aligned with boxes',
   });
+
+/** prd 3.20.1: a {@link TONE_HIST_BINS}-bin luma histogram and a 0..1 mid-tone sRGB mean. */
+const toneSchema = z.object({
+  lumaHist: z
+    .instanceof(Float32Array)
+    .refine((h) => h.length === TONE_HIST_BINS, {
+      message: `tone.lumaHist must have ${TONE_HIST_BINS} bins`,
+    })
+    // Corrupt cache data must not reach the percentile math as NaN/negative shares.
+    .refine((h) => h.every((v) => Number.isFinite(v) && v >= 0), {
+      message: 'tone.lumaHist values must be finite and ≥ 0',
+    }),
+  midMean: z.tuple([unit, unit, unit]),
+});
 
 /** Validates {@link ItemFeatures} at untrusted boundaries (worker messages, IndexedDB cache). */
 export const itemFeaturesSchema: z.ZodType<ItemFeatures> = z.object({
@@ -181,4 +218,6 @@ export const itemFeaturesSchema: z.ZodType<ItemFeatures> = z.object({
   exposure: unit.nullable(),
   colorfulness: unit.nullable(),
   faces: facesSchema.nullable(),
+  // prd 3.20.1: optional (absent in records cached before 3.20), exact so `undefined` is rejected
+  tone: toneSchema.nullable().exactOptional(),
 });

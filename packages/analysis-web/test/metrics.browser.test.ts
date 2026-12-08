@@ -2,7 +2,7 @@
  * The real `metrics.worker.ts` in a module worker (T12 review): a transferred `ImageBitmap` in,
  * dHash / hist / tier-2 metrics out, the bitmap detached from the main thread.
  */
-import { HIST_BINS } from '@trip-pack/core';
+import { HIST_BINS, TONE_HIST_BINS } from '@trip-pack/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -74,5 +74,17 @@ describe('metrics worker (browser)', () => {
     expect(result.sharpnessTileMax).toBe(0); // prd 3.15.1
     expect(result.colorfulness).toBeCloseTo(0, 5);
     expect(result.exposure).toBeGreaterThan(0.5);
+  });
+
+  it('returns tone with a Float32Array luma histogram from the worker when the image is flat gray', async () => {
+    // prd 3.20.1: #777 = 119/255 ≈ 0.467 → bin 29, midMean = 119/255 per channel
+    pool = createMetricsPool({ size: 1 });
+
+    const { tone } = await measureTier2(pool, solidBitmap('#777', 512, 384));
+
+    expect(tone.lumaHist).toBeInstanceOf(Float32Array);
+    expect(tone.lumaHist).toHaveLength(TONE_HIST_BINS);
+    expect(tone.lumaHist[Math.floor((119 / 255) * TONE_HIST_BINS)]).toBeCloseTo(1, 5);
+    for (const c of tone.midMean) expect(c).toBeCloseTo(119 / 255, 5);
   });
 });

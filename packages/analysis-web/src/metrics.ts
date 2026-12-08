@@ -12,7 +12,7 @@
  *
  * Alpha is ignored everywhere (canvas readback is unpremultiplied; photos are opaque).
  */
-import { AppError, HIST_BINS } from '@trip-pack/core';
+import { AppError, HIST_BINS, LUMA_WEIGHTS, type Tone, TONE_HIST_BINS } from '@trip-pack/core';
 
 /** An RGBA8 image: `data.length === width × height × 4`, row-major. */
 export type RgbaImage = {
@@ -42,6 +42,8 @@ export type Tier2Metrics = {
   readonly exposure: number;
   /** Colorfulness 0..1, Hasler–Süsstrunk `min(1, M / 100)` (prd 3.5). */
   readonly colorfulness: number;
+  /** Luma histogram + mid-tone mean (prd 3.20.1). */
+  readonly tone: Tone;
 };
 
 // --- constants (prd 3.2.1, 3.5; spike T3 definitions) ---
@@ -50,10 +52,17 @@ export type Tier2Metrics = {
 export const DHASH_WIDTH = 9; // prd 3.2.1
 /** dHash input height: 8 rows × 8 bits = 64 bits. */
 export const DHASH_HEIGHT = 8; // prd 3.2.1
-/** Rec.709 luma weights (spike T3; used for dHash, sharpness and exposure). */
-export const LUMA_R = 0.2126;
-export const LUMA_G = 0.7152;
-export const LUMA_B = 0.0722;
+/**
+ * Rec.709 luma weights (spike T3; used for dHash, sharpness, exposure and tone). Taken from core
+ * `LUMA_WEIGHTS` so the analysis and the slide color math share one definition (prd 3.20.1).
+ */
+export const LUMA_R = LUMA_WEIGHTS[0];
+export const LUMA_G = LUMA_WEIGHTS[1];
+export const LUMA_B = LUMA_WEIGHTS[2];
+/** Lowest luma (0..1, inclusive) of a pixel counted in `tone.midMean`. */
+export const TONE_MID_LUMA_MIN = 0.1; // prd 3.20.1
+/** Highest luma (0..1, inclusive) of a pixel counted in `tone.midMean`. */
+export const TONE_MID_LUMA_MAX = 0.9; // prd 3.20.1
 /** Tiles per side of the `sharpnessTileMax` grid (4 × 4 tiles). */
 export const SHARPNESS_TILE_GRID = 4; // prd 3.15.1
 /** Pixels with luma ≤ this (0..255) count as clipped shadows in `clippedFraction` (spike T3). */
@@ -307,6 +316,57 @@ function colorfulnessOf(d: Uint8ClampedArray, n: number): number {
   return clamp01(m / COLORFULNESS_SCALE);
 }
 
+/**
+ * Tone features (prd 3.20.1) of `n` RGBA pixels in `d`, one pass; the shape is already validated.
+ * Luma is recomputed in float64 on 0..1 sRGB values instead of reusing {@link lumaPlane}: the
+ * plane is float32 on the 0..255 scale, and its rounding could move a pixel across a histogram
+ * bin edge or the inclusive 0.1 / 0.9 `midMean` bounds.
+ */
+function toneOf(d: Uint8ClampedArray, n: number): Tone {
+  const counts = new Uint32Array(TONE_HIST_BINS);
+  const all = new Float64Array(3);
+  const mid = new Float64Array(3);
+  let midCount = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = (d[i] ?? 0) / 255;
+    const g = (d[i + 1] ?? 0) / 255;
+    const b = (d[i + 2] ?? 0) / 255;
+    const y = luma(r, g, b);
+    const bin = Math.max(0, Math.min(TONE_HIST_BINS - 1, Math.floor(y * TONE_HIST_BINS)));
+    counts[bin] = (counts[bin] ?? 0) + 1;
+    addRgb(all, r, g, b);
+    if (y >= TONE_MID_LUMA_MIN && y <= TONE_MID_LUMA_MAX) {
+      addRgb(mid, r, g, b);
+      midCount++;
+    }
+  }
+  const [sums, count] = midCount > 0 ? [mid, midCount] : [all, n];
+  const mean = (c: number): number => clamp01((sums[c] ?? 0) / count);
+  return {
+    lumaHist: Float32Array.from(counts, (c) => c / n),
+    midMean: [mean(0), mean(1), mean(2)],
+  };
+}
+
+function addRgb(acc: Float64Array, r: number, g: number, b: number): void {
+  acc[0] = (acc[0] ?? 0) + r;
+  acc[1] = (acc[1] ?? 0) + g;
+  acc[2] = (acc[2] ?? 0) + b;
+}
+
+/**
+ * Tone features (prd 3.20.1): `lumaHist` = normalized {@link TONE_HIST_BINS}-bin histogram of the
+ * Rec.709 luma of 0..1 sRGB values (bin = `min(63, floor(luma · 64))`, sums to 1); `midMean` =
+ * mean sRGB (0..1) of the pixels with luma in [{@link TONE_MID_LUMA_MIN}, {@link TONE_MID_LUMA_MAX}],
+ * or of all pixels when none qualifies.
+ *
+ * @throws AppError `E_INTERNAL` when `img` is malformed
+ */
+export function tone(img: RgbaImage): Tone {
+  assertRgba(img);
+  return toneOf(img.data, img.width * img.height);
+}
+
 /** Tier-1 histogram for the tier-1 image plus dHash of its 9×8 rendition (prd 3.2.1). */
 export function tier1Metrics(tier1: RgbaImage, dHashInput: RgbaImage): Tier1Metrics {
   return { dHash: dHash(dHashInput), hist: hist64(tier1) };
@@ -325,6 +385,7 @@ export function tier2Metrics(img: RgbaImage): Tier2Metrics {
     sharpnessTileMax: laplacianTileMax(y, img.width, img.height),
     exposure: exposureOf(y),
     colorfulness: colorfulnessOf(img.data, img.width * img.height),
+    tone: toneOf(img.data, img.width * img.height),
   };
 }
 

@@ -81,10 +81,14 @@ const api = {
     }
   },
 
-  /** Tier-2 metrics of the 512 px image: sharpness, sharpnessTileMax, exposure, colorfulness (prd 3.2.2, 3.15.1). */
+  /**
+   * Tier-2 metrics of the 512 px image: sharpness, sharpnessTileMax, exposure, colorfulness, tone
+   * (prd 3.2.2, 3.15.1, 3.20.1).
+   */
   tier2(input: MetricsInput): Tier2Metrics {
     try {
-      return tier2Metrics(fullPixels(input));
+      const result = tier2Metrics(fullPixels(input));
+      return Comlink.transfer(result, [result.tone.lumaHist.buffer]);
     } catch (error) {
       return rethrowForTransfer(error);
     } finally {

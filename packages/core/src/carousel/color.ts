@@ -6,6 +6,7 @@ import {
   EXPOSURE_GAIN_MAX,
   EXPOSURE_GAIN_MIN,
   HIST_BINS,
+  LUMA_WEIGHTS,
   WB_GAIN_MAX,
   WB_GAIN_MIN,
 } from '../constants';
@@ -13,8 +14,6 @@ import type { SlideColor } from '../types/plan';
 
 /** Mean luma the exposure gain aims for (0..1). */
 export const TARGET_MEAN_LUMA = 0.45; // prd 3.8.6
-/** Rec.709 luma weights on sRGB values (same as the analysis metrics, prd 3.5 exposure). */
-export const LUMA_WEIGHTS = [0.2126, 0.7152, 0.0722] as const;
 /** Levels per channel of the `hist` layout: bin = r·16 + g·4 + b, each channel 0..3. */
 const HIST_LEVELS = 4;
 

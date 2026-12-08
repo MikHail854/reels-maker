@@ -10,9 +10,10 @@ import {
   makeMediaItemId,
   parseTripSettings,
   type Slide,
+  TONE_HIST_BINS,
   type TripPlan,
 } from '../src/index';
-import { makeFaces, makeFeatures, unitVector } from './factories';
+import { makeFaces, makeFeatures, makeTone, unitVector } from './factories';
 
 /** `path: code` of every feature issue; empty when valid. */
 function featureIssueKeys(features: ItemFeatures): string[] {
@@ -256,9 +257,61 @@ describe('itemFeaturesSchema', () => {
     expect(featureIssueKeys(makeFeatures({ embedding: null, aestheticPrompt: null }))).toEqual([]);
   });
 
-  // prd 2.2, prd 3.16.3, prd 3.16.4
+  // prd 2.2, prd 3.16.3, prd 3.16.4; prd 3.20.1: tone is optional and does not bump it
   it('uses analysis version 3 since face identities, jawOpen and aestheticPrompt were added', () => {
     expect(ANALYSIS_VERSION).toBe(3);
+  });
+
+  // prd 3.20.1
+  it('accepts features when tone has a 64-bin luma histogram and a 0..1 midMean', () => {
+    expect(featureIssueKeys(makeFeatures({ tone: makeTone() }))).toEqual([]);
+  });
+
+  // prd 3.20.1: null = not analyzed (junk, video)
+  it('accepts features when tone is null', () => {
+    expect(featureIssueKeys(makeFeatures({ tone: null }))).toEqual([]);
+  });
+
+  // prd 3.20.1: optional field, records cached before it keep parsing
+  it('accepts features and keeps the key absent when tone is missing', () => {
+    const result = itemFeaturesSchema.safeParse(makeFeatures());
+
+    expect(result.success).toBe(true);
+    expect(result.data !== undefined && 'tone' in result.data).toBe(false);
+  });
+
+  // prd 3.20.1
+  it('rejects tone when the luma histogram does not have 64 bins', () => {
+    const tone = makeTone({ lumaHist: new Float32Array(TONE_HIST_BINS - 1) });
+
+    expect(featureIssueKeys(makeFeatures({ tone }))).toEqual(['tone.lumaHist: custom']);
+  });
+
+  // prd 3.20.1: shares of a normalized histogram are finite and ≥ 0
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, -0.1])(
+    'rejects tone when a luma histogram value is %s',
+    (bad) => {
+      const lumaHist = makeTone().lumaHist.slice();
+      lumaHist[5] = bad;
+
+      expect(featureIssueKeys(makeFeatures({ tone: makeTone({ lumaHist }) }))).toEqual([
+        'tone.lumaHist: custom',
+      ]);
+    },
+  );
+
+  // prd 3.20.1: midMean is mean sRGB 0..1
+  it('rejects tone when a midMean channel is above 1', () => {
+    const tone = makeTone({ midMean: [0.5, 1.2, 0.5] });
+
+    expect(featureIssueKeys(makeFeatures({ tone }))).toEqual(['tone.midMean.1: too_big']);
+  });
+
+  // exactOptional: an explicit undefined is not a valid stored value
+  it('rejects tone when it is explicitly undefined', () => {
+    const features = { ...makeFeatures(), tone: undefined } as unknown as ItemFeatures;
+
+    expect(featureIssueKeys(features)).toHaveLength(1);
   });
 });
 

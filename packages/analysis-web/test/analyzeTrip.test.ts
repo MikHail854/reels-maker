@@ -25,6 +25,7 @@ import {
   photo,
   resetFakes,
   screenshot,
+  TONE,
   video,
 } from './analyzeTripHelpers';
 
@@ -163,6 +164,44 @@ describe('analyzeTrip', () => {
     expect(calls.tier1).toEqual([]);
     expect(calls.tier2).toEqual([p.id]);
     expect(result.items[0]?.features?.sharpnessTileMax).toBe(300);
+  });
+
+  it('sets tone for tier-2 photos and null for tier-1 junk and videos (prd 3.20.1)', async () => {
+    const items = [photo(), screenshot(), video()];
+
+    const result = await run(items, newCalls());
+
+    expect(result.items.map((i) => i.features?.tone)).toEqual([TONE, null, null]);
+  });
+
+  it('runs only tier 2 when a cached photo predates tone (prd 3.20.1)', async () => {
+    const p = photo();
+    const first = await run([p], newCalls());
+    const { tone: _tone, ...old } = first.items[0]?.features ?? {};
+    const cache = await openAnalysisCache({ modelTag: analysisModelTag(EXPECTED), dbName });
+    await cache.putFeatures([{ itemId: p.id, features: old as never }]);
+    cache.close();
+    const calls = newCalls();
+
+    const result = await run([p], calls);
+
+    expect(calls.tier1).toEqual([]); // no tier-1 / embedding / zero-shot re-run
+    expect(calls.tier2).toEqual([p.id]);
+    expect(result.stats).toEqual({ fromCache: 0, tier1: 0, tier2: 1 });
+    expect(result.items[0]?.features?.tone).toEqual(TONE);
+    expect(result.items[0]?.features?.embedding).toEqual(first.items[0]?.features?.embedding);
+  });
+
+  it('serves junk and videos with a null tone from the cache without re-running tier 2 (prd 3.20.1)', async () => {
+    const items = [screenshot(), video()];
+    await run(items, newCalls());
+    const calls = newCalls();
+
+    const result = await run(items, calls);
+
+    expect(calls.services).toBe(0);
+    expect(result.stats).toEqual({ fromCache: 2, tier1: 0, tier2: 0 });
+    expect(result.items.map((i) => i.features?.tone)).toEqual([null, null]);
   });
 
   it('excludes a photo as decode_failed and continues when it cannot be decoded (prd 3.2.4)', async () => {
@@ -474,7 +513,12 @@ describe('analyzeTrip with degraded models (prd 3.2.6)', () => {
     const stored = (await cache.getFeatures([items[1]?.id ?? ''])).get(items[1]?.id ?? '');
     cache.close();
 
-    expect(stored).toMatchObject({ sharpness: null, sharpnessTileMax: null, faces: null });
+    expect(stored).toMatchObject({
+      sharpness: null,
+      sharpnessTileMax: null,
+      faces: null,
+      tone: null, // prd 3.20.1: tone is a tier-2 field too
+    });
     expect(stored?.dHash).toBeTypeOf('bigint');
   });
 

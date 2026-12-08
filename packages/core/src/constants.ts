@@ -77,6 +77,16 @@ export const COVER_OPTIONS_MAX = 5; // prd 3.16.7
 export const HIST_BINS = 64; // prd 2.2
 
 /**
+ * Rec.709 luma weights `[r, g, b]` applied to sRGB-encoded values (no linearization). Shared by
+ * the analysis metrics (dHash, sharpness, prd 3.5 exposure, prd 3.20.1 tone) and the slide color
+ * math, so both use one definition.
+ */
+export const LUMA_WEIGHTS = [0.2126, 0.7152, 0.0722] as const; // Rec.709; prd 3.5, 3.20.1
+
+/** Length of the luma histogram in `ItemFeatures.tone.lumaHist`. */
+export const TONE_HIST_BINS = 64; // prd 3.20.1
+
+/**
  * Tolerance for normalized-coordinate bounds checks (`x + w ≤ 1`), absorbing float rounding
  * from crop computations. Not a PRD number.
  */

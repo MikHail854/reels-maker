@@ -19,6 +19,8 @@ import {
   type PlanOverrides,
   type PhotoItem,
   type Slide,
+  type Tone,
+  TONE_HIST_BINS,
   type TripPlan,
   type VideoItem,
 } from '../src/index';
@@ -109,6 +111,18 @@ export function makeFeatures(overrides: Partial<ItemFeatures> = {}): ItemFeature
     exposure: 0.7,
     colorfulness: 0.4,
     faces: null,
+    ...overrides,
+  };
+}
+
+/**
+ * Tone features (prd 3.20.1): a flat (uniform) luma histogram and a neutral mid-gray `midMean`
+ * unless overridden.
+ */
+export function makeTone(overrides: Partial<Tone> = {}): Tone {
+  return {
+    lumaHist: new Float32Array(TONE_HIST_BINS).fill(1 / TONE_HIST_BINS),
+    midMean: [0.5, 0.5, 0.5],
     ...overrides,
   };
 }

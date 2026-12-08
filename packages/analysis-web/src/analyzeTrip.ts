@@ -23,8 +23,8 @@
  *   The cache is read with the *expected* identities before any model loads, so a fully cached
  *   trip starts no worker at all. Never cached: ML-null features under a real embedding identity
  *   (produced after a mid-run degrade) and `faces = null` under a real face identity (tier-2
- *   fields are dropped, so the next run re-runs tier 2). A cached photo without tier 2 re-runs only
- *   tier 2. Writes stop on cancel (`putFeatures` takes no signal).
+ *   fields are dropped, so the next run re-runs tier 2). A cached photo without tier 2 — or without
+ *   `tone`, cached before prd 3.20.1 — re-runs only tier 2. Writes stop on cancel (`putFeatures` takes no signal).
  * - **Resources** (prd 3.13): all services are created per run and disposed when it ends — on
  *   success, error and cancel (workers terminated, HEIC decoder disposed); every bitmap has one
  *   owner and is closed on every path.
@@ -73,7 +73,7 @@ export type MetricsService = {
   readonly size: number;
   /** dHash + hist (prd 3.2.1). Takes ownership of `bitmap`. */
   tier1(bitmap: ImageBitmap, signal: AbortSignal): Promise<Tier1Metrics>;
-  /** Sharpness, exposure, colorfulness (prd 3.2.2). Takes ownership of `bitmap`. */
+  /** Sharpness, exposure, colorfulness, tone (prd 3.2.2, 3.20.1). Takes ownership of `bitmap`. */
   tier2(bitmap: ImageBitmap, signal: AbortSignal): Promise<Tier2Metrics>;
   /** Terminates the workers. Idempotent. */
   dispose(): void;
@@ -173,14 +173,17 @@ function needsTier2(item: MediaItem): item is PhotoItem {
 type Work = 'none' | 'tier1' | 'tier2';
 
 /**
- * Work left for an item given its cached features. Tier 2 counts as done when `sharpness` and
- * `sharpnessTileMax` are set (the metrics always produce both, prd 3.15.1) and, under a real face
- * identity, `faces` is set too.
+ * Work left for an item given its cached features. Tier 2 counts as done when `sharpness`,
+ * `sharpnessTileMax` and `tone` are set (the metrics always produce all three, prd 3.15.1,
+ * 3.20.1: a record cached before `tone` existed re-runs only tier 2) and, under a real face
+ * identity, `faces` is set too. Items that never get tier 2 (tier-1 junk, videos) are done after
+ * tier 1, so their `tone = null` never triggers a re-run.
  */
 function workFor(item: MediaItem, cached: ItemFeatures | undefined, ids: ModelIdentities): Work {
   if (cached === undefined) return 'tier1';
   if (!needsTier2(item)) return 'none';
   if (cached.sharpness === null || cached.sharpnessTileMax === null) return 'tier2';
+  if (cached.tone === undefined || cached.tone === null) return 'tier2';
   return ids.faces !== null && cached.faces === null ? 'tier2' : 'none';
 }
 
@@ -195,6 +198,7 @@ function cacheRecord(features: ItemFeatures, ids: ModelIdentities): ItemFeatures
       exposure: null,
       colorfulness: null,
       faces: null,
+      tone: null,
     };
   }
   return features;
@@ -378,10 +382,11 @@ async function tier1Features(ctx: Ctx, bitmap: ImageBitmap): Promise<ItemFeature
     exposure: null,
     colorfulness: null,
     faces: null,
+    tone: null, // prd 3.20.1: set by tier 2; stays null for items without tier 2
   };
 }
 
-/** Tier-2 features of the 512 image (prd 3.2.2). Takes ownership of `bitmap`. */
+/** Tier-2 features of the 512 image (prd 3.2.2, 3.20.1 tone). Takes ownership of `bitmap`. */
 async function tier2Features(
   ctx: Ctx,
   base: ItemFeatures,

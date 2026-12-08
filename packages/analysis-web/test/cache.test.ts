@@ -7,6 +7,7 @@ import {
   HIST_BINS,
   type ItemFeatures,
   type PlanOverrides,
+  TONE_HIST_BINS,
 } from '@trip-pack/core';
 import type * as IdbModule from 'idb';
 import { openDB } from 'idb';
@@ -20,7 +21,7 @@ import {
   openAnalysisCache,
   tripKeyInput,
 } from '../src/cache';
-import { DHASH_MAX, hist, tier1, tier2 } from './factories';
+import { DHASH_MAX, hist, tier1, tier2, tone } from './factories';
 
 /** When set, the mocked `openDB` reports the open as blocked by another connection. */
 const idbMock = vi.hoisted(() => ({ fireBlocked: false }));
@@ -111,6 +112,63 @@ describe('openAnalysisCache features', () => {
 
     expect(read).toEqual(features);
     expect(read?.hist).toBeInstanceOf(Float32Array);
+  });
+
+  it('round-trips tone (Float32Array luma histogram, midMean) when stored (prd 3.20.1)', async () => {
+    const cache = await open({ dbName: uniqueDbName() });
+    const features = tier2({ tone: tone(3) });
+    await cache.putFeatures([{ itemId: 'a', features }]);
+
+    const read = (await cache.getFeatures(['a'])).get('a');
+
+    expect(read?.tone).toEqual(tone(3));
+    expect(read?.tone?.lumaHist).toBeInstanceOf(Float32Array);
+  });
+
+  it('round-trips a null tone when an item without tier 2 is stored (prd 3.20.1)', async () => {
+    const cache = await open({ dbName: uniqueDbName() });
+    await cache.putFeatures([{ itemId: 'a', features: tier1({ tone: null }) }]);
+
+    const read = (await cache.getFeatures(['a'])).get('a');
+
+    expect(read?.tone).toBeNull();
+  });
+
+  it('reads a record without tone with the key absent when it was cached before tone existed', async () => {
+    // prd 3.20.1: optional field, analysisVersion unchanged
+    const { tone: _tone, ...old } = tier2();
+    const cache = await open({ dbName: uniqueDbName() });
+    await cache.putFeatures([{ itemId: 'a', features: old }]);
+
+    const read = (await cache.getFeatures(['a'])).get('a');
+
+    expect(read).toBeDefined();
+    expect(read !== undefined && 'tone' in read).toBe(false);
+  });
+
+  it('stores a compact copy when the tone histogram is a view over a larger buffer', async () => {
+    const cache = await open({ dbName: uniqueDbName() });
+    const big = new Float32Array(TONE_HIST_BINS * 2);
+    big.set(tone(2).lumaHist, TONE_HIST_BINS);
+    const view = big.subarray(TONE_HIST_BINS);
+    await cache.putFeatures([
+      { itemId: 'a', features: tier2({ tone: { ...tone(2), lumaHist: view } }) },
+    ]);
+
+    const read = (await cache.getFeatures(['a'])).get('a');
+
+    expect(read?.tone?.lumaHist.buffer.byteLength).toBe(TONE_HIST_BINS * 4);
+    expect(Array.from(read?.tone?.lumaHist ?? [])).toEqual(Array.from(tone(2).lumaHist));
+  });
+
+  it('treats a stored record as missing when its tone histogram has the wrong length', async () => {
+    const cache = await open({ dbName: uniqueDbName() });
+    const bad = tier2({ tone: { ...tone(), lumaHist: new Float32Array(32) } });
+    await cache.putFeatures([{ itemId: 'a', features: bad }]);
+
+    const read = await cache.getFeatures(['a']);
+
+    expect(read.size).toBe(0);
   });
 
   it('round-trips nulls when only tier-1 features without a model are stored', async () => {

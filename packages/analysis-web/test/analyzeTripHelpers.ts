@@ -8,6 +8,8 @@ import {
   HIST_BINS,
   type MediaItem,
   type PhotoItem,
+  type Tone,
+  TONE_HIST_BINS,
   type VideoItem,
 } from '@trip-pack/core';
 
@@ -171,6 +173,12 @@ function fakeDecoder(script: Script, calls: Calls): AnalysisDecoder {
   };
 }
 
+/** Tone the fake metrics service returns for every tier-2 image (prd 3.20.1). */
+export const TONE: Tone = {
+  lumaHist: new Float32Array(TONE_HIST_BINS).fill(1 / TONE_HIST_BINS),
+  midMean: [0.5, 0.45, 0.4],
+};
+
 /** dHash derived from the item id so different items differ. */
 function hashOf(itemId: string): bigint {
   let h = 0n;
@@ -198,6 +206,7 @@ function fakeMetrics(script: Script, calls: Calls, size: number): MetricsService
         sharpnessTileMax: 300,
         exposure: 0.6,
         colorfulness: 0.3,
+        tone: TONE,
       })),
     dispose: () => calls.disposed.push('metrics'),
   };

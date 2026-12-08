@@ -1,4 +1,4 @@
-import { AppError, HIST_BINS } from '@trip-pack/core';
+import { AppError, HIST_BINS, LUMA_WEIGHTS, TONE_HIST_BINS } from '@trip-pack/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -10,12 +10,18 @@ import {
   dHash,
   exposure,
   hist64,
+  LUMA_B,
+  LUMA_G,
+  LUMA_R,
   type RgbaImage,
   sharpness,
   SHARPNESS_TILE_GRID,
   sharpnessTileMax,
   tier1Metrics,
   tier2Metrics,
+  tone,
+  TONE_MID_LUMA_MAX,
+  TONE_MID_LUMA_MIN,
 } from '../src/metrics';
 
 // --- synthetic images ---
@@ -380,6 +386,101 @@ describe('colorfulness', () => {
   });
 });
 
+// --- tone (prd 3.20.1) ---
+
+/** Rec.709 luma (0..1) of 0..255 sRGB values, with the core weights. */
+const lumaOf = ([r, g, b]: Rgb): number =>
+  (LUMA_WEIGHTS[0] * r + LUMA_WEIGHTS[1] * g + LUMA_WEIGHTS[2] * b) / 255;
+
+describe('tone', () => {
+  // prd 3.20.1: same Rec.709 weights as the core slide color math
+  it('uses the core LUMA_WEIGHTS for every luma metric', () => {
+    expect([LUMA_R, LUMA_G, LUMA_B]).toEqual([...LUMA_WEIGHTS]);
+  });
+
+  // prd 3.20.1
+  it('returns 64 bins that sum to 1 when the image is noisy and colored', () => {
+    const next = rng(4);
+    const img = image(37, 23, () => [next() * 255, next() * 255, next() * 255]);
+
+    const t = tone(img);
+
+    expect(t.lumaHist).toHaveLength(TONE_HIST_BINS);
+    expect(sum(t.lumaHist)).toBeCloseTo(1, 6);
+    for (const v of t.lumaHist) expect(v).toBeGreaterThanOrEqual(0);
+  });
+
+  // prd 3.20.1: bin = min(63, floor(luma · 64)), luma = Rec.709 of sRGB values
+  it('bins a solid color by the Rec.709 luma of its sRGB values', () => {
+    // (255, 0, 0): luma 0.2126 → bin 13; equal-channel sums would give a different bin
+    const red = tone(solid([255, 0, 0])).lumaHist;
+    const green = tone(solid([0, 255, 0])).lumaHist;
+
+    expect(red[Math.floor(lumaOf([255, 0, 0]) * 64)]).toBe(1);
+    expect(red[13]).toBe(1);
+    expect(green[Math.floor(0.7152 * 64)]).toBe(1);
+  });
+
+  // prd 3.20.1
+  it('puts black into bin 0 and white into bin 63 when the image is half black half white', () => {
+    const img = image(10, 10, (x) => (x < 5 ? [0, 0, 0] : [255, 255, 255]));
+
+    const h = tone(img).lumaHist;
+
+    expect([h[0], h[63]]).toEqual([0.5, 0.5]);
+  });
+
+  // prd 3.20.1
+  it('averages only pixels with luma in [0.1, 0.9] when computing midMean', () => {
+    // black (luma 0) and white (1) are excluded; (200, 100, 50) has luma ≈ 0.47
+    const img = image(3, 1, (x) =>
+      x === 0 ? [0, 0, 0] : x === 1 ? [255, 255, 255] : [200, 100, 50],
+    );
+
+    const { midMean } = tone(img);
+
+    expect(midMean[0]).toBeCloseTo(200 / 255, 6);
+    expect(midMean[1]).toBeCloseTo(100 / 255, 6);
+    expect(midMean[2]).toBeCloseTo(50 / 255, 6);
+  });
+
+  // prd 3.20.1: [0.1, 0.9] is inclusive
+  it('includes pixels on the 0.1 and 0.9 luma edges and excludes pixels just outside', () => {
+    const inLow = 26; // luma 26/255 ≈ 0.102 ≥ 0.1
+    const outLow = 25; // ≈ 0.098 < 0.1
+    const inHigh = 229; // ≈ 0.898 ≤ 0.9
+    const outHigh = 230; // ≈ 0.902 > 0.9
+    const img = image(4, 1, (x) => {
+      const v = [inLow, outLow, inHigh, outHigh][x] ?? 0;
+      return [v, v, v];
+    });
+
+    const { midMean } = tone(img);
+
+    expect(midMean[0]).toBeCloseTo((inLow + inHigh) / 2 / 255, 6);
+    expect(TONE_MID_LUMA_MIN).toBe(0.1);
+    expect(TONE_MID_LUMA_MAX).toBe(0.9);
+  });
+
+  // prd 3.20.1: "all pixels when none"
+  it('averages all pixels when no pixel has a mid-tone luma', () => {
+    const img = image(4, 1, (x) => (x < 2 ? [10, 0, 0] : [255, 255, 240]));
+
+    const { midMean } = tone(img);
+
+    expect(midMean[0]).toBeCloseTo((10 + 10 + 255 + 255) / 4 / 255, 6);
+    expect(midMean[1]).toBeCloseTo((255 + 255) / 4 / 255, 6);
+    expect(midMean[2]).toBeCloseTo((240 + 240) / 4 / 255, 6);
+  });
+
+  it('throws E_INTERNAL when the image is malformed', () => {
+    expectAppError(
+      () => tone({ data: new Uint8ClampedArray(5), width: 2, height: 2 }),
+      'E_INTERNAL',
+    );
+  });
+});
+
 // --- combined + ranges ---
 
 describe('tier1Metrics', () => {
@@ -405,6 +506,7 @@ describe('tier2Metrics', () => {
       sharpnessTileMax: sharpnessTileMax(img),
       exposure: exposure(img),
       colorfulness: colorfulness(img),
+      tone: tone(img),
     });
   });
 
