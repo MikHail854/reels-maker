@@ -242,7 +242,7 @@ window.REPORT_DATA = {
       id: "TP-MVP1.7",
       title: "Trip Pack — MVP-1.7 auto-enhance, one style per carousel (prd 3.20-3.21)",
       titleRu: "Версия 1.7: автоулучшение фото и единый стиль",
-      status: "in_progress",
+      status: "blocked",
       startDate: "2026-12-08",
       stages: [
         { title: "Данные о свете и цвете + фильтр дат", taskIds: [47, 51], note: "Для каждого фото считается, где тени и света и какой баланс белого; фильтр дат уезжает в «Дополнительно»." },
@@ -255,7 +255,7 @@ window.REPORT_DATA = {
         { id: 48, name: "core: enhance + harmonize + overrides", title: "Подбор коррекции и единый стиль", what: "Для каждого слайда подбираются уровни, яркость, тени, света, контраст, баланс белого и сочность, а слайды карусели подтягиваются друг к другу.", status: "done", progress: 100, notes: "Wave 32. prd 3.20.2-5. Harmonize contrast sign fixed in prd (std* - std_i). Code/test review APPROVED iter 1.", updatedAt: "2026-12-09T03:00:00" },
         { id: 49, name: "render: enhance shader", title: "Применение коррекции к картинке", what: "Коррекция рисуется тем же движком, что и слайды: превью и сохранённые JPEG совпадают.", status: "done", progress: 100, notes: "Wave 33. prd 3.20.6. GPU cost ~2%; SwiftShader +36% (no-GPU deviation). Code/test review APPROVED iter 1.", updatedAt: "2026-12-08T23:50:00" },
         { id: 50, name: "web: enhance UI", title: "Кнопки «Автоулучшение» и «До/после»", what: "Включить/выключить улучшение для всей поездки, карусели или одного фото, регулировать силу и сравнить «до/после».", status: "done", progress: 100, notes: "Wave 33. prd 3.20.5, 3.20.7. Code review APPROVED iter 1 (+ fixes), test review APPROVED iter 1.", updatedAt: "2026-12-08T23:50:00" },
-        { id: 52, name: "eval: before/after on trips A, B, C", title: "Проверка на ваших поездках", what: "Листы «до/после» и замеры: ничего не выгорает, карусели ровнее по свету и цвету; ваш просмотр.", status: "in_progress", progress: 50, now: "Готовятся листы «до/после».", notes: "Wave 34. prd 3.20.8. Owner gate.", updatedAt: "2026-12-08T23:50:00" }
+        { id: 52, name: "eval: before/after on trips A, B, C", title: "Проверка на ваших поездках", what: "Листы «до/после» и замеры: ничего не выгорает, карусели ровнее по свету и цвету; ваш просмотр.", status: "blocked", progress: 70, now: "Отложено: одно правило на все кадры часть фото улучшает, а часть портит. Автоулучшение скрыто; вернёмся к варианту, который подстраивается под сцену и проверяется по вашей разметке «лучше/хуже».", notes: "Wave 34. prd 3.20.8 fails on A/B/C: WB 2.4x weak (sRGB-vs-linear spec mismatch), clipping from gamma 1.4 + levels P0.5. Proposed: WB in sRGB terms, levels P0.1/P99.9, gamma max 1.2. Owner gate.", updatedAt: "2026-12-08T23:50:00" }
       ]
     }
   ]

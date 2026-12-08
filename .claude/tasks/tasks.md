@@ -577,13 +577,19 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done (2026-12-09):** code review APPROVED iter 1 (+ fixes: viewer source cache released on close and screen-size only, zoomed before/after renders kept, HoldButton AT click + hint, plain fallback), test review APPROVED iter 1. Interpretations: photo switch back to inherited value deletes the entry; strength slider stays enabled when the trip switch is off. **Deferred:** browser tests for HoldButton (blur, pointercancel) and mediaService caches (eviction close, dispose → E_CANCELLED).
 
 ## Task 52: eval — before/after on trips A, B, C
-**Status:** IN_PROGRESS
+**Status:** PARKED
 **Depends on:** Task 50
 **Files:**
 - EDIT: `apps/web/e2e/eval.spec.ts` / debug mode — before/after contact sheets + metrics
 - EDIT: `docs/eval.md`, `docs/perf.md` — rows
 **Done when:** prd 3.20.8 checks recorded; owner gate (eye-check), tuned constants recorded in prd 3.20.
 **Checks to include:** local-tone halos around hard edges at strong shadows/highlights (prd formula has no edge-aware base; fix options: lower caps, larger σ, edge-aware base); SwiftShader +36 % acknowledged; vibrance cap 0.3 never binds (max 0.24).
+**Parked (2026-12-09) — resume notes.** Eval tooling + results are on branch `wip/enhance-eval` (commit d54d81a, NOT reviewed):
+`apps/web/src/debug/{enhanceEval,enhanceMetrics}.ts`, `window.__tripPackDebugEnhance`, `EVAL_ENHANCE=1` in `eval.spec.ts`, `docs/eval.md` § "Auto-enhance before/after (T52)" (numbers, worst offenders, diagnosis); sheets in `fixtures/private/eval/{kemer,osaka,astana}/enhance/` (local only).
+Result: prd 3.20.8 failed on all three trips (clipped rule 72–78 % of slides; luma spread drop ≥ 30 % in 64–90 % of carousels; temperature only 18–30 %). Owner verdict: "some frames better, some worse — one rule can't fit all frames".
+Known causes: (1) spec bug — core computes WB/temperature on sRGB means, shader applies gains in linear light → WB ≈ 2.4× weaker; (2) darkening gamma up to 1.4 + levels P0.5/P99.5 + shadows lift → crushed shadows, halos (darken-then-lift).
+Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app/features.ts`); T47–T50 code stays built and tested (`tone` features keep being cached).
+**Resume plan (agreed direction, not yet approved as tasks):** 1) labelling page: per slide before/after + «лучше / хуже / одинаково» (owner, ~10 min per trip) → ground truth; 2) adaptive enhance: scene type from zero-shot/subject (night, sunset/golden, snow/beach/sky, backlit/silhouette, interior, food), face-based exposure (face boxes exist), per-photo strength by need, do-no-harm candidate selection (identity / soft / full, reject clipping/crushed shadows/halos/skin damage; optionally aesthetic score), WB in sRGB terms; gentler harmonization only where it does not hurt a slide; 3) acceptance on labels: «хуже» ≤ 5 % slides, «лучше» ≥ 50 %. Start by cherry-picking/merging `wip/enhance-eval` after review.
 
 ---
 
@@ -641,5 +647,5 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 48 | core: enhance + harmonize | MVP-1.7 | 32 | DONE | 100% |
 | 49 | render: enhance shader | MVP-1.7 | 33 | DONE | 100% |
 | 50 | web: enhance UI | MVP-1.7 | 33 | DONE | 100% |
-| 52 | eval: before/after | MVP-1.7 | 34 | IN_PROGRESS | 50% |
+| 52 | eval: before/after | MVP-1.7 | 34 | PARKED | 70% |
 | | **TOTAL** | | | | **97%** |

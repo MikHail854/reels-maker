@@ -495,6 +495,10 @@ Owner request (2026-12-08): slides can be removed and replaced, but not added; t
    dropped as before).
 
 ### 3.20 Auto-enhance and one style per carousel (MVP-1.7)
+**Status (2026-12-09): PARKED.** Implemented (T47–T50) but hidden by the web flag `FEATURES.autoEnhance = false` (slides use the
+identity color). The T52 eval failed and the owner rejected one global rule; the redesign direction (scene-adaptive, face-based,
+do-no-harm, accepted on owner labels) and the known spec bug (WB computed in sRGB, applied in linear) are in `tasks.md` Task 52.
+
 Owner request (2026-12-08): photos need automatic light/shadows/contrast/white-balance correction so slides look finished and a
 carousel looks like one set; the user must be able to apply and undo it. Today (3.8.6) only a narrow gray-world WB (±8 %) and an
 exposure gain (0.8–1.25) from the 4×4×4 histogram are applied, always on. Owner decisions: on by default; on/off per trip,
