@@ -239,15 +239,16 @@ describe('tripPlanSchema — request echo', () => {
 });
 
 describe('tripPlanSchema — carousels', () => {
-  // prd 2.3
-  it('rejects the plan when a carousel has more slides than carouselSize', () => {
+  // prd 3.19.2: user-added slides may grow a carousel beyond carouselSize
+  it('accepts a chapter carousel when it has more slides than carouselSize', () => {
     const plan = makePlan({ carouselSize: 3 });
 
-    expect(planIssues(plan)).toEqual(['carousel slides must not exceed carouselSize']);
+    expect(firstChapter(plan).carousel?.slides.length).toBeGreaterThan(3);
+    expect(planIssues(plan)).toEqual([]);
   });
 
-  // prd 2.3
-  it('rejects the plan when the summary has more slides than carouselSize', () => {
+  // prd 3.19.2
+  it('accepts the summary when it has more slides than carouselSize', () => {
     const base = makePlan({
       carouselSize: 3,
       chapters: [makeChapter(1, { photoCount: 3 }), makeChapter(2, { photoCount: 3 })],
@@ -255,7 +256,29 @@ describe('tripPlanSchema — carousels', () => {
     const carousel = makeCarousel(['ch1-p1', 'ch1-p2', 'ch2-p1', 'ch2-p2']);
     const plan = { ...base, summary: { title: 'Trip summary', carousel, alternates: [] } };
 
-    expect(planIssues(plan)).toEqual(['carousel slides must not exceed carouselSize']);
+    expect(planIssues(plan)).toEqual([]);
+  });
+
+  // prd 3.19.2: CAROUSEL_SIZE_MAX = 20
+  it('rejects the plan when a carousel has more than 20 slides', () => {
+    const chapter = makeChapter(1, { photoCount: 21 });
+    const plan = withChapter(makePlan({ carouselSize: 20 }), 0, {
+      ...chapter,
+      carousel: makeCarousel(chapter.itemIds),
+    });
+
+    expect(planIssueKeys(plan)).toEqual(['chapters.0.carousel.slides: too_big']);
+  });
+
+  // prd 3.19.2
+  it('accepts a carousel when it has exactly 20 slides', () => {
+    const chapter = makeChapter(1, { photoCount: 20 });
+    const plan = withChapter(makePlan({ carouselSize: 3 }), 0, {
+      ...chapter,
+      carousel: makeCarousel(chapter.itemIds),
+    });
+
+    expect(planIssueKeys(plan)).toEqual([]);
   });
 
   // prd 2.3
@@ -293,8 +316,8 @@ describe('tripPlanSchema — carousels', () => {
     expect(planIssues(plan)).toContain('carousel slide itemIds must be unique');
   });
 
-  // prd 2.3
-  it('rejects the plan when a chapter slide is not a kept photo of that chapter', () => {
+  // prd 3.19.2: a user-added slide may be a kept photo of another chapter
+  it('accepts a chapter slide when it is a kept photo of another chapter', () => {
     const plan = withChapter(makePlan(), 0, {
       carousel: {
         coverOptions: [],
@@ -303,7 +326,21 @@ describe('tripPlanSchema — carousels', () => {
       },
     });
 
-    expect(planIssues(plan)).toContain('carousel slide must be a kept photo of its chapter');
+    expect(planIssues(plan)).toEqual([]);
+  });
+
+  // prd 2.3, prd 3.19.2
+  it('rejects the plan when a chapter slide is not a kept photo of any chapter', () => {
+    const plan = withChapter(makePlan(), 0, {
+      carousel: {
+        coverOptions: [],
+        coverId: 'ch1-p1',
+        slides: [makeSlide('ch1-p1'), makeSlide('ghost')],
+      },
+    });
+
+    expect(planIssueKeys(plan)).toEqual(['chapters.0.carousel.slides.1: custom']);
+    expect(planIssues(plan)).toEqual(['carousel slide must be a kept photo of some chapter']);
   });
 
   // prd 2.3: videos are never carousel slides
@@ -314,7 +351,7 @@ describe('tripPlanSchema — carousels', () => {
       carousel: makeCarousel(['ch1-p1', 'ch1-v1']),
     });
 
-    expect(planIssues(plan)).toEqual(['carousel slide must be a kept photo of its chapter']);
+    expect(planIssues(plan)).toEqual(['carousel slide must be a kept photo of some chapter']);
   });
 
   // prd 3.7.5
@@ -666,6 +703,7 @@ describe('planOverridesSchema', () => {
         'chapter-1': {
           slideOrder: ['b', 'a', 'c'],
           removed: ['d'],
+          added: ['g'],
           replaced: { e: 'f' },
           coverId: 'b',
           modes: { a: 'fit', b: 'crop' },
@@ -699,6 +737,59 @@ describe('planOverridesSchema', () => {
     const overrides = makeOverrides({ carousels: { 'chapter-1': { removed: ['a', 'a'] } } });
 
     expect(overrideIssues(overrides)).toEqual(['removed ids must be unique']);
+  });
+
+  // prd 3.19.1: overrides persisted before `added` existed
+  it('accepts a carousel override when it has no added field', () => {
+    const overrides = {
+      version: 1,
+      carousels: { 'chapter-1': { removed: ['a'], replaced: { b: 'c' }, title: 'Old town' } },
+      restored: [],
+      clearedSuspects: [],
+      confirmedSuspects: [],
+    };
+
+    expect(parsePlanOverrides(overrides).carousels['chapter-1']?.added).toBeUndefined();
+  });
+
+  // prd 3.19.1
+  it('rejects overrides when added repeats an id', () => {
+    const overrides = makeOverrides({ carousels: { 'chapter-1': { added: ['a', 'b', 'a'] } } });
+
+    expect(issueKeys(planOverridesSchema, overrides)).toEqual([
+      'carousels.chapter-1.added.2: custom',
+    ]);
+    expect(overrideIssues(overrides)).toEqual(['added ids must be unique']);
+  });
+
+  // prd 3.19.1
+  it('rejects overrides when an added id is also removed', () => {
+    const overrides = makeOverrides({
+      carousels: { summary: { removed: ['a'], added: ['b', 'a'] } },
+    });
+
+    expect(issueKeys(planOverridesSchema, overrides)).toEqual([
+      'carousels.summary.added.1: custom',
+    ]);
+    expect(overrideIssues(overrides)).toEqual(['added id must not be removed']);
+  });
+
+  // prd 3.19.1
+  it('rejects overrides when an added id is a replaced target', () => {
+    const overrides = makeOverrides({
+      carousels: { 'chapter-1': { replaced: { a: 'b' }, added: ['b'] } },
+    });
+
+    expect(overrideIssues(overrides)).toEqual(['added id must not be a replaced target']);
+  });
+
+  // prd 3.19.1: only replaced targets (values) are forbidden, not the replaced slides (keys)
+  it('accepts overrides when an added id is a replaced source', () => {
+    const overrides = makeOverrides({
+      carousels: { 'chapter-1': { replaced: { a: 'b' }, added: ['a'] } },
+    });
+
+    expect(overrideIssues(overrides)).toEqual([]);
   });
 
   // prd 2.3

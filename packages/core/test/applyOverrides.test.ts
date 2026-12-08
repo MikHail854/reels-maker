@@ -329,6 +329,174 @@ describe('applyOverrides — summary edits', () => {
   });
 });
 
+describe('applyOverrides — added slides', () => {
+  /** Kept photos of chapter `index` that are neither slides nor suspects of the plan. */
+  function spare(t: Trip, index: number): string[] {
+    const chapter = chapterAt(t.plan, index);
+    const taken = new Set([...slideIds(chapter), ...t.plan.suspects.map((s) => s.itemId)]);
+    return chapter.itemIds.filter((id) => !taken.has(id));
+  }
+
+  // prd 3.19.2, prd 3.8
+  it('appends added photos in list order with automatic framing', () => {
+    const t = trip();
+    const before = slideIds(chapterAt(t.plan, 0));
+    const [x, y] = spare(t, 0) as [string, string];
+
+    const after = editChapter(t, 0, { added: [y, x] });
+
+    expect(slideIds(after)).toEqual([...before, y, x]);
+    expect(after.carousel?.slides[3]?.mode).toBe('crop');
+    expect(after.carousel?.slides[3]?.crop.w).toBeCloseTo(0.6); // 4000×3000 source
+  });
+
+  // prd 3.19.2
+  it('removes an added photo from the alternates', () => {
+    const t = trip();
+    const alt = chapterAt(t.plan, 0).alternates[0] ?? '';
+
+    const after = editChapter(t, 0, { added: [alt] });
+
+    expect(slideIds(after)).toContain(alt);
+    expect(after.alternates).not.toContain(alt);
+  });
+
+  // prd 3.19.2, prd 3.7.0
+  it('skips an existing slide, a non-photo id, an excluded photo and an uncleared suspect', () => {
+    const t = trip(6, { suspect: true, blurry: true });
+    const before = chapterAt(t.plan, 0);
+    const slide = slideIds(before)[1] ?? '';
+    const suspect = t.plan.suspects[0]?.itemId ?? '';
+    const blurry = t.plan.excluded.find((e) => e.reason === 'blurry')?.itemId ?? '';
+
+    expect(suspect).not.toBe('');
+    expect(blurry).not.toBe('');
+    for (const id of [slide, 'missing', blurry, suspect]) {
+      expect(editChapter(t, 0, { added: [id] })).toEqual(before);
+    }
+  });
+
+  // prd 3.19.2
+  it('skips a kept photo that is not among the items', () => {
+    const t = trip();
+    const [x] = spare(t, 0) as [string];
+    const items = t.items.filter((i) => i.id !== x);
+    const chapter = chapterAt(t.plan, 0);
+    const overrides = makeOverrides({ carousels: { [chapter.id]: { added: [x] } } });
+
+    const after = chapterAt(applyOverrides(t.plan, overrides, items).plan, 0);
+
+    expect(after).toEqual(chapter);
+  });
+
+  // prd 3.19.2
+  it('accepts a kept photo of another chapter and leaves it in its own chapter', () => {
+    const t = trip();
+    const [foreign] = spare(t, 1) as [string];
+    const id = chapterAt(t.plan, 0).id;
+    const overrides = makeOverrides({ carousels: { [id]: { added: [foreign] } } });
+
+    const plan = applyOverrides(t.plan, overrides, t.items).plan;
+
+    expect(slideIds(chapterAt(plan, 0))).toContain(foreign);
+    expect(chapterAt(plan, 0).itemIds).toEqual(chapterAt(t.plan, 0).itemIds);
+    expect(chapterAt(plan, 1).itemIds).toEqual(chapterAt(t.plan, 1).itemIds);
+    expect(chapterAt(plan, 0).alternates).not.toContain(foreign);
+    expect(chapterAt(plan, 1).alternates).toEqual(chapterAt(t.plan, 1).alternates);
+  });
+
+  // prd 3.19.2: CAROUSEL_SIZE_MAX = 20
+  it('stops adding when the carousel reaches 20 slides', () => {
+    const t = trip(15);
+    const candidates = [...spare(t, 0), ...spare(t, 1)];
+
+    const after = editChapter(t, 0, { added: candidates });
+
+    expect(candidates.length).toBeGreaterThan(17);
+    expect(slideIds(after)).toHaveLength(20);
+    expect(slideIds(after).slice(3)).toEqual(candidates.slice(0, 17));
+  });
+
+  // prd 3.19.2: added → slide order → cover → mode
+  it('applies slideOrder, coverId and modes to added slides', () => {
+    const t = trip();
+    const [a, b, c] = slideIds(chapterAt(t.plan, 0));
+    const [x, y] = spare(t, 0) as [string, string];
+
+    const after = editChapter(t, 0, {
+      added: [x, y],
+      slideOrder: [y, a ?? ''],
+      coverId: x,
+      modes: { [x]: 'fit' },
+    });
+
+    expect(slideIds(after)).toEqual([x, y, a, b, c]);
+    expect(after.carousel?.coverId).toBe(x);
+    expect(after.carousel?.slides[0]).toMatchObject({ mode: 'fit', crop: FULL_FRAME });
+  });
+
+  // prd 3.19.2, prd 3.6.5
+  it('ignores added photos for a chapter without a carousel', () => {
+    const t = trip(2);
+    const before = chapterAt(t.plan, 0);
+
+    const after = editChapter(t, 0, { title: 'Вечер', added: [...before.itemIds] });
+
+    expect(after).toEqual({ ...before, title: 'Вечер' });
+  });
+
+  // prd 3.19.2, prd 3.7b
+  it('appends any kept photo to the summary and drops it from the summary alternates', () => {
+    const t = trip();
+    const slides = t.plan.summary?.carousel.slides.map((s) => s.itemId) ?? [];
+    const alt = t.plan.summary?.alternates[0] ?? '';
+    const other = [...spare(t, 0), ...spare(t, 1)].find((id) => !slides.includes(id) && id !== alt);
+
+    const plan = editSummary(t, { added: [alt, other ?? ''] });
+
+    expect(plan.summary?.carousel.slides.map((s) => s.itemId)).toEqual([...slides, alt, other]);
+    expect(plan.summary?.alternates).not.toContain(alt);
+  });
+
+  // prd 3.19.2, prd 3.7b.3
+  it('skips an uncleared suspect for the summary', () => {
+    const t = trip(6, { suspect: true });
+    const suspect = t.plan.suspects[0]?.itemId ?? '';
+
+    expect(editSummary(t, { added: [suspect] }).summary).toEqual(t.plan.summary);
+  });
+
+  // prd 3.19.5
+  it('keeps added photos when the plan is rebuilt with a new seed', () => {
+    const first = trip(6, { seed: 1 });
+    resetFactories();
+    const second = trip(6, { seed: 2 });
+    const id = chapterAt(first.plan, 0).id;
+    const [foreign] = spare(first, 1) as [string];
+    const overrides = makeOverrides({ carousels: { [id]: { added: [foreign] } } });
+
+    const rebuilt = chapterAt(applyOverrides(second.plan, overrides, second.items).plan, 0);
+
+    expect(rebuilt.id).toBe(id);
+    expect(slideIds(rebuilt)).toContain(foreign);
+  });
+
+  // prd 3.19.5
+  it('skips an added photo that is no longer kept after a rebuild', () => {
+    const first = trip(6);
+    resetFactories();
+    const second = trip(6, { blurry: true });
+    const blurry = second.plan.excluded.find((e) => e.reason === 'blurry')?.itemId ?? '';
+    const chapter = chapterAt(second.plan, 0);
+    const overrides = makeOverrides({ carousels: { [chapter.id]: { added: [blurry] } } });
+
+    const rebuilt = chapterAt(applyOverrides(second.plan, overrides, second.items).plan, 0);
+
+    expect(chapterAt(first.plan, 1).itemIds).toContain(blurry);
+    expect(rebuilt).toEqual(chapter);
+  });
+});
+
 describe('applyOverrides — export exclusion and regeneration', () => {
   // prd 3.11.1, prd 3.11.2
   it('lists carousels excluded from export, summary first, ignoring unknown keys', () => {

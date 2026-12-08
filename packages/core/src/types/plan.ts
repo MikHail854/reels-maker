@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  CAROUSEL_SIZE_MAX,
   COVER_OPTIONS_MAX,
   EXPOSURE_GAIN_MAX,
   EXPOSURE_GAIN_MIN,
@@ -75,7 +76,9 @@ export const slideSchema = z
   });
 
 /**
- * Carousel (prd 2.3): `slides[0]` is the cover, so `coverId === slides[0].itemId`; ids unique.
+ * Carousel (prd 2.3): `slides[0]` is the cover, so `coverId === slides[0].itemId`; ids unique;
+ * at most {@link CAROUSEL_SIZE_MAX} slides (generated carousels stay ≤ `carouselSize`, user
+ * `added` slides may grow it up to the maximum, prd 3.19.2).
  * `coverOptions` (prd 3.16.7) = the first ≤ {@link COVER_OPTIONS_MAX} slide ids of the automatic
  * order, unique, default `[]` (older persisted shapes parse). They are not required to be current
  * slides: user overrides may remove slides, and the UI filters the options.
@@ -83,7 +86,7 @@ export const slideSchema = z
 export const carouselSchema = z
   .object({
     coverId: itemIdSchema,
-    slides: z.array(slideSchema).min(1),
+    slides: z.array(slideSchema).min(1).max(CAROUSEL_SIZE_MAX), // prd 3.19.2
     coverOptions: z.array(itemIdSchema).max(COVER_OPTIONS_MAX).default([]),
   })
   .superRefine((c, ctx) => {
@@ -125,8 +128,10 @@ export const placeSchema = z
 
 /**
  * Chapter (prd 2.3, prd 3.6). `itemIds` = kept photos, `videoIds` = kept videos — disjoint, both
- * chronological, together non-empty; `dateFrom`/`dateTo` are epoch ms. Carousel slides come from
- * `itemIds` only (videos are never slides); `alternates` (prd 3.7.5) never repeat a carousel slide.
+ * chronological, together non-empty; `dateFrom`/`dateTo` are epoch ms. Carousel slides are kept
+ * photos (videos are never slides): generated slides come from `itemIds`, user-added slides
+ * (prd 3.19.2) may be kept photos of another chapter — checked at plan level;
+ * `alternates` (prd 3.7.5) never repeat a carousel slide.
  */
 export const chapterSchema = z
   .object({
@@ -173,16 +178,7 @@ export const chapterSchema = z
         });
       }
     });
-    if (ch.carousel !== null) {
-      addSubsetIssues(
-        ch.carousel.slides.map((s) => s.itemId),
-        photoIds,
-        ctx,
-        ['carousel', 'slides'],
-        'carousel slide must be a kept photo of its chapter',
-      );
-      addAlternateIssues(ch.alternates, ch.carousel, ctx);
-    }
+    if (ch.carousel !== null) addAlternateIssues(ch.alternates, ch.carousel, ctx);
   });
 
 /**
@@ -247,13 +243,14 @@ const tripPlanObjectSchema = z.object({
 /**
  * TripPlan — the central contract core → UI → export (prd 2.3). Cross-field invariants:
  * chapter ids unique and not `"summary"`; chapters chronological; an item belongs to one chapter;
- * slides ≤ `carouselSize`; summary slides and alternates are kept photos of some chapter; a summary exists only
+ * chapter and summary slides are kept photos of some chapter (a chapter slide of another chapter
+ * is a user-added slide, prd 3.19.2); summary alternates are kept photos; a summary exists only
  * with ≥ 2 chapter carousels (prd 3.7b.1); an item is never both kept and excluded; excluded and
  * undated ids are unique; suspects are unique kept photos and never a slide (prd 3.3.6).
  */
 export const tripPlanSchema = tripPlanObjectSchema.superRefine((plan, ctx) => {
   checkChapters(plan.chapters, ctx);
-  checkCarouselSizes(plan, ctx);
+  checkChapterSlides(plan, ctx);
   checkSummary(plan, ctx);
   checkExcluded(plan, ctx);
   checkSuspects(plan, ctx);
@@ -285,19 +282,23 @@ export type TripPlan = DeepReadonly<z.output<typeof tripPlanSchema>>;
  * ignored on apply (Task 18):
  * - `replaced`: old slide itemId → new itemId (from alternates);
  * - `removed`: slide itemIds dropped from the carousel;
- * - `slideOrder`: desired order of the resulting slide itemIds (after replace/remove);
+ * - `added`: kept photos of the trip appended as slides (prd 3.19.1), unique, neither `removed`
+ *   nor a `replaced` target;
+ * - `slideOrder`: desired order of the resulting slide itemIds (after replace/remove/add);
  * - `coverId`: the chosen cover (moved to slide 0);
  * - `modes`: itemId → forced `crop`/`fit`;
  * - `title`: renamed chapter / summary title;
  * - `excludedFromExport`: the whole carousel is skipped by export.
  *
- * The schema validates shape only. Precedence between fields (e.g. a `coverId` that was also
- * `removed`) and dropping of inconsistent or stale entries are decided by the applier (Task 18).
+ * The schema validates shape and the `added` overlaps (prd 3.19.1) only. Precedence between
+ * fields (e.g. a `coverId` that was also `removed`) and dropping of inconsistent or stale entries
+ * are decided by the applier (Task 18, prd 3.19.2).
  */
 export const carouselOverrideSchema = z
   .object({
     slideOrder: z.array(itemIdSchema).optional(),
     removed: z.array(itemIdSchema).optional(),
+    added: z.array(itemIdSchema).optional(), // prd 3.19.1
     replaced: z.record(itemIdSchema, itemIdSchema).optional(),
     coverId: itemIdSchema.optional(),
     modes: z.record(itemIdSchema, z.enum(SLIDE_MODES)).optional(),
@@ -316,6 +317,7 @@ export const carouselOverrideSchema = z
         });
       }
     }
+    addAddedIssues(o.added ?? [], o.removed ?? [], Object.values(o.replaced ?? {}), ctx);
   });
 
 /**
@@ -419,6 +421,30 @@ function addDuplicateIssues(
   });
 }
 
+/** prd 3.19.1: `added` ids are unique and neither `removed` nor a `replaced` target. */
+function addAddedIssues(
+  added: ReadonlyArray<string>,
+  removed: ReadonlyArray<string>,
+  replacedTargets: ReadonlyArray<string>,
+  ctx: Ctx,
+): void {
+  addDuplicateIssues(added, ctx, ['added'], 'added ids must be unique');
+  const removedIds = new Set(removed);
+  const targets = new Set(replacedTargets);
+  added.forEach((id, i) => {
+    if (removedIds.has(id)) {
+      ctx.addIssue({ code: 'custom', message: 'added id must not be removed', path: ['added', i] });
+    }
+    if (targets.has(id)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'added id must not be a replaced target',
+        path: ['added', i],
+      });
+    }
+  });
+}
+
 function addSubsetIssues(
   ids: ReadonlyArray<string>,
   allowed: ReadonlySet<string>,
@@ -482,16 +508,19 @@ function checkChapters(chapters: RawPlan['chapters'], ctx: Ctx): void {
   });
 }
 
-function checkCarouselSizes(plan: RawPlan, ctx: Ctx): void {
-  const message = 'carousel slides must not exceed carouselSize';
+/** Chapter slides are kept photos of some chapter (own or, when user-added, another; prd 3.19.2). */
+function checkChapterSlides(plan: RawPlan, ctx: Ctx): void {
+  const keptPhotos = new Set(plan.chapters.flatMap((c) => c.itemIds));
   plan.chapters.forEach((chapter, i) => {
-    if (chapter.carousel !== null && chapter.carousel.slides.length > plan.carouselSize) {
-      ctx.addIssue({ code: 'custom', message, path: ['chapters', i, 'carousel', 'slides'] });
-    }
+    if (chapter.carousel === null) return;
+    addSubsetIssues(
+      chapter.carousel.slides.map((s) => s.itemId),
+      keptPhotos,
+      ctx,
+      ['chapters', i, 'carousel', 'slides'],
+      'carousel slide must be a kept photo of some chapter',
+    );
   });
-  if (plan.summary !== null && plan.summary.carousel.slides.length > plan.carouselSize) {
-    ctx.addIssue({ code: 'custom', message, path: ['summary', 'carousel', 'slides'] });
-  }
 }
 
 function checkSummary(plan: RawPlan, ctx: Ctx): void {

@@ -4,7 +4,7 @@
  * are applied by `buildPlan`.
  */
 import { buildSlide } from '../carousel/framing';
-import { SUMMARY_ALTERNATES_MAX } from '../constants';
+import { CAROUSEL_SIZE_MAX, SUMMARY_ALTERNATES_MAX } from '../constants';
 import type { MediaItem, PhotoItem } from '../types/media';
 import {
   type Carousel,
@@ -30,8 +30,10 @@ type Edited = { readonly carousel: Carousel; readonly alternates: ReadonlyArray<
 /** Lookups shared by every carousel edit. */
 type EditContext = {
   readonly photos: ReadonlyMap<string, PhotoItem>;
-  /** True when `id` may become a slide of the edited carousel. */
+  /** True when `id` may replace a slide of the edited carousel (`replaced`). */
   readonly allowed: (id: string) => boolean;
+  /** True when `id` may be appended as a slide (`added`): any kept, non-suspect photo (prd 3.19.2). */
+  readonly addable: (id: string) => boolean;
 };
 
 type Working = { slides: Slide[]; alternates: string[] };
@@ -61,6 +63,22 @@ function applyRemoved(w: Working, o: CarouselOverride): void {
   w.alternates = [...removed, ...w.alternates];
 }
 
+/**
+ * `added` (prd 3.19.2): appends `buildSlide(photo)` (automatic framing) in list order; skips ids
+ * that are already slides, not photos, not addable, or when the carousel has
+ * {@link CAROUSEL_SIZE_MAX} slides. An added id leaves the alternates.
+ */
+function applyAdded(w: Working, o: CarouselOverride, ctx: EditContext): void {
+  for (const id of o.added ?? []) {
+    if (w.slides.length >= CAROUSEL_SIZE_MAX) break;
+    const photo = ctx.photos.get(id);
+    if (photo === undefined || !ctx.addable(id)) continue;
+    if (w.slides.some((s) => s.itemId === id)) continue;
+    w.slides.push(buildSlide(photo));
+    w.alternates = w.alternates.filter((a) => a !== id);
+  }
+}
+
 /** `slideOrder` (listed slides first, in that order; the rest keep their order), then `coverId`. */
 function applyOrder(w: Working, o: CarouselOverride): void {
   const byId = new Map(w.slides.map((s) => [s.itemId, s]));
@@ -85,7 +103,7 @@ function applyModes(w: Working, o: CarouselOverride, ctx: EditContext): void {
 }
 
 /**
- * Edits one carousel in the order replaced → removed → slideOrder → coverId → modes. Stale ids
+ * Edits one carousel in the order replaced → removed → added → slideOrder → coverId → modes. Stale ids
  * are ignored. Alternates never repeat a slide and are trimmed to `maxAlternates`.
  */
 function editCarousel(
@@ -98,6 +116,7 @@ function editCarousel(
   const w: Working = { slides: [...carousel.slides], alternates: [...alternates] };
   applyReplaced(w, o, ctx);
   applyRemoved(w, o);
+  applyAdded(w, o, ctx);
   applyOrder(w, o);
   applyModes(w, o, ctx);
   const slideIds = new Set(w.slides.map((s) => s.itemId));
@@ -124,15 +143,21 @@ function editChapter(chapter: Chapter, o: CarouselOverride | undefined, ctx: Edi
  *    item moves to the alternates front, the new one leaves the alternates;
  * 2. `removed` — a removal that would empty the carousel is ignored; removed items go to the
  *    alternates front;
- * 3. `slideOrder` — listed slides first in that order, the others keep their relative order;
- * 4. `coverId` — a current slide moves to index 0;
- * 5. `modes` — forced `crop` (framing window, prd 3.8) or `fit` (full frame);
- * 6. `title`; `excludedFromExport: true` → the key is listed in `skipCarousels` (summary first,
+ * 3. `added` (prd 3.19.2) — in list order, a kept photo of the trip (any chapter, also for a
+ *    chapter carousel) that is not already a slide and not an uncleared suspect is appended with
+ *    automatic framing (prd 3.8) and leaves the alternates, while the carousel has fewer than
+ *    `CAROUSEL_SIZE_MAX` = 20 slides; other entries are ignored. A photo of another chapter stays
+ *    in its own chapter's `itemIds`; only the slide is shared;
+ * 4. `slideOrder` — listed slides first in that order, the others keep their relative order;
+ * 5. `coverId` — a current slide moves to index 0;
+ * 6. `modes` — forced `crop` (framing window, prd 3.8) or `fit` (full frame);
+ * 7. `title`; `excludedFromExport: true` → the key is listed in `skipCarousels` (summary first,
  *    then chapters in plan order).
- * Chapters with `carousel = null` accept only the title. Overrides of chapters or items that no
- * longer exist are ignored (survival on regeneration, prd 2.3). Summary alternates stay ≤ 30.
+ * Chapters with `carousel = null` accept only the title (`added` is ignored too, prd 3.19.2).
+ * Overrides of chapters or items that no longer exist are ignored (survival on regeneration,
+ * prd 2.3, prd 3.19.5). Summary alternates stay ≤ 30.
  *
- * @param items the trip's items (slides of replaced / re-moded photos are built from them)
+ * @param items the trip's items (slides of replaced / added / re-moded photos are built from them)
  * @throws AppError `E_INTERNAL` when the result violates the plan schema (programming error)
  */
 export function applyOverrides(
@@ -145,17 +170,18 @@ export function applyOverrides(
   );
   const suspects = new Set(plan.suspects.map((s) => s.itemId));
   const keptPhotos = new Set(plan.chapters.flatMap((c) => c.itemIds));
+  const addable = (id: string): boolean => keptPhotos.has(id) && !suspects.has(id);
   const edits = overrides.carousels;
   const chapters = plan.chapters.map((chapter) => {
     const own = new Set(chapter.itemIds);
     const allowed = (id: string): boolean => own.has(id) && !suspects.has(id);
-    return editChapter(chapter, edits[chapter.id], { photos, allowed });
+    return editChapter(chapter, edits[chapter.id], { photos, allowed, addable });
   });
   let summary = plan.summary;
   const so = edits[SUMMARY_KEY];
   if (summary !== null && so !== undefined) {
-    const allowed = (id: string): boolean => keptPhotos.has(id) && !suspects.has(id);
-    const ctx = { photos, allowed };
+    // Summary: the replacement pool is any kept non-suspect photo (prd 3.7b.9), so allowed = addable.
+    const ctx = { photos, allowed: addable, addable };
     const edited = editCarousel(
       summary.carousel,
       summary.alternates,
