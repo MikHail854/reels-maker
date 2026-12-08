@@ -12,6 +12,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 | MVP-1.4 | Export quality: full-quality slides (up to 2160×2700, q 0.95), originals in the ZIP in parts | done (2026-12-08) | `.claude/tasks/prd.md` 3.17, `tasks.md` (T38–T39) |
 | MVP-1.5 | Dense chapters: a dense day splits into episodes (time gaps, moves), per-chapter quality floor | planned (2026-12-08) | `.claude/tasks/prd.md` 3.18, `tasks.md` (T41–T43) |
 | MVP-1.6 | Adding photos to a carousel: from alternates or any photo of the trip, up to 20 slides | done (2026-12-08) | `.claude/tasks/prd.md` 3.19, `tasks.md` (T45–T46) |
+| MVP-1.7 | Auto-enhance (levels, shadows/highlights, contrast, WB, vibrance) + one style per carousel, on/off per trip/carousel/photo, strength; date range under «Дополнительно» | planned (2026-12-08) | `.claude/tasks/prd.md` 3.20–3.21, `tasks.md` (T47–T52) |
 | MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
 | 4 | Editor and formats | backlog | below |
@@ -81,7 +82,8 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 ## Phase 4 — Editor and formats
 
 - Reel timeline editing: reorder/replace/delete shots, trim, swap track/style/duration, lock shots + regenerate.
-- Per-photo adjustments (exposure/crop) beyond the automatic ones; text overlays and titles.
+- Per-photo manual sliders (light, shadows, contrast, warmth) and crop on top of MVP-1.7 auto-enhance; text overlays and titles.
+- Auto-suggest the trip date range when a whole gallery is picked (MVP-1.7 moved the manual range under «Дополнительно»).
 - Chapter editing: split a chapter at a chosen photo, merge neighbouring chapters (overrides); covers dense days that MVP-1.5 episodes do not split (one place, continuous shooting).
 - Saved projects (drafts) in IndexedDB/OPFS, including persisted file handles where supported.
 - UI localization (EN and others).

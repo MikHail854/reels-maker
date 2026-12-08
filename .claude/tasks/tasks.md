@@ -526,6 +526,60 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 
 ---
 
+# MVP-1.7 — Auto-enhance and one style per carousel (prd 3.20–3.21)
+
+## Task 47: analysis — tone features
+**Status:** IN_PROGRESS
+**Depends on:** none
+**Files:**
+- EDIT: `packages/core/src/types/features.ts` (+ tests) — optional `tone: { lumaHist: Float32Array(64), midMean: [r,g,b] } | null`
+- EDIT: `packages/analysis-web/src/metrics.ts` (+ worker, tests) — compute `tone` in tier 2 from the 512 px image
+- EDIT: `packages/analysis-web/src/cache.ts`, `analyzeTrip.ts` (+ tests) — store `tone`; cached photo without `tone` re-runs tier 2 only
+**Done when:** prd 3.20.1; tests: histogram normalized, luma Rec.709, mid-mean excludes luma < 0.1 / > 0.9 (fallback all pixels); cache round-trip; old cache record without `tone` → tier 2 only (no tier-1/embedding re-run); `ANALYSIS_VERSION` unchanged; lint/typecheck/test green.
+
+## Task 51: web — date range under «Дополнительно»
+**Status:** IN_PROGRESS
+**Depends on:** none
+**Files:**
+- EDIT: `apps/web/src/components/TripSettingsForm.tsx` (+ tests), `apps/web/src/app/i18n/ru.ts` — collapsed `<details>` «Дополнительно», auto-open when a range is set, hint
+**Done when:** prd 3.21; collapsed by default; open when `dateRange` set; existing e2e that set a range still pass; lint/typecheck/test green.
+
+## Task 48: core — enhance, harmonize, overrides
+**Status:** TODO
+**Depends on:** Task 47
+**Files:**
+- NEW: `packages/core/src/carousel/enhance.ts` (+ tests) — per-photo estimate, harmonization, strength
+- EDIT: `packages/core/src/types/plan.ts` (+ tests) — `SlideColor` v2, `PlanOverrides.enhance`
+- EDIT: `packages/core/src/carousel/{color,framing}.ts`, `plan/buildPlan.ts`, `plan/applyOverrides.ts`, `constants.ts` (+ tests)
+**Done when:** prd 3.20.2–5; tests: each step 3.20.3 incl. warm-scene k, fog/night guards, clamps; harmonization moves halfway on median luma / temperature / contrast and skips 1-slide carousels and photos without `tone`; strength interpolation; precedence item > carousel > trip; off → identity; edited (added/replaced) slides get colors; deterministic; lint/typecheck/test green.
+
+## Task 49: render — enhance shader
+**Status:** TODO
+**Depends on:** Task 48
+**Files:**
+- EDIT: `packages/render-web/src/gl/shaders/color.glsl`, `compose.glsl`, `index.ts` — prd 3.20.6 pipeline
+- EDIT: `packages/render-web/src/gl/renderer.ts`, `renderSlide.ts`, `protocol.ts`, `rendererClient.ts`, `renderer.worker.ts` (+ tests) — low-res luma base pass; `renderAdjusted` full-frame entry
+**Done when:** prd 3.20.6; golden tests: identity == plain path (≤ 1 LSB), levels/gamma/shadows/highlights/contrast/vibrance on synthetic gradients, skin hue protected; preview == export path; extra pass ≤ 15 % export time on the perf sample; resources freed; lint/typecheck/test green.
+
+## Task 50: web — enhance UI
+**Status:** TODO
+**Depends on:** Task 48, Task 49
+**Files:**
+- EDIT: `apps/web/src/review/edits.ts` (+ tests) — enhance builders with clearing rules
+- EDIT: `apps/web/src/screens/Review.tsx`, `components/{ChapterCard,CarouselEditor,PhotoViewer,SlideThumb}.tsx`, `app/i18n/ru.ts` — switches, strength slider, hold «До/после», viewer of slides enhanced
+- EDIT: `apps/web/e2e/edits.spec.ts` — toggle trip/carousel/photo, strength persists after reload, before/after does not persist
+**Done when:** prd 3.20.5, 3.20.7; unit tests of builders; e2e green; lint/typecheck/test green.
+
+## Task 52: eval — before/after on trips A, B, C
+**Status:** TODO
+**Depends on:** Task 50
+**Files:**
+- EDIT: `apps/web/e2e/eval.spec.ts` / debug mode — before/after contact sheets + metrics
+- EDIT: `docs/eval.md`, `docs/perf.md` — rows
+**Done when:** prd 3.20.8 checks recorded; owner gate (eye-check), tuned constants recorded in prd 3.20.
+
+---
+
 ## Summary
 
 | # | Task | Phase | Wave | Status | Progress |
@@ -575,4 +629,10 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 43 | eval: dense chapters | MVP-1.5 | 28 | IN_REVIEW | 90% |
 | 45 | core: `added` override | MVP-1.6 | 29 | DONE | 100% |
 | 46 | web: «Добавить фото» picker | MVP-1.6 | 30 | DONE | 100% |
-| | **TOTAL** | | | | **98%** |
+| 47 | analysis: tone features | MVP-1.7 | 31 | IN_PROGRESS | 50% |
+| 51 | web: date range under «Дополнительно» | MVP-1.7 | 31 | IN_PROGRESS | 50% |
+| 48 | core: enhance + harmonize | MVP-1.7 | 32 | TODO | 0% |
+| 49 | render: enhance shader | MVP-1.7 | 33 | TODO | 0% |
+| 50 | web: enhance UI | MVP-1.7 | 33 | TODO | 0% |
+| 52 | eval: before/after | MVP-1.7 | 34 | TODO | 0% |
+| | **TOTAL** | | | | **86%** |

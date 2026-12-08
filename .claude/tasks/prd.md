@@ -182,7 +182,7 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 3. `0.8 < a < 1.5`: `crop` — full height, width cut, centered on the faces' union center (or image center), clamped. If the faces' union box (+10% margin) does not fit the window → `fit`.
 4. `a ≥ 1.5` (wide/panorama): `fit` unless the faces' union box (+10% margin) fits into a centered crop window → then `crop` centered on faces.
 5. `fit` = the whole image scaled to the output width, centered; background = the same image scaled to cover, Gaussian-blurred (σ = 40 px at 1080 width) and darkened by 30%. A source taller than the output (only via a user override to fit) is scaled to the output height instead, so fit never cuts.
-6. Color normalization: gray-world WB gains clamped to [0.92, 1.08]; exposure gain toward mean luma 0.45 clamped to [0.8, 1.25]; estimated from the tier-1 `hist` (4×4×4 RGB, bin centers) — no per-channel means exist in `ItemFeatures`; the narrow clamps bound the error (T18).
+6. (Superseded by 3.20 in MVP-1.7.) Color normalization: gray-world WB gains clamped to [0.92, 1.08]; exposure gain toward mean luma 0.45 clamped to [0.8, 1.25]; estimated from the tier-1 `hist` (4×4×4 RGB, bin centers) — no per-channel means exist in `ItemFeatures`; the narrow clamps bound the error (T18).
 7. Look: `natural` — normalization only; `warm`, `cinematic`, `film` — 3D LUT (33³) at the preset intensity, applied after normalization. Same look for the whole trip.
 
 ### 3.9 Cache and resume
@@ -493,6 +493,72 @@ Owner request (2026-12-08): slides can be removed and replaced, but not added; t
    or are no longer kept (e.g. out of the new date range) are skipped. Export needs no change (it renders the applied plan).
 6. Errors: none new (invalid entries are ignored by the applier; an invalid stored override fails `parsePlanOverrides` and is
    dropped as before).
+
+### 3.20 Auto-enhance and one style per carousel (MVP-1.7)
+Owner request (2026-12-08): photos need automatic light/shadows/contrast/white-balance correction so slides look finished and a
+carousel looks like one set; the user must be able to apply and undo it. Today (3.8.6) only a narrow gray-world WB (±8 %) and an
+exposure gain (0.8–1.25) from the 4×4×4 histogram are applied, always on. Owner decisions: on by default; on/off per trip,
+carousel and photo; a strength slider; only carousel slides are enhanced (originals are copied unchanged, 2.4); manual
+per-photo sliders (light, shadows, contrast, warmth) are deferred (roadmap Phase 4).
+
+1. **Tone features (tier 2, 512 px; extends 2.2).** `ItemFeatures.tone: { lumaHist: Float32Array(64) (Rec.709 luma of sRGB values,
+   normalized, sums to 1), midMean: [r, g, b] (mean sRGB of pixels with luma in [0.1, 0.9]; all pixels when none) } | null`.
+   Optional field: `analysisVersion` stays 3; a cached photo without `tone` re-runs only tier 2 (as a cached photo without
+   tier 2 does, 3.9.1). `null` = not analyzed (junk, video) → the slide gets the identity color (step 4).
+2. **`SlideColor` v2 (replaces 3.8.6; plan `version` stays 1 — plans are not persisted).**
+   `{ wbGain: [r, g, b], black, white, gamma, shadows, highlights, contrast, pivot, vibrance }`;
+   identity = `wbGain [1,1,1], black 0, white 1, gamma 1, shadows 0, highlights 0, contrast 0, pivot 0.5, vibrance 0`.
+   `exposureGain` is removed (gamma replaces it: no clipping).
+3. **Per-photo estimate (core, pure, from `tone` + `colorfulness`).** Luma percentiles `P_q` from `lumaHist` with linear
+   interpolation inside bins; `L(x)` below = the luma `x` mapped through the steps already estimated.
+   1. White balance: `gray = mean(midMean)`, full gain `g_c = gray / midMean_c`; applied `1 + k·(g_c − 1)`, `k = 0.6`, or
+      `k = 0.25` when `midMean_r / midMean_b > 1.4` (sunset, golden hour, warm interiors keep their mood); clamp [0.85, 1.15].
+   2. Levels: `black = min(P0.5, 0.08)`, `white = max(P99.5, 0.85)` (fog, night and snow are not stretched to full range).
+   3. Gamma: `M = (P50 − black) / (white − black)`; `gamma = clamp(ln 0.46 / ln M, 0.7, 1.4)` applied as `x^gamma`;
+      night guard: `P50 < 0.12` → `gamma ≥ 0.85` and `shadows ≤ 0.25` (a night shot stays a night shot).
+   4. Shadows: `shadows = clamp(0.6 · (0.15 − L(P10)) / 0.15, 0, 0.5)`.
+   5. Highlights: `highlights = clamp(0.5 · (L(P97) − 0.90) / 0.10, 0, 0.5)`.
+   6. Contrast: `std` = luma standard deviation of `lumaHist` after steps 2–3; `contrast = clamp(0.5 · (0.22 − std) / 0.22, 0, 0.35)`;
+      `pivot` = `L(P50)`.
+   7. Vibrance: `vibrance = clamp(0.8 · (0.30 − colorfulness), 0, 0.3)` (colorfulness 3.2.2, already 0..1).
+4. **One style per carousel (harmonization; chapters and the summary, ≥ 2 slides).** For each slide predict after step 3:
+   median luma `m_i = L(P50)`, temperature `t_i = ln(r/b)` of the white-balanced `midMean`, contrast `std_i`. Targets
+   `m*`, `t*`, `std*` = medians over the carousel's slides. Each slide moves halfway (`α = 0.5`): gamma re-solved for
+   `m_i + α(m* − m_i)` (same clamps); `wbGain_r ·= e^{α(t* − t_i)/2}`, `wbGain_b ·= e^{−α(t* − t_i)/2}` (clamp [0.85, 1.15]);
+   `contrast += α · 0.5 · (std_i − std*) / 0.22` (clamp [0, 0.35]). A photo in two carousels may get different params per slide.
+   Photos without `tone` keep the identity and are not counted in the targets.
+5. **Strength and on/off (overrides, extends 2.3).** `PlanOverrides.enhance?: { enabled?: boolean (trip, default true),
+   strength?: number (0..1, step 0.1, default 1), carousels?: Record<key, boolean>, items?: Record<itemId, boolean> }`
+   (overrides `version` stays 1). Effective for a slide of carousel `key`: `items[id] ?? carousels[key] ?? enabled ?? true`.
+   Off → identity (no correction at all, also no WB/exposure; the look 3.8.7 still applies). On → every parameter is
+   interpolated toward identity by `strength` (gains/gamma `1 + s(v − 1)`, `white 1 − s(1 − v)`, `pivot` unchanged, the others
+   `s·v`). Builders: switching the trip clears `carousels` and `items`; switching a carousel clears `items` of its slides.
+   Applied in `applyOverrides` after the carousel edits (so added/replaced slides get colors too).
+6. **Render (render-web, same shader for preview, viewer and export; extends 3.8).** Order per pixel: sRGB → linear, WB gains,
+   → sRGB; levels `(x − black)/(white − black)`; gamma; local tone on luma `Y` with `B` = luma of the image blurred at 1/16
+   resolution (σ = 2 % of the long side, bilinear up): `Y' = Y · 2^(1.5·shadows·(1 − smoothstep(0, 0.5, B)) − highlights·smoothstep(0.5, 1, B))`,
+   color scaled by `Y'/max(Y, 1e-4)`; contrast `mix(x, S(x), contrast)` with `S` the logistic of slope 6 centered at `pivot`,
+   normalized to map 0→0, 1→1; vibrance on chroma `c' = Y + (c − Y)(1 + vibrance·(1 − sat)·skin)`, `sat = max − min`,
+   `skin = 0.3` for YCbCr `Cb ∈ [77, 127]`, `Cr ∈ [133, 173]`, else 1; clamp; then the look LUT (3.8.7). The fit background
+   (3.8.5) uses the same color. Identity color → output equals today's natural path without normalization (golden test).
+7. **UI.**
+   - Review toolbar: switch «Автоулучшение» (on) and slider «Сила» 0–100 % (step 10).
+   - Carousel card: switch «Улучшение» and a hold button «До/после» (shows the carousel with the identity color while held,
+     also with Space while focused; not persisted).
+   - Slide actions and the full-screen viewer of a slide: «Улучшение: вкл/выкл» for that photo and the same «До/после»; the
+     viewer of slides shows the photo with its enhanced color (full frame, screen size, same renderer); other viewers
+     (alternates, Excluded, chapter photos) show the plain original.
+8. **Acceptance (eval, debug only).** A debug before/after contact sheet per carousel on trips A, B, C. Checks: share of
+   clipped pixels (luma < 0.01 or > 0.99) after ≤ before + 1 pp per slide; per carousel the spread (max − min) of median luma
+   and of temperature drops ≥ 30 % (identity vs on); export time +≤ 15 % (docs/perf.md). Owner eye-check gate; constants of
+   steps 3–4 may be tuned at the gate and recorded here.
+9. Errors: none new (render failures stay `E_EXPORT_FAILED` / renderer fallbacks as today).
+
+### 3.21 Date range under «Дополнительно» (MVP-1.7)
+Owner question (2026-12-08): the date range is noise for the common case (a trip folder). It stays (whole-gallery picks need it,
+3.1.3/3.1.7) but moves into a collapsed «Дополнительно» section of the trip settings (pick screen and review settings),
+collapsed by default and opened automatically when a range is set; a one-line hint «Нужно, если выбрали всю галерею телефона».
+Auto-suggesting the trip range is deferred (roadmap).
 
 ## 4. Error table
 

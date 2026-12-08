@@ -357,3 +357,40 @@ already 20 in `packages/core/src/constants.ts`). No new libraries. Plan/override
 |---|---|
 | 29 | T45 core: `added` override |
 | 30 | T46 web: «Добавить фото» picker |
+
+## MVP-1.7 — Auto-enhance, one style per carousel; date range under «Дополнительно» (prd 3.20–3.21)
+
+Owner decisions 2026-12-08: enhance on by default; on/off per trip / carousel / photo + trip strength slider; slides only
+(originals unchanged); manual sliders and date auto-suggest deferred. No new libraries.
+
+- **Tone features (T47):** `metrics.tier2` (analysis-web, worker) computes `tone` from the 512 px bitmap it already has:
+  64-bin luma histogram + mid-luma RGB mean (one pass over `ImageData`). `ItemFeatures.tone` optional in the zod schema and
+  in `cache.ts` (compact like `hist`); `analyzeTrip` work planning treats a cached photo without `tone` as "tier 2 missing"
+  (reuses the existing tier-2-only path) — no `ANALYSIS_VERSION` bump, so embeddings/faces are not recomputed. Cost on the
+  first reopen of an old trip: one 512 decode per photo (≈ tier-2 time only).
+- **Core (T48):** new `packages/core/src/carousel/enhance.ts` (pure): `estimateEnhance(tone, colorfulness)`, `harmonize(slides)`,
+  `withStrength(color, s)`, percentile/`L(x)` helpers; replaces `color.ts` `slideColor` (kept only as identity export if still
+  referenced). `SlideColor` v2 in `types/plan.ts`; `buildSlide` / `buildPlan` produce enhanced colors with harmonization per
+  carousel (chapters + summary); `planOverridesSchema.enhance` + application in `applyOverrides.ts` after carousel edits
+  (re-harmonize the edited slide set, then strength/on-off). Constants with prd refs in `constants.ts`.
+- **Render (T49):** `color.glsl` rewritten per prd 3.20.6 (linear WB, levels, gamma, local tone, contrast, vibrance with skin
+  guard); new low-res luma base pass in `renderer.ts` (downsample to 1/16 + existing separable blur program) bound as
+  `u_base`; uniforms from `SlideColor` v2; a full-frame "adjusted image" render entry for the slide viewer
+  (`renderAdjusted(bitmap, color, size)` through the worker protocol). Golden tests: identity == plain path; each op on a
+  synthetic gradient; perf check of the extra pass.
+- **Web (T50):** `review/edits.ts` builders `setEnhanceTrip/Strength/Carousel/Item` (with clearing rules 3.20.5); Review
+  toolbar switch + slider; `ChapterCard`/`CarouselEditor` switch + hold «До/после» (renders with identity, not persisted);
+  slide actions + viewer source "slides" use `renderAdjusted`; i18n.
+- **Date range (T51):** `TripSettingsForm.tsx` — `<details>` «Дополнительно» (open when a range is set) + hint. Independent.
+- **Eval (T52):** debug-mode before/after contact sheets (identity vs on) per carousel + metrics of prd 3.20.8 in
+  `eval.spec.ts` dump; `docs/eval.md` rows; perf re-run in `docs/perf.md`; owner gate, constants tuned.
+- Rejected: ML enhancement (Zero-DCE/HDRNet class) for now — heavier, less predictable, needs a model licence check; can
+  replace step 3 later behind the same `SlideColor` contract. Per-pixel histogram matching between slides (too strong,
+  kills variety). Bumping `ANALYSIS_VERSION` (forces full re-analysis).
+
+| Wave | Tasks |
+|---|---|
+| 31 | T47 tone features ∥ T51 date range under «Дополнительно» |
+| 32 | T48 core: enhance + harmonize + overrides |
+| 33 | T49 render: enhance shader ∥ T50 web: enhance UI (disjoint packages; T50 uses `renderAdjusted` from T49 → T50 starts after T49's protocol is in, or runs second in the wave) |
+| 34 | T52 eval: before/after on trips A, B, C → **owner gate** (constants tuning) |

@@ -237,6 +237,26 @@ window.REPORT_DATA = {
         { id: 45, name: "core: added carousel override", title: "Правило «добавленные фото»", what: "Приложение запоминает фото, которые вы добавили в карусель, и сохраняет их при пересборке.", status: "done", progress: 100, notes: "Wave 29. prd 3.19.1-2. Plan schema: slides <= 20, chapter slide may come from another chapter. Code/test review APPROVED iter 1.", updatedAt: "2026-12-08T21:50:00" },
         { id: 46, name: "web: add photos picker", title: "Кнопка «Добавить фото»", what: "В карусели можно добавить фото из запасных или любое фото поездки (даже исключённое — оно вернётся), до 20 слайдов.", status: "done", progress: 100, notes: "Wave 30. prd 3.19.3-4. Code review APPROVED iter 2 (show/hide normalization), test review APPROVED iter 1.", updatedAt: "2026-12-08T23:30:00" }
       ]
+    },
+    {
+      id: "TP-MVP1.7",
+      title: "Trip Pack — MVP-1.7 auto-enhance, one style per carousel (prd 3.20-3.21)",
+      titleRu: "Версия 1.7: автоулучшение фото и единый стиль",
+      status: "in_progress",
+      startDate: "2026-12-08",
+      stages: [
+        { title: "Данные о свете и цвете + фильтр дат", taskIds: [47, 51], note: "Для каждого фото считается, где тени и света и какой баланс белого; фильтр дат уезжает в «Дополнительно»." },
+        { title: "Автоулучшение", taskIds: [48, 49, 50], milestone: true, note: "Свет, тени, контраст, баланс белого, сочность; карусель в одном стиле; включить/выключить на поездку, карусель, фото; сила; «До/после»." },
+        { title: "Проверка на ваших поездках", taskIds: [52], gate: true, note: "Листы «до/после» по каруселям; вы смотрите и говорите, где перебор или недобор." }
+      ],
+      tasks: [
+        { id: 47, name: "analysis: tone features", title: "Данные о свете фото", what: "При анализе для каждого фото запоминается распределение яркости и цвета — по ним подбирается коррекция. Старые поездки досчитываются быстро, без полного повторного анализа.", status: "in_progress", progress: 50, now: "Пишется код.", notes: "Wave 31. prd 3.20.1.", updatedAt: "2026-12-09T00:00:00" },
+        { id: 51, name: "web: date range under advanced", title: "Фильтр дат в «Дополнительно»", what: "Выбор «с даты по дату» спрятан в свёрнутый раздел — он нужен только если выбрали всю галерею телефона.", status: "in_progress", progress: 50, now: "Пишется код.", notes: "Wave 31. prd 3.21.", updatedAt: "2026-12-09T00:00:00" },
+        { id: 48, name: "core: enhance + harmonize + overrides", title: "Подбор коррекции и единый стиль", what: "Для каждого слайда подбираются уровни, яркость, тени, света, контраст, баланс белого и сочность, а слайды карусели подтягиваются друг к другу.", status: "todo", progress: 0, notes: "Wave 32. prd 3.20.2-5.", updatedAt: "2026-12-08T23:50:00" },
+        { id: 49, name: "render: enhance shader", title: "Применение коррекции к картинке", what: "Коррекция рисуется тем же движком, что и слайды: превью и сохранённые JPEG совпадают.", status: "todo", progress: 0, notes: "Wave 33. prd 3.20.6.", updatedAt: "2026-12-08T23:50:00" },
+        { id: 50, name: "web: enhance UI", title: "Кнопки «Автоулучшение» и «До/после»", what: "Включить/выключить улучшение для всей поездки, карусели или одного фото, регулировать силу и сравнить «до/после».", status: "todo", progress: 0, notes: "Wave 33. prd 3.20.5, 3.20.7.", updatedAt: "2026-12-08T23:50:00" },
+        { id: 52, name: "eval: before/after on trips A, B, C", title: "Проверка на ваших поездках", what: "Листы «до/после» и замеры: ничего не выгорает, карусели ровнее по свету и цвету; ваш просмотр.", status: "todo", progress: 0, notes: "Wave 34. prd 3.20.8. Owner gate.", updatedAt: "2026-12-08T23:50:00" }
+      ]
     }
   ]
 };
