@@ -335,10 +335,13 @@ type Context = {
   readonly carouselSize: number;
 };
 
-/** Trip quality floors (prd 3.16.5); `null` = no floor (no carousel candidates). */
+/** Trip quality floors (prd 3.16.5, prd 3.18.2); `null` = no floor (no carousel candidates). */
 type Floors = {
-  /** `F_chapter` = P50 of the strengths of all carousel candidates. */
-  readonly chapter: number | null;
+  /**
+   * `F_trip` = P50 of the strengths of all carousel candidates; each chapter uses
+   * `min(F_trip, P50(chapter))` (prd 3.18.2, see {@link chapterFloor}).
+   */
+  readonly trip: number | null;
   /** `F_summary` = P90 of the same strengths. */
   readonly summary: number | null;
 };
@@ -391,7 +394,7 @@ function candidatesOf(ctx: Context, ids: ReadonlyArray<string>): CarouselCandida
 }
 
 /**
- * Quality floors (prd 3.16.5) over the trip-wide carousel candidates — the union of the chapter
+ * Quality floors (prd 3.16.5, prd 3.18.2) over the trip-wide carousel candidates — the union of the chapter
  * carousel candidates of every chapter eligible for a carousel (prd 3.6.5) — with strength =
  * the cover score selection uses. Independent of `carouselSize`.
  */
@@ -400,7 +403,7 @@ function tripFloors(ctx: Context, drafts: ReadonlyArray<ChapterDraft>): Floors {
     .filter((d) => d.hasCarousel)
     .flatMap((d) => candidatesOf(ctx, d.itemIds).map(coverScore));
   return {
-    chapter: strengthFloor(strengths, CHAPTER_FLOOR_PERCENTILE),
+    trip: strengthFloor(strengths, CHAPTER_FLOOR_PERCENTILE),
     summary: strengthFloor(strengths, SUMMARY_FLOOR_PERCENTILE),
   };
 }
@@ -421,19 +424,37 @@ function toCarousel(ctx: Context, ids: ReadonlyArray<string>): Carousel | null {
 }
 
 /**
- * Chapter with carousel (prd 3.7, prd 3.16.5) and alternates (prd 3.7.5); `< 3` photos → neither
- * (prd 3.6.5). A chapter eligible for a carousel with fewer than 3 slides above `F_chapter`
- * (prd 3.16.5) or whose candidates were all filtered out (e.g. all `stranger`, prd 3.16.3) gets
- * no carousel but still lists its alternates.
+ * Per-chapter quality floor (prd 3.18.2): `F_chapter(c) = min(F_trip, P50(c))`, where `P50(c)` is
+ * the nearest-rank P50 of the strengths (cover scores) of the chapter's carousel candidates. A
+ * chapter weaker than the trip median still gets its better half; a strong chapter is cut at
+ * `F_trip`. `null` (no floor) when `F_trip` is `null` (no trip candidates).
  */
-function fillChapter(ctx: Context, floor: number | null, draft: ChapterDraft): Chapter {
+function chapterFloor(
+  tripFloor: number | null,
+  candidates: ReadonlyArray<CarouselCandidate>,
+): number | null {
+  if (tripFloor === null) return null;
+  const own = strengthFloor(candidates.map(coverScore), CHAPTER_FLOOR_PERCENTILE);
+  return own === null ? tripFloor : Math.min(tripFloor, own);
+}
+
+/**
+ * Chapter with carousel (prd 3.7, prd 3.16.5, prd 3.18.2) and alternates (prd 3.7.5); `< 3`
+ * photos → neither (prd 3.6.5). A chapter eligible for a carousel with fewer than 3 slides at or
+ * above its `F_chapter(c)` (prd 3.18.2; the near-identical skip of prd 3.16.2 may also leave fewer)
+ * or whose candidates were all filtered out (e.g. all `stranger`, prd 3.16.3) gets no carousel but
+ * still lists its alternates.
+ */
+function fillChapter(ctx: Context, tripFloor: number | null, draft: ChapterDraft): Chapter {
   const { id, title, place, dateFrom, dateTo, itemIds, videoIds } = draft;
   const base = { id, title, place, dateFrom, dateTo, itemIds, videoIds };
   if (!draft.hasCarousel) return { ...base, carousel: null, alternates: [] }; // prd 3.6.5
-  const picked = selectChapterCarousel(candidatesOf(ctx, draft.itemIds), ctx.carouselSize, floor);
+  const candidates = candidatesOf(ctx, draft.itemIds);
+  const floor = chapterFloor(tripFloor, candidates); // prd 3.18.2
+  const picked = selectChapterCarousel(candidates, ctx.carouselSize, floor);
   const carousel = toCarousel(
     ctx,
-    picked.length < CAROUSEL_MIN_SLIDES ? [] : picked.map((c) => c.id), // prd 3.16.5
+    picked.length < CAROUSEL_MIN_SLIDES ? [] : picked.map((c) => c.id), // prd 3.16.5, prd 3.18.2
   );
   const slideIds = new Set(carousel?.slides.map((s) => s.itemId) ?? []);
   const altIds = [
@@ -512,7 +533,7 @@ function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
  * Builds the TripPlan (prd 2.3) from analysed items: P50 tile sharpness (prd 3.15.2) → quality (prd 3.5) → junk
  * and suspects (prd 3.3) → near-duplicates over dated kept photos (prd 3.4) → chapters
  * (prd 3.6) → trip members and strangers over the kept photos (prd 3.16.3) → quality floors
- * (prd 3.16.5) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b). `stranger` photos are no carousel
+ * (prd 3.16.5; per-chapter `min(F_trip, P50(c))`, prd 3.18.2) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b). `stranger` photos are no carousel
  * candidates but stay in the chapter and summary alternates.
  * Overrides applied here: `restored` (prd 3.11.3: the item is kept but is not a carousel
  * candidate — it lands in its chapter's alternates), `clearedSuspects` (regular kept photo) and
@@ -537,8 +558,8 @@ export function buildPlan(input: BuildPlanInput): TripPlan {
   const { carouselSize, look, seed } = input.settings;
   const identities = keptIdentities(photos, excludedIds); // prd 3.16.3
   const ctx = buildContext(states, dups, identities, seed, carouselSize);
-  const floors = tripFloors(ctx, drafts); // prd 3.16.5
-  const chapters = drafts.map((d) => fillChapter(ctx, floors.chapter, d));
+  const floors = tripFloors(ctx, drafts); // prd 3.16.5, prd 3.18.2
+  const chapters = drafts.map((d) => fillChapter(ctx, floors.trip, d));
   return parseTripPlan({
     version: 1,
     seed,

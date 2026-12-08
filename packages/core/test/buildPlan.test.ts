@@ -230,11 +230,11 @@ describe('buildPlan — quality floor (prd 3.16.5)', () => {
     expect(plan.summary?.carousel.slides).toHaveLength(3);
   });
 
-  // prd 3.16.5, prd 3.7b.1
+  // prd 3.16.5, prd 3.18.2, prd 3.7b.1: day 2 (4 candidates) keeps only 2 at its own P50
   it('returns summary = null when the floor leaves only 1 chapter carousel', () => {
     const [day1] = twoDays();
-    const day2 = makeDistinctPhotos(4, BASE_TIME_MS + DAY_MS, {}, 6).map((p) =>
-      withFeatures(p, { aesthetic: 3 }),
+    const day2 = makeDistinctPhotos(4, BASE_TIME_MS + DAY_MS, {}, 6).map((p, i) =>
+      withFeatures(p, { aesthetic: 3 - 0.1 * i }),
     );
 
     const plan = buildPlan(input([...day1, ...day2]));
@@ -266,6 +266,60 @@ describe('buildPlan — quality floor (prd 3.16.5)', () => {
 
     expect(carousels(3)).toEqual([true, true, false]);
     expect(carousels(20)).toEqual([true, true, false]);
+  });
+});
+
+/**
+ * Day 1 (weak): 6 distinct photos, raw aesthetic 3.5 … 3.0 — all below the trip P50. Day 2
+ * (strong): 4 photos at raw 7.3 … 7.0 and 2 at 2.1 … 2.0. Trip P50 (12 candidates, rank 6) =
+ * the weakest strong photo (7.0); day 2's own P50 (rank 3 of 6) = 7.1, day 1's = 3.3.
+ */
+function perChapterFloorTrip(): [PhotoItem[], PhotoItem[]] {
+  const weak = makeDistinctPhotos(6, BASE_TIME_MS).map((p, i) =>
+    withFeatures(p, { aesthetic: 3.5 - 0.1 * i }),
+  );
+  const raw = [7.3, 7.2, 7.1, 7, 2.1, 2];
+  const strong = makeDistinctPhotos(6, BASE_TIME_MS + DAY_MS, {}, 6).map((p, i) =>
+    withFeatures(p, { aesthetic: raw[i] ?? 0 }),
+  );
+  return [weak, strong];
+}
+
+function sortedIds(photos: ReadonlyArray<PhotoItem>): string[] {
+  return photos.map((p) => p.id).sort();
+}
+
+describe('buildPlan — per-chapter quality floor (prd 3.18.2)', () => {
+  const settings = { carouselSize: 10, look: 'natural', seed: 7 } as const;
+
+  // prd 3.18.2: F_chapter(weak) = min(F_trip, P50(weak)) = P50(weak) → its upper half
+  it('gives a weak chapter with 6 candidates a carousel of its upper half', () => {
+    const [weak, strong] = perChapterFloorTrip();
+
+    const plan = buildPlan(input([...weak, ...strong], { settings }));
+
+    const slides = slideIds(chapterOf(plan, weak[0]?.id ?? ''));
+    expect([...slides].sort()).toEqual(sortedIds(weak.slice(0, 3)));
+  });
+
+  // prd 3.18.2: F_chapter(strong) = min(F_trip, P50(strong)) = F_trip → 4 slides, not 3
+  it('cuts a strong chapter at the trip P50 rather than at its own P50', () => {
+    const [weak, strong] = perChapterFloorTrip();
+
+    const plan = buildPlan(input([...weak, ...strong], { settings }));
+
+    const slides = slideIds(chapterOf(plan, strong[0]?.id ?? ''));
+    expect([...slides].sort()).toEqual(sortedIds(strong.slice(0, 4)));
+  });
+
+  // prd 3.18.2, prd 3.16.5: F_summary stays the trip P90 (7.2) → 2 reach it → the top 3
+  it('keeps the summary floor at the trip P90', () => {
+    const [weak, strong] = perChapterFloorTrip();
+
+    const plan = buildPlan(input([...weak, ...strong], { settings }));
+
+    const summary = plan.summary?.carousel.slides.map((s) => s.itemId) ?? [];
+    expect([...summary].sort()).toEqual(sortedIds(strong.slice(0, 3)));
   });
 });
 

@@ -463,6 +463,33 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 **Done when:** prd 3.17.2; unit tests of the splitter and part naming; ZIP export with originals works in Chromium e2e; perf re-run recorded; lint/typecheck/test green.
 **Done (2026-12-08):** code review APPROVED iter 1 with fixes (parts k ≥ 2: «Подготовить» then «Скачать» under a fresh click — prd updated; estimate 1 without originals; leave hint; plural-free texts; originals keep mtime), test review APPROVED iter 1. Perf re-run (docs/perf.md): ≈ 20 s per 100 full-quality slides; perf.spec unticks originals. **Open:** part 1 auto-download after a long build may be blocked by Safari / prompted by Chrome (pre-existing) — owner decision on a two-step part 1. **Found:** cold-analysis peak memory 2.2 GB renderer on trip A (> 1.5 GB) → T40.
 
+# MVP-1.5 — Dense chapters (prd 3.18)
+
+## Task 41: core — episodes in dense chapters
+**Status:** DONE
+**Depends on:** none
+**Files:**
+- EDIT: `packages/core/src/constants.ts` — `EPISODE_SPLIT_MIN_PHOTOS` 40, `EPISODE_MAX_GAP_MS` 30 min, `EPISODE_MAX_JUMP_KM` 1.5, `EPISODE_JUMP_MIN_GAP_MS` 10 min, `EPISODE_MIN_PHOTOS` 12 (prd 3.18.1)
+- EDIT: `packages/core/src/chapters/segment.ts` (+ tests) — split chapters > 40 kept photos into episodes, merge small episodes; `ChapterSegment.episode`
+- EDIT: `packages/core/src/chapters/naming.ts` (+ tests) — part suffix `· утро/день/вечер/ночь`, `", часть k"` on collisions
+**Done when:** prd 3.18.1; tests: no split at ≤ 40 photos; split at a 30-min gap; split at a ≥ 1.5 km move only with gap ≥ 10 min (moving-vehicle frames do not split); distance from the last geotagged item; small episodes merge to the time-closer neighbour (tie → previous); one episode left → unchanged chapter and title; part boundaries 04:59/05:00, 11:59/12:00, 16:59/17:00, 22:59/23:00; collision titles; first episode keeps the chapter id; videos follow their episode; deterministic; lint/typecheck/test green.
+**Done (2026-12-08):** code review APPROVED iter 1 (LOW: helpers re-exported from the core index, kept), test review APPROVED iter 1 (37 tests in `test/episodes.test.ts`).
+
+## Task 42: core — per-chapter quality floor
+**Status:** DONE
+**Depends on:** none
+**Files:**
+- EDIT: `packages/core/src/plan/buildPlan.ts` (+ tests) — `F_chapter(c) = min(F_trip, P50(c))`
+**Done when:** prd 3.18.2; tests: a weak chapter (all strengths below the trip P50, ≥ 6 candidates) gets a carousel of its upper half; a strong chapter is still cut at the trip P50; < 3 eligible → no carousel; summary floor unchanged; lint/typecheck/test green.
+**Done (2026-12-08):** code review APPROVED iter 1 (MEDIUM fixed: `Floors.chapter` → `Floors.trip`), test review APPROVED iter 1. **Deferred:** test of a weak chapter with 5 candidates. **Found:** flaky export-web browser test `createTripFolder › name_exhausted` (failed once, passed on rerun).
+
+## Task 43: eval — dense chapters on trips A and B
+**Status:** TODO
+**Depends on:** Task 41, Task 42
+**Files:**
+- EDIT: `docs/eval.md` — rows for trip A (vs T36c) and trip B (chapters, carousels, summary), numbers only
+**Done when:** prd 3.18.3 checks recorded; trip A scene recall not lower than T36c; trip B: dense day → 3–4 chapters with carousels, summary present; owner gate (chapter list, titles, two episode carousels).
+
 ---
 
 ## Summary
@@ -508,4 +535,7 @@ Requirements: `prd.md` · Architecture: `planning.md` · MVP-2 draft: `prd-reels
 | 37 | cover options | MVP-1.3 | 23 | DONE | 100% |
 | 38 | full-quality slides | MVP-1.4 | 24 | DONE | 100% |
 | 39 | originals in the ZIP, parts | MVP-1.4 | 25 | DONE | 100% |
-| | **TOTAL** | | | | **100%** |
+| 41 | core: episodes in dense chapters | MVP-1.5 | 26 | DONE | 100% |
+| 42 | core: per-chapter floor | MVP-1.5 | 26 | DONE | 100% |
+| 43 | eval: dense chapters | MVP-1.5 | 27 | TODO | 0% |
+| | **TOTAL** | | | | **98%** |
