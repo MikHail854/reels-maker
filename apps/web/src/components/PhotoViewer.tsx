@@ -13,7 +13,7 @@ import {
 import { t } from '../app/i18n/ru';
 import { reportRunError } from '../pipeline/errors';
 import type { ImageAdjust } from '../review/mediaService';
-import { useDialogFocus } from '../review/useDialogFocus';
+import { useDialogFocus } from './ui/useDialogFocus';
 import { useMediaService } from '../review/useMediaService';
 import { HoldButton } from './HoldButton';
 import {

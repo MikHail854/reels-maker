@@ -1,7 +1,7 @@
 import { type KeyboardEvent, useRef, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
-import { useDialogFocus } from '../review/useDialogFocus';
+import { useDialogFocus } from './ui/useDialogFocus';
 import { PhotoThumb } from './SlideThumb';
 
 /** Alternates shown per page (long chapters, prd §5). */

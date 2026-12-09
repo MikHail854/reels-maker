@@ -16,6 +16,15 @@ Per-asset notices also live next to the assets (`luts/LICENSES.md`, `geo/ATTRIBU
 
 The app's "About / Licences" output must include this entry and both licence texts (app task).
 
+## Inter (UI font, `apps/web`)
+
+| Item | Value |
+| --- | --- |
+| Font | **Inter 4.1**, variable (`InterVariable.woff2`, weights 100–900, Latin + Cyrillic), from the official release `https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip` (file `web/InterVariable.woff2`, SHA-256 `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3`), downloaded 2026-12-09 |
+| Licence | SIL Open Font License 1.1 — `licenses/OFL-1.1-Inter.txt` (verbatim `LICENSE.txt` of the release; Copyright (c) 2016 The Inter Project Authors) |
+| How it is shipped | Unmodified, self-hosted at `/fonts/InterVariable.woff2` (`apps/web/public/fonts/`), `@font-face` in `apps/web/src/index.css`; no request to Google Fonts or any third party (prd 3.22.1) |
+| Used for | UI typeface (prd 3.22.1); listed on the About screen with the licence text |
+
 ## ML models (`@trip-pack/analysis-web`, details and hashes in `ml/models.md`)
 
 | Item | Licence | Shipped as |

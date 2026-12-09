@@ -1,1 +1,200 @@
 @import 'tailwindcss';
+
+/*
+ * Visual system, variant A (prd 3.22.1) and theme (prd 3.22.2).
+ * Token values: src/app/themeTokens.ts (one source; themeTokens.test.ts checks this file agrees).
+ * Default theme follows prefers-color-scheme in CSS (no flash before scripts run);
+ * `data-theme` on <html> (src/app/theme.ts) overrides it.
+ */
+
+/* Inter 4.1 variable (rsms/inter, SIL OFL 1.1 — packages/assets/licenses/OFL-1.1-Inter.txt),
+   self-hosted: no Google Fonts request (privacy, COEP). */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/InterVariable.woff2') format('woff2');
+}
+
+/* `dark:` follows the effective theme (media query unless forced light, or forced dark). */
+@custom-variant dark {
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme='light']) *) {
+      @slot;
+    }
+  }
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --color-page: var(--tp-bg);
+  --color-ink: var(--tp-text);
+  --color-line: var(--tp-line);
+  --color-soft: var(--tp-soft);
+  --color-muted: var(--tp-muted);
+  --color-sel: var(--tp-sel);
+  --color-btn: var(--tp-btn-bg);
+  --color-btn-line: var(--tp-btn-line);
+  --color-btn-fg: var(--tp-btn-fg);
+  --color-dash: var(--tp-dash);
+  --color-panel: var(--tp-panel);
+  --color-note: var(--tp-note);
+  --color-seg: var(--tp-seg);
+  --color-seg-dialog: var(--tp-seg-dialog);
+  --color-seg-on: var(--tp-seg-on);
+  --color-nav-fg: var(--tp-nav-fg);
+  --color-primary: var(--tp-primary-bg);
+  --color-primary-fg: var(--tp-primary-fg);
+  /* prd 3.22.1: overlay .45 under modal dialogs, .12 under popovers. */
+  --color-overlay: rgb(20 20 19 / 0.45);
+  --color-overlay-soft: rgb(20 20 19 / 0.12);
+
+  --shadow-panel: 0 16px 48px rgb(0 0 0 / 0.16);
+  --shadow-dialog: 0 20px 60px rgb(0 0 0 / 0.18);
+  --shadow-seg: 0 1px 2px rgb(0 0 0 / 0.08);
+
+  /* prd 3.22.1: radii 8 / 10 / 16 px. */
+  --radius-ctl: 8px;
+  --radius-btn: 10px;
+  --radius-card: 16px;
+}
+
+/* prd 3.22.1: light board. */
+:root {
+  color-scheme: light;
+  --tp-bg: #fafaf9;
+  --tp-text: #1c1c1a;
+  --tp-line: #ebeae6;
+  --tp-soft: #62615d;
+  --tp-muted: #74736c; /* board #77766f fails AA on bg (themeTokens.ts) */
+  --tp-sel: #efeeea;
+  --tp-btn-bg: #ffffff;
+  --tp-btn-line: #e2e1dc;
+  --tp-dash: #d4d3ce;
+  --tp-panel: #ffffff;
+  --tp-note: #f4f3f0;
+  --tp-seg: #efeeea;
+  --tp-seg-dialog: #efeeea;
+  --tp-seg-on: #ffffff;
+  --tp-nav-fg: #3d3c39;
+  --tp-btn-fg: #3d3c39;
+  --tp-primary-bg: #1c1c1a;
+  --tp-primary-fg: #ffffff;
+}
+
+/* prd 3.22.1: dark board, default when the OS prefers dark and the user did not force light. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --tp-bg: #141413;
+    --tp-text: #ecebe8;
+    --tp-line: #262624;
+    --tp-soft: #a9a7a1;
+    --tp-muted: #8f8d88;
+    --tp-sel: #242422;
+    --tp-btn-bg: #1c1c1b;
+    --tp-btn-line: #2f2f2d;
+    --tp-dash: #3a3a37;
+    --tp-panel: #1c1c1b;
+    --tp-note: #242422;
+    --tp-seg: #1f1f1d;
+    --tp-seg-dialog: #141413;
+    --tp-seg-on: #2e2e2b;
+    --tp-nav-fg: #c9c7c1;
+    --tp-btn-fg: #d6d4ce;
+    --tp-primary-bg: #ecebe8;
+    --tp-primary-fg: #141413;
+
+    /* Legacy palette remap (screens not redesigned yet): see the forced-dark block below. */
+    --color-white: #1c1c1b;
+    --color-neutral-50: #1c1c1b;
+    --color-neutral-100: #242422;
+    --color-neutral-200: #2f2f2d;
+    --color-neutral-300: #3a3a37;
+    --color-neutral-400: #6f6d68;
+    --color-neutral-500: #8f8d88;
+    --color-neutral-600: #a9a7a1;
+    --color-neutral-700: #c9c7c1;
+    --color-neutral-800: #d6d4ce;
+    --color-neutral-900: #ecebe8;
+    --color-neutral-950: #f5f4f1;
+    --color-green-800: #86efac;
+  }
+  :root:not([data-theme='light']) :is(.bg-black, .bg-blue-700, .bg-red-700) {
+    --color-white: #ffffff;
+  }
+  :root:not([data-theme='light']) .text-blue-700 {
+    --color-blue-700: #93c5fd;
+    --color-blue-900: #bfdbfe;
+  }
+}
+
+/* prd 3.22.2: dark forced by the header toggle (same values as the media-query block). */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --tp-bg: #141413;
+  --tp-text: #ecebe8;
+  --tp-line: #262624;
+  --tp-soft: #a9a7a1;
+  --tp-muted: #8f8d88;
+  --tp-sel: #242422;
+  --tp-btn-bg: #1c1c1b;
+  --tp-btn-line: #2f2f2d;
+  --tp-dash: #3a3a37;
+  --tp-panel: #1c1c1b;
+  --tp-note: #242422;
+  --tp-seg: #1f1f1d;
+  --tp-seg-dialog: #141413;
+  --tp-seg-on: #2e2e2b;
+  --tp-nav-fg: #c9c7c1;
+  --tp-btn-fg: #d6d4ce;
+  --tp-primary-bg: #ecebe8;
+  --tp-primary-fg: #141413;
+
+  /*
+   * Legacy palette remap: screens built before the redesign use Tailwind neutrals and white
+   * (`bg-neutral-900 text-white` buttons, `bg-white` drawers, neutral text). In dark they are
+   * mapped onto the warm dark scale so those screens stay legible until they move to tokens.
+   * Elements on fixed dark/saturated backgrounds keep real white text, links get a light blue
+   * (rules below).
+   */
+  --color-white: #1c1c1b;
+  --color-neutral-50: #1c1c1b;
+  --color-neutral-100: #242422;
+  --color-neutral-200: #2f2f2d;
+  --color-neutral-300: #3a3a37;
+  --color-neutral-400: #6f6d68;
+  --color-neutral-500: #8f8d88;
+  --color-neutral-600: #a9a7a1;
+  --color-neutral-700: #c9c7c1;
+  --color-neutral-800: #d6d4ce;
+  --color-neutral-900: #ecebe8;
+  --color-neutral-950: #f5f4f1;
+  --color-green-800: #86efac;
+}
+:root[data-theme='dark'] :is(.bg-black, .bg-blue-700, .bg-red-700) {
+  --color-white: #ffffff;
+}
+:root[data-theme='dark'] .text-blue-700 {
+  --color-blue-700: #93c5fd;
+  --color-blue-900: #bfdbfe;
+}
+
+@layer base {
+  html {
+    background-color: var(--tp-bg);
+    color: var(--tp-text);
+  }
+  /* prd 3.22.1: body 14 px Inter. */
+  body {
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+}

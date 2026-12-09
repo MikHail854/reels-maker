@@ -4,7 +4,7 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { type MessageKey, t } from '../app/i18n/ru';
 import { reasonKey } from '../excluded/groups';
 import type { AddCandidate, AddTab, CandidateBadge, CandidateGroup } from '../review/addCandidates';
-import { useDialogFocus } from '../review/useDialogFocus';
+import { useDialogFocus } from './ui/useDialogFocus';
 import { PhotoThumb } from './SlideThumb';
 
 /** Candidates shown per page, per tab (prd 3.19.3: 60 with «Показать ещё»). */

@@ -4,8 +4,10 @@ import { t } from './app/i18n/ru';
 import { isChunkLoadError } from './app/errorKinds';
 import { lazyScreen } from './app/lazyScreen';
 import { type Screen, useApp } from './app/store';
+import { AppHeader } from './components/AppHeader';
 import { ErrorBanner, WarningList } from './components/ErrorBanner';
 import { ScreenBoundary } from './components/ScreenBoundary';
+import { Button } from './components/ui/Button';
 import { Pick } from './screens/Pick';
 import { Processing } from './screens/Processing';
 import { Unsupported } from './screens/Unsupported';
@@ -38,21 +40,21 @@ function Header() {
   const showAbout =
     screen !== 'about' && screen !== 'unsupported' && screen !== 'processing' && !exporting;
   return (
-    <header className="flex items-center justify-between gap-2">
-      <p className="text-lg font-semibold">{t('app.title')}</p>
-      {showAbout && (
-        <button
-          type="button"
-          onClick={() => {
-            go('about');
-          }}
-          className="rounded px-2 py-1 text-sm text-neutral-600 underline hover:text-neutral-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          data-testid="nav-about"
-        >
-          {t('app.nav.about')}
-        </button>
-      )}
-    </header>
+    <AppHeader
+      actions={
+        showAbout && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              go('about');
+            }}
+            data-testid="nav-about"
+          >
+            {t('app.nav.about')}
+          </Button>
+        )
+      }
+    />
   );
 }
 
@@ -98,30 +100,29 @@ export function App({ screens = SCREENS, reload = () => location.reload() }: App
   useLeaveGuard();
 
   return (
-    <main
-      className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col gap-4 p-4"
-      data-screen={screen}
-    >
+    <>
       <Header />
-      {screen !== 'unsupported' && <WarningList warnings={warnings} onDismiss={dismissWarning} />}
-      {error !== null ? (
-        <ErrorBanner
-          error={error}
-          variant="blocking"
-          onRestart={isChunkLoadError(error) ? reload : reset}
-        />
-      ) : (
-        <ScreenBoundary
-          key={screen}
-          onError={(e) => {
-            reportError(e, `screen ${screen}`);
-          }}
-        >
-          <Suspense fallback={<p aria-busy="true">{t('viewer.loading')}</p>}>
-            <Current />
-          </Suspense>
-        </ScreenBoundary>
-      )}
-    </main>
+      <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4" data-screen={screen}>
+        {screen !== 'unsupported' && <WarningList warnings={warnings} onDismiss={dismissWarning} />}
+        {error !== null ? (
+          <ErrorBanner
+            error={error}
+            variant="blocking"
+            onRestart={isChunkLoadError(error) ? reload : reset}
+          />
+        ) : (
+          <ScreenBoundary
+            key={screen}
+            onError={(e) => {
+              reportError(e, `screen ${screen}`);
+            }}
+          >
+            <Suspense fallback={<p aria-busy="true">{t('viewer.loading')}</p>}>
+              <Current />
+            </Suspense>
+          </ScreenBoundary>
+        )}
+      </main>
+    </>
   );
 }

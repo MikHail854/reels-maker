@@ -7,6 +7,7 @@
  */
 import gplTextUrl from '@trip-pack/assets/licenses/GPL-3.0.txt?url';
 import lgplTextUrl from '@trip-pack/assets/licenses/LGPL-3.0.txt?url';
+import interOflTextUrl from '@trip-pack/assets/licenses/OFL-1.1-Inter.txt?url';
 
 import type { MessageKey } from '../app/i18n/ru';
 
@@ -138,6 +139,17 @@ export const DATA_AND_MODEL_NOTICES: ReadonlyArray<LicenseNotice> = [
     license: 'CC0-1.0',
     noteKey: 'about.notice.luts',
     links: [],
+  },
+  {
+    // prd 3.22.1: self-hosted UI font, licence text shipped with the app.
+    id: 'inter',
+    name: 'Inter 4.1 (InterVariable)',
+    license: 'OFL-1.1',
+    noteKey: 'about.notice.font',
+    links: [
+      { labelKey: 'about.link.source', href: 'https://github.com/rsms/inter/tree/v4.1' },
+      { labelKey: 'about.link.oflText', href: interOflTextUrl },
+    ],
   },
 ];
 

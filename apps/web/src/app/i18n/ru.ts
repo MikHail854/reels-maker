@@ -306,6 +306,15 @@ export const ru = {
   'about.link.notice': 'NOTICE',
   'about.link.lgplText': 'Текст LGPL-3.0',
   'about.link.gplText': 'Текст GPL-3.0',
+  'about.link.oflText': 'Текст SIL OFL 1.1',
+  'about.notice.font': 'Шрифт интерфейса, хранится на этом сайте.',
+
+  // --- Design foundation (T56, prd 3.22) ---
+  'theme.toDark': 'Тёмная тема',
+  'theme.toLight': 'Светлая тема',
+  'stepper.dec': 'Меньше',
+  'stepper.inc': 'Больше',
+  'dialog.close': 'Закрыть',
 } as const satisfies Record<string, string>;
 
 /** A dictionary key. */
