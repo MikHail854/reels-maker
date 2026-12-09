@@ -622,7 +622,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** theme toggle persists and does not flash; token contrast test (AA) passes; primitives have unit tests (focus trap, Esc).
 
 ## Task 54: core — day groups + publication order
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 53
 **Files:**
 - NEW: `packages/core/src/plan/reviewGroups.ts` — groups, labels, short titles, `publicationOrder()`
@@ -631,7 +631,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.6.3, 6.6, 6.7 tested (incl. unknown keys, cross-group keys ignored, excluded carousels unnumbered, 3-digit numbers).
 
 ## Task 57: render + export — format-aware sizes
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 53
 **Files:**
 - EDIT: `packages/render-web/src/renderSlide.ts`, `constants.ts` — `exportSizeFor` with aspect, 4096 cap
@@ -640,7 +640,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.3 size rules tested; 4:5 goldens unchanged; no stretched-crop warnings.
 
 ## Task 65: web — Processing + Excluded redesign
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 56
 **Files:**
 - EDIT: `apps/web/src/screens/Processing.tsx`, `components/ProgressStages.tsx`, `app/progress.ts` (ETA)
@@ -671,6 +671,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 - EDIT: `apps/web/src/screens/Review.tsx` (split: `review/Sidebar.tsx`, `review/CarouselRow.tsx`, `review/GroupChips.tsx`)
 - EDIT: `components/ChapterCard.tsx` → replaced by `CarouselRow`; `CarouselEditor.tsx` restyled (excluded-from-save, parked enhance behind flag)
 - EDIT: `review/edits.ts` — `moveCarousel` builder; `app/store.ts` — format, selected group
+**Notes:** from T57 — `SlideThumb` must pass `plan.format` to `slidePreview` and size tiles by format (original: item aspect); from T54 — build `chapterStartWallResolver(items, fallbackOffsetMin)` once and pass it to `reviewGroups`/`publicationOrder`; `moveCarousel` writes the group's full new order via `groupOfCarousel`; `rebuild.ts` change type needs `format`.
 **Done when:** prd 3.22.6.1–6.4, 6.6–6.10 (format selector, drag + Alt+arrows within group, numbers, mobile at 360 px).
 
 ## Task 62: web — Pick + trip settings popover
@@ -772,9 +773,9 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 | 53 | core: slide format | MVP-1.8 | 35 | DONE | 100% |
 | 55 | assets: scene prompts + phrase bank | MVP-1.8 | 35 | DONE | 100% |
 | 56 | web: design foundation + theme | MVP-1.8 | 35 | DONE | 100% |
-| 54 | core: day groups + publication order | MVP-1.8 | 36 | TODO | 0% |
-| 57 | render + export: format sizes | MVP-1.8 | 36 | TODO | 0% |
-| 65 | web: Processing + Excluded | MVP-1.8 | 36 | TODO | 0% |
+| 54 | core: day groups + publication order | MVP-1.8 | 36 | DONE | 100% |
+| 57 | render + export: format sizes | MVP-1.8 | 36 | DONE | 100% |
+| 65 | web: Processing + Excluded | MVP-1.8 | 36 | DONE | 100% |
 | 58 | core: captions | MVP-1.8 | 37 | TODO | 0% |
 | 60 | export-web: save layout, no originals | MVP-1.8 | 37 | TODO | 0% |
 | 61 | web: Review redesign | MVP-1.8 | 37 | TODO | 0% |
@@ -783,4 +784,4 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 | 63 | web: caption row | MVP-1.8 | 39 | TODO | 0% |
 | 64 | web: save dialog + per-carousel save | MVP-1.8 | 40 | TODO | 0% |
 | 66 | cleanup, E2E, axe, docs | MVP-1.8 | 41 | TODO | 0% |
-| | **TOTAL** | | | | **82%** |
+| | **TOTAL** | | | | **86%** |

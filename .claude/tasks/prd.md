@@ -592,9 +592,9 @@ intuitive product. The design boards are the visual source of truth; this sectio
      `crop = FULL_FRAME`; no blurred background; the per-slide `crop`/`fit` toggle is hidden; `modes` overrides are ignored.
      Hint under the selector: «Instagram покажет все слайды в пропорциях первого».
    - Export size (extends 3.17.1): `W = clamp(round4(w_src), 1080, 2160)`, `H = round(W / aspect)` with `aspect` = format
-     aspect, or for `"original"` the oriented source aspect; for fixed formats `W` is rounded so that `H` is an integer
-     (4:5 and 3:4 step 4, 1:1 step 1). If `max(W, H) > 4096` (very tall/wide originals), both are scaled down so the long side
-     is 4096. Preview size = width 360 px with the same aspect.
+     aspect, or for `"original"` the oriented source aspect; for fixed formats `W` is rounded to a step that keeps
+     `H` an integer (4:5 → 4, 3:4 → 12, 1:1 → 4; T57). If `max(W, H) > 4096` (very tall/wide originals), both are scaled down so the long side
+     is 4096 (only `original` can reach it). Preview of `original`: long side capped at 900 px. Preview size = width 360 px with the same aspect.
    - The selector «Формат» (segmented 4:5 · 3:4 · 1:1 · Без обрезки) sits above the carousels of Review and is repeated in the
      save-all dialog; both edit the same setting. A change rebuilds the plan immediately (no «Применить»), overrides are kept,
      the value is persisted with the other settings. No 16:9; 9:16 comes with reels (MVP-2).
