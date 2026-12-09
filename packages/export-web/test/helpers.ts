@@ -4,6 +4,7 @@ import {
   type Look,
   parseTripPlan,
   type Slide,
+  type SlideFormat,
   type TripPlan,
   type TripSummary,
 } from '@trip-pack/core';
@@ -38,6 +39,16 @@ export function fitSlide(itemId: string): Slide {
   };
 }
 
+/**
+ * A slide framed for `format` from a 3:4 portrait source (prd 3.22.3): 4:5 → {@link cropSlide},
+ * 3:4 and `original` → the full frame, 1:1 → the centred square window.
+ */
+export function slideFor(format: SlideFormat, itemId: string): Slide {
+  if (format === '4:5') return cropSlide(itemId);
+  const crop = format === '1:1' ? { x: 0, y: 0.125, w: 1, h: 0.75 } : { x: 0, y: 0, w: 1, h: 1 };
+  return { itemId, mode: 'crop', crop, color: IDENTITY_COLOR };
+}
+
 /** Chapter spec of {@link makePlan}. */
 export type ChapterSpec = {
   readonly id: string;
@@ -48,7 +59,7 @@ export type ChapterSpec = {
   readonly slides?: ReadonlyArray<string>;
 };
 
-function chapter(spec: ChapterSpec, index: number): Chapter {
+function chapter(spec: ChapterSpec, index: number, format: SlideFormat): Chapter {
   const slides = spec.slides ?? [];
   return {
     id: spec.id,
@@ -63,7 +74,7 @@ function chapter(spec: ChapterSpec, index: number): Chapter {
         ? null
         : {
             coverId: slides[0] as string,
-            slides: slides.map((id) => cropSlide(id)),
+            slides: slides.map((id) => slideFor(format, id)),
             coverOptions: slides.slice(0, 5),
           },
     alternates: [],
@@ -77,9 +88,12 @@ export function makePlan(
     readonly summarySlides?: ReadonlyArray<string>;
     readonly excluded?: ReadonlyArray<string>;
     readonly look?: Look;
+    /** Slide format (default 4:5); chapter slides are framed for it ({@link slideFor}). */
+    readonly format?: SlideFormat;
   } = {},
 ): TripPlan {
   const summarySlides = options.summarySlides ?? [];
+  const format = options.format ?? '4:5';
   const summary: TripSummary | null =
     summarySlides.length === 0
       ? null
@@ -97,8 +111,8 @@ export function makePlan(
     seed: 1,
     look: options.look ?? 'natural',
     carouselSize: 10,
-    format: '4:5',
-    chapters: chapters.map(chapter),
+    format,
+    chapters: chapters.map((spec, i) => chapter(spec, i, format)),
     summary,
     excluded: (options.excluded ?? []).map((itemId) => ({ itemId, reason: 'blurry' })),
     undated: [],

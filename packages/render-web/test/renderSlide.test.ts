@@ -9,6 +9,7 @@ import {
   SlideRenderer,
   type SlideRendererOptions,
   exportSizeFor,
+  previewSizeFor,
   requiredSourceSizePx,
 } from '../src/renderSlide';
 import {
@@ -835,6 +836,30 @@ describe('SlideRenderer resources and errors', () => {
     );
   });
 
+  it.each([
+    ['export', exportSizeFor],
+    ['preview', previewSizeFor],
+  ] as const)(
+    'does not warn when an original slide renders at its %s size with a rounded height',
+    async (_, sizeFor) => {
+      // prd 3.22.3: original → full-frame crop; H rounding stays inside the 1 % tolerance
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const renderer = newRenderer();
+      const slide = makeSlide('crop', { x: 0, y: 0, w: 1, h: 1 });
+      const bitmap = await flatBitmap(401, 37, [1, 2, 3]); // 360 / (401 / 37) = 33.2 → 33
+
+      const out = await renderer.renderToBitmap({
+        slide,
+        bitmap,
+        look: 'natural',
+        size: sizeFor(slide, { widthPx: 401, heightPx: 37 }, 'original'),
+      });
+      out.close();
+
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects with E_INTERNAL when used after dispose', async () => {
     // prd §4: E_INTERNAL (programming error)
     const renderer = newRenderer();
@@ -1036,33 +1061,36 @@ describe('requiredSourceSizePx', () => {
 });
 
 describe('exportSizeFor', () => {
+  /** 4:5 export from a source `widthPx` wide (the height does not matter for fixed formats). */
+  const size45 = (slide: Parameters<typeof exportSizeFor>[0], widthPx: number) =>
+    exportSizeFor(slide, { widthPx, heightPx: 3000 }, '4:5');
   const crop = (w: number) => makeSlide('crop', { x: (1 - w) / 2, y: 0, w, h: 1 });
 
   it('downscales to 2160×2700 when the crop of a 12 MP landscape is wider than 2160', () => {
     // prd 3.17.1: crop 0.6 of 4032 → w_src 2419.2 → clamped to 2160
-    expect(exportSizeFor(crop(0.6), 4032)).toEqual({ widthPx: 2160, heightPx: 2700 });
+    expect(size45(crop(0.6), 4032)).toEqual({ widthPx: 2160, heightPx: 2700 });
   });
 
   it('upscales to 1080×1350 when the source is narrower than 1080', () => {
     // prd 3.17.1: below 1080 the slide is upscaled (Instagram minimum)
-    expect(exportSizeFor(makeSlide('fit'), 800)).toEqual({ widthPx: 1080, heightPx: 1350 });
+    expect(size45(makeSlide('fit'), 800)).toEqual({ widthPx: 1080, heightPx: 1350 });
   });
 
   it('uses the whole source width when mode is fit', () => {
     // prd 3.17.1: fit → w_src = oriented source width; 1500 is a multiple of 4
-    expect(exportSizeFor(makeSlide('fit'), 1500)).toEqual({ widthPx: 1500, heightPx: 1875 });
+    expect(size45(makeSlide('fit'), 1500)).toEqual({ widthPx: 1500, heightPx: 1875 });
   });
 
   it('uses the crop share of the source width when mode is crop', () => {
     // prd 3.17.1: crop → w_src = crop width × source width (0.5 × 3000 = 1500)
-    expect(exportSizeFor(crop(0.5), 3000)).toEqual({ widthPx: 1500, heightPx: 1875 });
+    expect(size45(crop(0.5), 3000)).toEqual({ widthPx: 1500, heightPx: 1875 });
   });
 
   it('ignores the crop rect when mode is fit', () => {
     // prd 3.17.1: fit uses the oriented source width even if a crop rect is present
     const slide = makeSlide('fit', { x: 0.25, y: 0, w: 0.5, h: 1 });
 
-    expect(exportSizeFor(slide, 2000)).toEqual({ widthPx: 2000, heightPx: 2500 });
+    expect(size45(slide, 2000)).toEqual({ widthPx: 2000, heightPx: 2500 });
   });
 
   it.each([
@@ -1074,7 +1102,7 @@ describe('exportSizeFor', () => {
     [2159, 2160],
   ])('rounds w_src %d to the multiple of 4 %d', (srcPx, widthPx) => {
     // prd 3.17.1 (deviation): W is a multiple of 4 so H = W · 5 / 4 is an integer
-    expect(exportSizeFor(makeSlide('fit'), srcPx)).toEqual({
+    expect(size45(makeSlide('fit'), srcPx)).toEqual({
       widthPx,
       heightPx: (widthPx * 5) / 4,
     });
@@ -1083,7 +1111,7 @@ describe('exportSizeFor', () => {
   it('gives an integral 4:5 size within 1080…2160 when the source width varies', () => {
     // prd 3.17.1 / contract 2.4: 1080×1350 … 2160×2700, 4:5
     for (let srcPx = 500; srcPx <= 5000; srcPx += 0.7) {
-      const { widthPx, heightPx } = exportSizeFor(crop(0.7), srcPx);
+      const { widthPx, heightPx } = size45(crop(0.7), srcPx);
 
       expect(Number.isInteger(widthPx) && Number.isInteger(heightPx)).toBe(true);
       expect(heightPx * 4).toBe(widthPx * 5);
@@ -1095,7 +1123,148 @@ describe('exportSizeFor', () => {
   it.each([0, -100, Number.NaN, Number.POSITIVE_INFINITY])(
     'falls back to 1080×1350 when the source width is %d',
     (srcPx) => {
-      expect(exportSizeFor(makeSlide('fit'), srcPx)).toEqual({ widthPx: 1080, heightPx: 1350 });
+      expect(size45(makeSlide('fit'), srcPx)).toEqual({ widthPx: 1080, heightPx: 1350 });
     },
   );
+});
+
+describe('exportSizeFor in other formats', () => {
+  const FULL_FRAME = { x: 0, y: 0, w: 1, h: 1 };
+  const original = makeSlide('crop', FULL_FRAME);
+  const src = (widthPx: number, heightPx: number) => ({ widthPx, heightPx });
+
+  it.each([
+    ['4:5', 1500, { widthPx: 1500, heightPx: 1875 }],
+    ['3:4', 1500, { widthPx: 1500, heightPx: 2000 }],
+    ['1:1', 1500, { widthPx: 1500, heightPx: 1500 }],
+    ['3:4', 4032, { widthPx: 2160, heightPx: 2880 }],
+    ['1:1', 800, { widthPx: 1080, heightPx: 1080 }],
+  ] as const)('sizes a %s fit slide from a w_src of %d as %o', (format, srcPx, expected) => {
+    // prd 3.22.3: W = clamp(round_step(w_src), 1080, 2160), H = W / format aspect
+    expect(exportSizeFor(makeSlide('fit'), src(srcPx, 3000), format)).toEqual(expected);
+  });
+
+  it.each([
+    [1501, 1500],
+    [1505, 1500], // 1505 / 12 = 125.4 → 1500 (a multiple of 4 only, 1504, would give H 2005.33)
+    [1507, 1512],
+    [1081, 1080],
+    [2159, 2160],
+  ])('rounds a 3:4 w_src of %d to the multiple of 12 %d', (srcPx, widthPx) => {
+    // prd 3.22.3 (step correction): 3:4 needs W ≡ 0 mod 12 for an integral H = 4W/3 with W ≡ 0 mod 4
+    expect(exportSizeFor(makeSlide('fit'), src(srcPx, 3000), '3:4')).toEqual({
+      widthPx,
+      heightPx: (widthPx * 4) / 3,
+    });
+  });
+
+  it.each(['4:5', '3:4', '1:1'] as const)(
+    'gives integral sizes with the exact %s aspect within 1080…2160 when w_src varies',
+    (format) => {
+      // prd 3.22.3: for fixed formats W is rounded so that H is an integer
+      const [aw, ah] = format.split(':').map(Number) as [number, number];
+      for (let srcPx = 500; srcPx <= 5000; srcPx += 0.7) {
+        const { widthPx, heightPx } = exportSizeFor(makeSlide('fit'), src(srcPx, 3000), format);
+
+        expect(Number.isInteger(widthPx) && Number.isInteger(heightPx)).toBe(true);
+        expect(widthPx % 4).toBe(0);
+        expect(heightPx * aw).toBe(widthPx * ah);
+        expect(widthPx).toBeGreaterThanOrEqual(1080);
+        expect(widthPx).toBeLessThanOrEqual(2160);
+      }
+    },
+  );
+
+  it('sizes a 1:1 crop from the crop share of the source width', () => {
+    // prd 3.17.1 / 3.22.3: crop → w_src = crop.w × source width (0.75 × 2400 = 1800)
+    const slide = makeSlide('crop', { x: 0.125, y: 0, w: 0.75, h: 1 });
+
+    expect(exportSizeFor(slide, src(2400, 1800), '1:1')).toEqual({ widthPx: 1800, heightPx: 1800 });
+  });
+
+  it('keeps the oriented source aspect when the format is original', () => {
+    // prd 3.22.3: original → W from the full source width, H = round(W · srcH / srcW)
+    expect(exportSizeFor(original, src(4032, 3024), 'original')).toEqual({
+      widthPx: 2160,
+      heightPx: 1620,
+    });
+    expect(exportSizeFor(original, src(1500, 2000), 'original')).toEqual({
+      widthPx: 1500,
+      heightPx: 2000,
+    });
+  });
+
+  it('upscales an original narrower than 1080 to width 1080 with its own aspect', () => {
+    // prd 3.22.3: W = clamp(round4(600), 1080, 2160) = 1080, H = round(1080 · 800 / 600)
+    expect(exportSizeFor(original, src(600, 800), 'original')).toEqual({
+      widthPx: 1080,
+      heightPx: 1440,
+    });
+  });
+
+  it('rounds H of an original to the nearest pixel when the aspect is not integral', () => {
+    // prd 3.22.3: no integer-step requirement for original; W = 1704, H = 1704 · 1001 / 1703 = 1001.6
+    const size = exportSizeFor(original, src(1703, 1001), 'original');
+
+    expect(size).toEqual({ widthPx: 1704, heightPx: 1002 });
+    expect(Math.abs(size.widthPx / size.heightPx / (1703 / 1001) - 1)).toBeLessThan(0.01);
+  });
+
+  it('scales a very tall original down so the long side is 4096', () => {
+    // prd 3.22.3: 1:4 → 1080×4320 > 4096 → 1024×4096 (aspect kept)
+    expect(exportSizeFor(original, src(1000, 4000), 'original')).toEqual({
+      widthPx: 1024,
+      heightPx: 4096,
+    });
+  });
+
+  it('keeps a 4:1 panorama original within 4096 without scaling', () => {
+    // prd 3.22.3: W ≤ 2160 → a wide original never reaches the 4096 cap
+    expect(exportSizeFor(original, src(8000, 2000), 'original')).toEqual({
+      widthPx: 2160,
+      heightPx: 540,
+    });
+  });
+
+  it.each([
+    [0, 0],
+    [Number.NaN, 3000],
+    [3000, 0],
+    [-100, 300],
+  ])('falls back to 1080×1350 for an original of size %d×%d', (w, h) => {
+    expect(exportSizeFor(original, src(w, h), 'original')).toEqual({
+      widthPx: 1080,
+      heightPx: 1350,
+    });
+  });
+});
+
+describe('previewSizeFor', () => {
+  const original = makeSlide('crop', { x: 0, y: 0, w: 1, h: 1 });
+  const SRC = { widthPx: 4032, heightPx: 3024 };
+
+  it.each([
+    ['4:5', { widthPx: 360, heightPx: 450 }],
+    ['3:4', { widthPx: 360, heightPx: 480 }],
+    ['1:1', { widthPx: 360, heightPx: 360 }],
+    ['original', { widthPx: 360, heightPx: 270 }],
+  ] as const)('gives width 360 with the %s aspect', (format, expected) => {
+    // prd 3.22.3: preview size = width 360 px with the same aspect
+    expect(previewSizeFor(original, SRC, format)).toEqual(expected);
+  });
+
+  it('caps the long side of a very tall original preview at 900 keeping the aspect', () => {
+    // prd 3.22.3 + engineering cap 360 · 2.5: 1:4 → 360×1440 → 225×900
+    expect(previewSizeFor(original, { widthPx: 1000, heightPx: 4000 }, 'original')).toEqual({
+      widthPx: 225,
+      heightPx: 900,
+    });
+  });
+
+  it('falls back to 4:5 for an original with an unusable source size', () => {
+    expect(previewSizeFor(original, { widthPx: 0, heightPx: 0 }, 'original')).toEqual({
+      widthPx: 360,
+      heightPx: 450,
+    });
+  });
 });

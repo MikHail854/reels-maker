@@ -96,6 +96,27 @@ describe('export with the real renderer worker', () => {
     }
   });
 
+  // prd 3.22.3: exported JPEG dimensions follow the plan's slide format (600×800 source → W 1080)
+  it.each([
+    ['1:1', [1080, 1080]],
+    ['3:4', [1080, 1440]],
+    ['original', [1080, 1440]],
+  ] as const)('exports %s slides as %o JPEGs', async (format, dims) => {
+    const plan = makePlan([{ id: 'c1', title: 'Рим', photos: ['a'], slides: ['a'] }], { format });
+
+    const result = await exportTripToZip({
+      plan,
+      ...(await withDecoder()),
+      tripName: 'Trip',
+      lutUrls: LUT_URLS,
+    });
+
+    const [entry] = readZip(await bytesOf(result.blob));
+    const bitmap = await createImageBitmap(new Blob([entry?.data ?? new Uint8Array()]));
+    expect([bitmap.width, bitmap.height]).toEqual(dims);
+    bitmap.close();
+  });
+
   it('writes the same JPEGs into a directory when exporting to a folder', async () => {
     const dir = await opfsTestDir('real');
     dirs.push(dir);

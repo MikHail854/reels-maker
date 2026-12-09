@@ -148,6 +148,34 @@ const CASES: ReadonlyArray<Case> = [
   },
 ];
 
+/**
+ * Other slide formats (prd 3.22.3), same small-preview scale as {@link SIZE}: a 1:1 crop of a 4:3
+ * landscape and an `original` slide (full-frame crop at the photo's own aspect, prd 3.22.3).
+ */
+const FORMAT_CASES: ReadonlyArray<Case & { readonly size: { widthPx: number; heightPx: number } }> =
+  [
+    // prd 3.22.3: 1:1 → crop the centred 300×300 window of 400×300
+    {
+      name: 'crop-square',
+      source: [400, 300],
+      mode: 'crop',
+      crop: { x: 0.125, y: 0, w: 0.75, h: 1 },
+      look: 'natural',
+      color: NEUTRAL,
+      size: { widthPx: 216, heightPx: 216 },
+    },
+    // prd 3.22.3: original → full frame, output aspect = source aspect (216×162 for 4:3)
+    {
+      name: 'original-landscape',
+      source: [400, 300],
+      mode: 'crop',
+      crop: { x: 0, y: 0, w: 1, h: 1 },
+      look: 'natural',
+      color: NEUTRAL,
+      size: { widthPx: 216, heightPx: 162 },
+    },
+  ];
+
 /** Renderer string of WebGL on this browser (unmasked when the debug extension is exposed). */
 function webglRendererName(): string {
   const gl = new OffscreenCanvas(1, 1).getContext('webgl2');
@@ -185,6 +213,29 @@ describe('slide golden images', () => {
       bitmap,
       look: c.look,
       size: SIZE,
+    });
+    const image = readPixels(out);
+    out.close();
+
+    await expectMatchesGolden(c.name, image);
+  });
+});
+
+describe('slide golden images in other formats', () => {
+  let renderer: SlideRenderer;
+  beforeAll(() => {
+    renderer = new SlideRenderer({ loadLut: countingLutLoader().load });
+  });
+  afterAll(() => renderer.dispose());
+
+  it.each(FORMAT_CASES)('matches the $name golden image when rendered', async (c) => {
+    const bitmap = await testCardBitmap(c.source[0], c.source[1]);
+
+    const out = await renderer.renderToBitmap({
+      slide: makeSlide(c.mode, c.crop, c.color),
+      bitmap,
+      look: c.look,
+      size: c.size,
     });
     const image = readPixels(out);
     out.close();

@@ -5,7 +5,8 @@
  * resources (`trackResource`: cancel, reset, new run).
  *
  * - Thumbnails use the tier-1 decode of media-web (embedded EXIF / HEIF thumbnail when usable).
- * - Slide previews: the original decoded at `decodeSizePx(slide, …, PREVIEW_SIZE)` (HEIC through
+ * - Slide previews: at render-web `previewSizeFor` (width 360, the plan format's aspect, prd 3.22.3),
+ *   the original decoded at `decodeSizePx(slide, …, size)` (HEIC through
  *   the media-web decoder, else the browser with EXIF orientation applied once, as in export) and
  *   rendered by the render-web worker with the same slide + look + LUT as the export (prd 3.12.1).
  * - Full images: the original fitted to the requested size (screen size, prd 3.11.5); with an
@@ -22,21 +23,27 @@ import {
   type Look,
   type MediaItem,
   type PhotoItem,
+  SLIDE_FORMAT_DEFAULT,
   type Slide,
   type SlideColor,
+  type SlideFormat,
 } from '@trip-pack/core';
 import { createBrowserDecodeSource, decodeSizePx, exportSourcesFrom } from '@trip-pack/export-web';
 import { createHeicDecoder, decodeTier1, type HeicDecoder, Semaphore } from '@trip-pack/media-web';
 import {
   createRendererWorkerClient,
   type OutputSize,
+  previewSizeFor,
   type RendererWorkerClient,
 } from '@trip-pack/render-web';
 
 import { heicNativeOnce } from '../export/heicNative';
 import { LUT_URLS } from '../export/lutUrls';
 
-/** Slide preview size: 4:5 (prd 3.8.1), ≈ 2× a 180 CSS px card. */
+/**
+ * Slide preview size of the default 4:5 format (prd 3.8.1), ≈ 2× a 180 CSS px card. Other formats:
+ * render-web `previewSizeFor` (width 360, same aspect; prd 3.22.3).
+ */
 export const PREVIEW_SIZE: OutputSize = Object.freeze({ widthPx: 360, heightPx: 450 });
 
 /** Thumbnail long side = the tier-1 size (prd 3.2.1). */
@@ -128,8 +135,17 @@ export type MediaService = {
   item(itemId: string): MediaItem | null;
   /** Photo thumbnail, long side ≤ {@link THUMB_LONG_SIDE_PX}. */
   thumbnail(itemId: string, signal: AbortSignal): Promise<ImageBitmap>;
-  /** Slide rendered like the export, at {@link PREVIEW_SIZE} (prd 3.11.1). */
-  slidePreview(slide: Slide, look: Look, signal: AbortSignal): Promise<ImageBitmap>;
+  /**
+   * Slide rendered like the export (prd 3.11.1) at the preview size of `format` (the plan's slide
+   * format, default 4:5 → {@link PREVIEW_SIZE}): width 360, the format aspect or, for `original`,
+   * the photo's own aspect (prd 3.22.3).
+   */
+  slidePreview(
+    slide: Slide,
+    look: Look,
+    signal: AbortSignal,
+    format?: SlideFormat,
+  ): Promise<ImageBitmap>;
   /**
    * Original fitted into `target` (never upscaled, long side ≤ {@link FULL_MAX_LONG_SIDE_PX});
    * with `adjust`, rendered full frame with that colour and look (prd 3.20.7) at the same size.
@@ -245,15 +261,17 @@ export function createMediaService(
         });
         return result.bitmap;
       }),
-    slidePreview: (slide, look, signal) =>
+    slidePreview: (slide, look, signal, format = SLIDE_FORMAT_DEFAULT) =>
       run(lanes.slide, signal, async (s) => {
         const { item } = photo(slide.itemId);
-        const target = decodeSizePx(slide, item.width, item.height, PREVIEW_SIZE);
+        const source = { widthPx: item.width, heightPx: item.height };
+        const size = previewSizeFor(slide, source, format); // prd 3.22.3
+        const target = decodeSizePx(slide, item.width, item.height, size);
         const bitmap = await slideSources.take(sizeKey(slide.itemId, target), () =>
           decodeOriented(slide.itemId, target, s),
         );
         // The client takes ownership of `bitmap` (closed on success, error and abort).
-        const request = { slide, bitmap, look, size: PREVIEW_SIZE, signal: s };
+        const request = { slide, bitmap, look, size, signal: s };
         return rendererClient().renderToBitmap(request);
       }),
     image: (itemId, target, signal, adjust) =>

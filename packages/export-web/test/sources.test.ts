@@ -57,7 +57,7 @@ describe('decodeSizePx', () => {
   // prd 3.17.1: decode size follows the per-slide output size (4032-wide crop 0.6 → 2160×2700)
   it('decodes a crop at the size of its full-quality output when the source is large', () => {
     const slide = { ...cropSlide('a'), crop: { x: 0.2, y: 0, w: 0.6, h: 1 } };
-    const size = exportSizeFor(slide, 4032);
+    const size = exportSizeFor(slide, { widthPx: 4032, heightPx: 3024 }, '4:5');
 
     // required 2160 / 0.6 = 3600 × 2700 → rW 0.893, rH 0.893 of 4032×3024
     expect(decodeSizePx(slide, 4032, 3024, size)).toEqual({ widthPx: 3600, heightPx: 2700 });

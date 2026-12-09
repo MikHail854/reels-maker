@@ -53,7 +53,8 @@ const SIZE_EPSILON_PX = 1e-6;
  * upscaling (render-web {@link requiredSourceSizePx}): uniform scale `r = required / source` per
  * axis, `crop` → `min(1, max(rW, rH))`, `fit` → `min(1, min(rW, rH))` (planning §3: decode at the
  * required size, no full-resolution HEIC/12 MP bitmaps). Export passes the per-slide size of
- * render-web `exportSizeFor` (prd 3.17.1: decode size follows the output size), preview its small size.
+ * render-web `exportSizeFor` (prd 3.17.1 / 3.22.3: decode size follows the output size), preview
+ * its small size (render-web `previewSizeFor`).
  */
 export function decodeSizePx(
   slide: Slide,

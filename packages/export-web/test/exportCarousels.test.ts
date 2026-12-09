@@ -149,6 +149,59 @@ describe('renderCarousels', () => {
     ]);
   });
 
+  // prd 3.22.3: the output size follows the plan's slide format (3000×4000 sources, w_src 3000
+  // → W 2160; H by the format aspect, `original` by the photo's own 3:4 aspect)
+  it.each([
+    ['4:5', { widthPx: 2160, heightPx: 2700 }],
+    ['3:4', { widthPx: 2160, heightPx: 2880 }],
+    ['1:1', { widthPx: 2160, heightPx: 2160 }],
+    ['original', { widthPx: 2160, heightPx: 2880 }],
+  ] as const)('renders %s slides at the size of that format', async (format, size) => {
+    const renderer = mockRenderer();
+    const plan = makePlan([{ id: 'c1', title: 'Рим', photos: ['a1'], slides: ['a1'] }], {
+      format,
+    });
+
+    await run({ renderer }, listCarousels(plan));
+
+    expect(renderer.calls.map((c) => c.size)).toEqual([size]);
+  });
+
+  // prd 3.22.3: an `original` slide keeps each photo's own aspect (landscape and portrait mixed)
+  it('sizes original slides by each source aspect when the photos differ', async () => {
+    const renderer = mockRenderer();
+    const plan = makePlan(
+      [{ id: 'c1', title: 'Рим', photos: ['a1', 'a2'], slides: ['a1', 'a2'] }],
+      {
+        format: 'original',
+      },
+    );
+    const sources: ExportSources = new Map([
+      ['a1', fakePhoto('a1.jpg', 4032, 3024)],
+      ['a2', fakePhoto('a2.jpg', 1000, 4000)],
+    ]);
+
+    await run({ renderer, sources }, listCarousels(plan));
+
+    expect(renderer.calls.map((c) => c.size)).toEqual([
+      { widthPx: 2160, heightPx: 1620 },
+      { widthPx: 1024, heightPx: 4096 }, // 1:4 → long side capped at 4096
+    ]);
+  });
+
+  // prd 3.22.3: every job carries the plan's format
+  it('copies the plan format into every carousel job', () => {
+    const plan = makePlan(
+      [
+        { id: 'c1', title: 'Рим', photos: ['a1'], slides: ['a1'] },
+        { id: 'c2', title: 'Неаполь', photos: ['n1'], slides: ['n1'] },
+      ],
+      { summarySlides: ['a1', 'n1'], format: '1:1' },
+    );
+
+    expect(listCarousels(plan).map((j) => j.format)).toEqual(['1:1', '1:1', '1:1']);
+  });
+
   // prd 3.17.1: decode size follows the output size (crop 1 × 0.9375 of 3000×4000 → output
   // 2160×2700 → required 2160 × 2880 → scale 0.72)
   it('decodes each source at the size its output needs', async () => {

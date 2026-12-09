@@ -49,7 +49,11 @@ describe.runIf(inject('perf'))('render timing bench', () => {
   it('records the export render time per slide with and without the enhance passes', async () => {
     const source = await testCardBitmap(SOURCE[0], SOURCE[1]);
     const crop = { x: 0.2, y: 0, w: (SOURCE[1] * 0.8) / SOURCE[0], h: 1 };
-    const size = exportSizeFor({ mode: 'crop', crop }, SOURCE[0]);
+    const size = exportSizeFor(
+      { mode: 'crop', crop },
+      { widthPx: SOURCE[0], heightPx: SOURCE[1] },
+      '4:5',
+    );
     const renderer = new SlideRenderer({ loadLut: countingLutLoader().load });
     const cases: ReadonlyArray<readonly [string, SlideColor]> = [
       ['identity', IDENTITY_COLOR],

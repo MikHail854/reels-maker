@@ -1,3 +1,5 @@
+import type { SlideFormat } from '@trip-pack/core';
+
 /**
  * Smallest exported slide width (Instagram minimum); smaller sources are upscaled to it. The slide
  * size is per slide, see `exportSizeFor` (prd 3.17.1, replaces the fixed 1080×1350 of prd 3.12.1).
@@ -8,10 +10,35 @@ export const EXPORT_MIN_WIDTH_PX = 1080; // prd 3.17.1
 export const EXPORT_MAX_WIDTH_PX = 2160; // prd 3.17.1
 
 /**
- * Exported widths are multiples of this step so `H = W · 5 / 4` is an integer. prd 3.17.1 says
- * "round to even"; an even W can give a fractional H (1082 → 1352.5), a multiple of 4 is also even.
+ * Exported widths are multiples of this step (`round4(w_src)`, prd 3.17.1 / 3.22.3): prd 3.17.1
+ * says "round to even"; an even W can give a fractional 4:5 H (1082 → 1352.5), a multiple of 4 is
+ * also even. Used as is for `4:5`, `1:1` and `original`; see {@link EXPORT_WIDTH_STEPS_PX}.
  */
 export const EXPORT_WIDTH_STEP_PX = 4; // prd 3.17.1
+
+/**
+ * Width step per fixed slide format (prd 3.22.3): the smallest multiple of
+ * {@link EXPORT_WIDTH_STEP_PX} for which `H = W / aspect` is an integer —
+ * `4:5` → 4 (H = 5W/4), `3:4` → 12 (H = 4W/3 needs W ≡ 0 mod 3), `1:1` → 4 (H = W).
+ * 1080 and 2160 are multiples of every step, so the clamps stay on the grid.
+ */
+export const EXPORT_WIDTH_STEPS_PX: Readonly<Record<Exclude<SlideFormat, 'original'>, number>> = {
+  '4:5': 4, // prd 3.22.3
+  '3:4': 12, // prd 3.22.3
+  '1:1': 4, // prd 3.22.3
+};
+
+/** Longest exported side of an `original` slide (very tall originals are scaled down to it). */
+export const EXPORT_MAX_LONG_SIDE_PX = 4096; // prd 3.22.3
+
+/** Width of a slide preview, any format; the height follows the slide aspect (prd 3.22.3). */
+export const PREVIEW_WIDTH_PX = 360; // prd 3.22.3
+
+/**
+ * Longest side of an `original` slide preview (= 360 · 2.5): a very tall original keeps its
+ * aspect and is scaled down to it; engineering value, not a PRD number.
+ */
+export const PREVIEW_MAX_LONG_SIDE_PX = 900;
 
 /** JPEG quality of exported slides (prd 3.17.1; was 0.90 in prd 3.12.1). */
 export const JPEG_QUALITY = 0.95; // prd 3.17.1

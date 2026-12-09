@@ -1,9 +1,17 @@
 /**
- * Carousel JPEGs (prd 3.12.1, prd 3.17.1): every slide gets its output size from its source
- * (1080×1350 … 2160×2700, render-web `exportSizeFor`), is decoded at the size that output needs,
+ * Carousel JPEGs (prd 3.12.1, prd 3.17.1, prd 3.22.3): every slide gets its output size from its
+ * source and the plan's slide format (W 1080…2160, H by the format aspect or, for `original`, the
+ * photo's own aspect; render-web `exportSizeFor`), is decoded at the size that output needs,
  * rendered by the render-web renderer (the preview path) and encoded as JPEG q 0.95 without metadata.
  */
-import { AppError, type Look, SUMMARY_KEY, type Slide, type TripPlan } from '@trip-pack/core';
+import {
+  AppError,
+  type Look,
+  SUMMARY_KEY,
+  type Slide,
+  type SlideFormat,
+  type TripPlan,
+} from '@trip-pack/core';
 import { type RendererWorkerClient, exportSizeFor } from '@trip-pack/render-web';
 
 import { CAROUSELS_FOLDER, EXPORT_RENDER_CONCURRENCY } from './constants';
@@ -20,6 +28,8 @@ export type CarouselJob = {
   readonly key: string;
   readonly folder: string;
   readonly slides: ReadonlyArray<Slide>;
+  /** Slide format the slides were framed for (`TripPlan.format`, prd 3.22.3). */
+  readonly format: SlideFormat;
 };
 
 /**
@@ -39,6 +49,7 @@ export function listCarousels(
       key: SUMMARY_KEY,
       folder: summaryFolderName(width),
       slides: plan.summary.carousel.slides,
+      format: plan.format,
     });
   }
   plan.chapters.forEach((chapter, i) => {
@@ -47,6 +58,7 @@ export function listCarousels(
       key: chapter.id,
       folder: chapterFolderName(i + 1, chapter.title, width),
       slides: chapter.carousel.slides,
+      format: plan.format,
     });
   });
   return jobs;
@@ -68,19 +80,24 @@ export type RenderCarouselsOptions = {
   readonly concurrency?: number;
 };
 
-type SlideTask = { readonly slide: Slide; readonly path: ReadonlyArray<string> };
+type SlideTask = {
+  readonly slide: Slide;
+  readonly format: SlideFormat;
+  readonly path: ReadonlyArray<string>;
+};
 
 function slideTasks(jobs: ReadonlyArray<CarouselJob>): SlideTask[] {
   return jobs.flatMap((job) =>
     job.slides.map((slide, i) => ({
       slide,
+      format: job.format,
       path: [CAROUSELS_FOLDER, job.folder, slideFileName(i, job.slides.length)],
     })),
   );
 }
 
 async function renderSlide(task: SlideTask, options: RenderCarouselsOptions): Promise<ExportEntry> {
-  const { slide, path } = task;
+  const { slide, format, path } = task;
   const { signal } = options;
   const details = { itemId: slide.itemId, path: path.join('/') };
   throwIfAborted(signal);
@@ -88,7 +105,7 @@ async function renderSlide(task: SlideTask, options: RenderCarouselsOptions): Pr
   if (source?.kind !== 'photo') {
     throw new AppError('E_INTERNAL', 'Slide source missing or not a photo', { details });
   }
-  const size = exportSizeFor(slide, source.widthPx); // prd 3.17.1
+  const size = exportSizeFor(slide, source, format); // prd 3.17.1, prd 3.22.3
   const target = decodeSizePx(slide, source.widthPx, source.heightPx, size);
   let bitmap: ImageBitmap;
   try {
@@ -144,7 +161,7 @@ async function* mapOrdered<T, R>(
 }
 
 /**
- * Renders the slides of `jobs` to JPEG entries `carousels/<folder>/NN.jpg` (prd 2.4, prd 3.12.1, prd 3.17.1),
+ * Renders the slides of `jobs` to JPEG entries `carousels/<folder>/NN.jpg` (prd 2.4, prd 3.12.1, prd 3.17.1, prd 3.22.3),
  * in order, with bounded concurrency (the renderer client has no backpressure).
  *
  * @throws AppError `E_CANCELLED` (signal), `E_EXPORT_FAILED` (decode failure, lost WebGL context),

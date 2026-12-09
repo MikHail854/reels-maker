@@ -3,24 +3,34 @@ import {
   type Look,
   type LutId,
   type Rect,
+  SLIDE_FORMAT_DEFAULT,
   type Slide,
   type SlideColor,
+  type SlideFormat,
+  formatAspect,
   lookPreset,
   toAppError,
 } from '@trip-pack/core';
 
 import {
+  EXPORT_MAX_LONG_SIDE_PX,
   EXPORT_MAX_WIDTH_PX,
   EXPORT_MIN_WIDTH_PX,
   EXPORT_WIDTH_STEP_PX,
+  EXPORT_WIDTH_STEPS_PX,
   JPEG_QUALITY,
   MAX_OUTPUT_SIDE_PX,
+  PREVIEW_MAX_LONG_SIDE_PX,
+  PREVIEW_WIDTH_PX,
 } from './constants';
 import { type CubeLut, parseCube } from './gl/cubeParser';
 import { isContextLostError } from './gl/glUtil';
 import { GlSlideRenderer } from './gl/renderer';
 
-/** Output size in px. Preview uses a small size, export {@link exportSizeFor} (prd 3.17.1). */
+/**
+ * Output size in px. Preview uses {@link previewSizeFor}, export {@link exportSizeFor} (prd 3.17.1,
+ * prd 3.22.3).
+ */
 export type OutputSize = {
   readonly widthPx: number;
   readonly heightPx: number;
@@ -104,6 +114,9 @@ const defaultCanvas: CanvasFactory = () => new OffscreenCanvas(1, 1);
 /** Relative tolerance of the crop-window vs output aspect check (dev warning only). */
 const CROP_ASPECT_TOLERANCE = 0.01;
 
+/** Aspect used when an `original` slide's source size is unusable: the default format (prd 3.22.3). */
+const FALLBACK_ASPECT = formatAspect(SLIDE_FORMAT_DEFAULT) ?? 4 / 5;
+
 /** Absorbs floating-point noise before rounding up (1080 / 0.6 must give 1800, not 1801). */
 const SIZE_EPSILON_PX = 1e-6;
 
@@ -125,23 +138,75 @@ export function requiredSourceSizePx(slide: Slide, size: OutputSize): OutputSize
   return { widthPx: need(size.widthPx, slide.crop.w), heightPx: need(size.heightPx, slide.crop.h) };
 }
 
+/** Pixel aspect `w/h` of what a slide shows: the crop window (`crop`) or the whole source (`fit`). */
+function slideSourceAspect(slide: Pick<Slide, 'mode' | 'crop'>, source: OutputSize): number {
+  return slide.mode === 'crop'
+    ? (slide.crop.w * source.widthPx) / (slide.crop.h * source.heightPx)
+    : source.widthPx / source.heightPx;
+}
+
+/** `px` rounded to a multiple of `stepPx` and clamped to 1080…2160; invalid → 1080 (prd 3.17.1). */
+function clampedWidthPx(px: number, stepPx: number): number {
+  const rounded = Number.isFinite(px) ? Math.round(px / stepPx) * stepPx : EXPORT_MIN_WIDTH_PX;
+  return Math.min(EXPORT_MAX_WIDTH_PX, Math.max(EXPORT_MIN_WIDTH_PX, rounded));
+}
+
+/** `widthPx` × `widthPx / aspect`, scaled down (aspect kept) so the long side is ≤ `maxLongPx`. */
+function sizeWithAspect(widthPx: number, aspect: number, maxLongPx: number): OutputSize {
+  const heightPx = widthPx / aspect;
+  if (Math.max(widthPx, heightPx) <= maxLongPx) {
+    return { widthPx, heightPx: Math.max(1, Math.round(heightPx)) };
+  }
+  // The long side is exactly the cap; the short side is derived from it (minimal aspect error).
+  return aspect >= 1
+    ? { widthPx: maxLongPx, heightPx: Math.max(1, Math.round(maxLongPx / aspect)) }
+    : { widthPx: Math.max(1, Math.round(maxLongPx * aspect)), heightPx: maxLongPx };
+}
+
 /**
- * Export size (px) of `slide` from its oriented source width (prd 3.17.1):
- * `W = clamp(round4(w_src), 1080, 2160)`, `H = W · 5 / 4`, where `w_src` is the source pixels across
- * the slide width — `crop` → `crop.w × sourceWidthPx`, `fit` → `sourceWidthPx`. Below 1080 the slide
- * is upscaled, above 2160 downscaled. W is rounded to a multiple of 4 (not just even) so H is an
- * integer. A non-positive or non-finite source width gives the minimum size.
+ * Export size (px) of `slide` in `format` from its oriented source size (prd 3.17.1, prd 3.22.3):
+ * `W = clamp(round_step(w_src), 1080, 2160)`, where `w_src` is the source pixels across the slide
+ * width — `crop` → `crop.w × source width`, `fit` → source width; below 1080 the slide is upscaled,
+ * above 2160 downscaled.
+ * - Fixed formats: `H = W / aspect`; W is a multiple of the format's step
+ *   ({@link EXPORT_WIDTH_STEPS_PX}: 4:5 → 4, 3:4 → 12, 1:1 → 4) so H is an integer.
+ * - `original`: W a multiple of 4, `H = round(W / a)` with `a` the pixel aspect of the crop window
+ *   (= the oriented source aspect for the full-frame slide of prd 3.22.3); if the long side exceeds
+ *   4096 both are scaled down so it is 4096 (very tall originals).
+ * A non-finite or non-positive source size gives the minimum width (and the 4:5 fallback aspect
+ * for `original`).
  */
 export function exportSizeFor(
   slide: Pick<Slide, 'mode' | 'crop'>,
-  sourceWidthPx: number,
+  source: OutputSize,
+  format: SlideFormat,
 ): OutputSize {
-  const srcPx = slide.mode === 'crop' ? slide.crop.w * sourceWidthPx : sourceWidthPx;
-  const rounded = Number.isFinite(srcPx)
-    ? Math.round(srcPx / EXPORT_WIDTH_STEP_PX) * EXPORT_WIDTH_STEP_PX
-    : EXPORT_MIN_WIDTH_PX;
-  const widthPx = Math.min(EXPORT_MAX_WIDTH_PX, Math.max(EXPORT_MIN_WIDTH_PX, rounded));
-  return { widthPx, heightPx: (widthPx * 5) / 4 };
+  const srcPx = slide.mode === 'crop' ? slide.crop.w * source.widthPx : source.widthPx;
+  if (format !== 'original') {
+    const widthPx = clampedWidthPx(srcPx, EXPORT_WIDTH_STEPS_PX[format]);
+    const aspect = formatAspect(format) ?? FALLBACK_ASPECT;
+    return { widthPx, heightPx: Math.round(widthPx / aspect) }; // integral by the step
+  }
+  const own = slideSourceAspect(slide, source);
+  const valid = Number.isFinite(own) && own > 0;
+  const widthPx = clampedWidthPx(valid ? srcPx : Number.NaN, EXPORT_WIDTH_STEP_PX);
+  return sizeWithAspect(widthPx, valid ? own : FALLBACK_ASPECT, EXPORT_MAX_LONG_SIDE_PX);
+}
+
+/**
+ * Preview size (px) of `slide` in `format` (prd 3.22.3): width 360 with the slide aspect — the
+ * format aspect (4:5 → 360×450, 3:4 → 360×480, 1:1 → 360×360), or for `original` the pixel aspect
+ * of the crop window (the oriented source aspect), with the long side capped at
+ * {@link PREVIEW_MAX_LONG_SIDE_PX} (aspect kept). An invalid source size falls back to 4:5.
+ */
+export function previewSizeFor(
+  slide: Pick<Slide, 'mode' | 'crop'>,
+  source: OutputSize,
+  format: SlideFormat,
+): OutputSize {
+  const own = slideSourceAspect(slide, source);
+  const aspect = formatAspect(format) ?? (Number.isFinite(own) && own > 0 ? own : FALLBACK_ASPECT);
+  return sizeWithAspect(PREVIEW_WIDTH_PX, aspect, PREVIEW_MAX_LONG_SIDE_PX);
 }
 
 /** Dev-only: a crop window whose pixel aspect differs from the output aspect gets stretched. */
@@ -179,7 +244,7 @@ function checkSize(size: OutputSize): void {
 
 /**
  * Renders carousel slides with WebGL2 on an OffscreenCanvas (prd 3.8). The same instance and code
- * path serve the preview (small size) and the export (1080×1350 … 2160×2700, prd 3.17.1); only
+ * path serve the preview (small size) and the export (W 1080…2160, prd 3.17.1 / 3.22.3); only
  * `size` differs.
  * Works on the main thread or in a worker (see `renderer.worker.ts`). Calls are serialized.
  *
