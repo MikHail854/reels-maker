@@ -460,8 +460,17 @@ function chapterFloor(
  * still lists its alternates.
  */
 function fillChapter(ctx: Context, tripFloor: number | null, draft: ChapterDraft): Chapter {
-  const { id, title, place, dateFrom, dateTo, itemIds, videoIds } = draft;
-  const base = { id, title, place, dateFrom, dateTo, itemIds, videoIds };
+  const { id, title, place, dateFrom, dateTo, itemIds, videoIds, part } = draft;
+  const base = {
+    id,
+    title,
+    place,
+    dateFrom,
+    dateTo,
+    itemIds,
+    videoIds,
+    ...(part === undefined ? {} : { part }), // prd 3.22.6.7
+  };
   if (!draft.hasCarousel) return { ...base, carousel: null, alternates: [] }; // prd 3.6.5
   const candidates = candidatesOf(ctx, draft.itemIds);
   const floor = chapterFloor(tripFloor, candidates); // prd 3.18.2

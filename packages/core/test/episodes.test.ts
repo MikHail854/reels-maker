@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { decodeGeoDataset, EARTH_RADIUS_KM, type GeoDataset } from '../src/chapters/geo';
 import { CHAPTER_ID_PREFIX, dayPart, nameChapters } from '../src/chapters/naming';
+import { buildPlan } from '../src/plan/buildPlan';
 import {
   type ChapterEntry,
   type ChapterItem,
@@ -10,7 +11,7 @@ import {
   segmentChapters,
 } from '../src/chapters/segment';
 import type { GeoPoint, PhotoItem, VideoItem } from '../src/types/media';
-import { makePhoto, makeVideo, resetFactories } from './factories';
+import { makeOverrides, makePhoto, makeVideo, resetFactories } from './factories';
 import { encodeGeoDataset } from './geoFixture';
 
 const S = 1000;
@@ -547,5 +548,45 @@ describe('nameChapters episodes', () => {
       [20, 0],
       [21, 1],
     ]);
+  });
+});
+
+describe('Chapter.part', () => {
+  it('sets the part of each episode and none for an unsplit chapter', () => {
+    // prd 3.22.6.7: Chapter.part = "{part}" / "{part}, часть {k}" of the episode split (prd 3.18.1.4)
+    const noon = burst(may(4, 12), 20, { gps: ISTANBUL });
+    const later = burst(may(4, 13), 20, { gps: ISTANBUL });
+    const evening = burst(may(4, 17), 20, { gps: ISTANBUL });
+    const nextDay = burst(may(5, 10), 5, { gps: ISTANBUL });
+
+    const drafts = nameChapters(segment([...noon, ...later, ...evening, ...nextDay]), { geo: GEO });
+
+    expect(drafts.map((d) => d.part)).toEqual([
+      'день, часть 1',
+      'день, часть 2',
+      'вечер',
+      undefined,
+    ]);
+    expect('part' in (drafts[3] ?? {})).toBe(false);
+  });
+
+  it('is carried into the built plan chapters', () => {
+    // prd 3.22.6.7: buildPlan copies the part; unsplit chapters have no part key
+    const morning = burst(may(1, 10), 20, { features: null });
+    const afternoon = burst(may(1, 13), 21, { features: null });
+    const nextDay = burst(may(2, 10), 4, { features: null });
+
+    const plan = buildPlan({
+      items: [...morning, ...afternoon, ...nextDay],
+      preExcluded: [],
+      undated: [],
+      settings: { carouselSize: 3, look: 'natural', seed: 7 },
+      geo: null,
+      fallbackOffsetMin: 0,
+      overrides: makeOverrides(),
+    });
+
+    expect(plan.chapters.map((c) => c.part)).toEqual(['утро', 'день', undefined]);
+    expect(plan.chapters[2] !== undefined && 'part' in plan.chapters[2]).toBe(false);
   });
 });

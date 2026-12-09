@@ -174,6 +174,11 @@ export const chapterSchema = z
     videoIds: z.array(itemIdSchema),
     carousel: carouselSchema.nullable(),
     alternates: z.array(itemIdSchema),
+    /**
+     * Part of the day of an episode of a split dense chapter (prd 3.18.1.4, prd 3.22.6.7), e.g.
+     * `"утро"` or `"день, часть 1"`; absent for unsplit chapters. Plan `version` stays 1.
+     */
+    part: z.string().min(1).optional(),
   })
   .superRefine((ch, ctx) => {
     if (ch.dateFrom > ch.dateTo) {
@@ -378,7 +383,9 @@ export const enhanceOverrideSchema = z.object({
  * `carousels` is keyed by chapter id or {@link SUMMARY_KEY}; `restored` lists excluded items the
  * user brought back (prd 3.11.3); `clearedSuspects` are suspects the user kept as regular photos,
  * `confirmedSuspects` are suspects the user excluded (prd 3.11.6) — the two lists are disjoint;
- * `enhance` (optional, prd 3.20.5) switches and scales the auto-enhance; `version` stays 1.
+ * `enhance` (optional, prd 3.20.5) switches and scales the auto-enhance; `carouselOrder`
+ * (optional, prd 3.22.6.6) is the user's publication order of carousel keys — unique, applied
+ * only within a day group by `publicationOrder`; `version` stays 1.
  */
 export const planOverridesSchema = z
   .object({
@@ -388,9 +395,16 @@ export const planOverridesSchema = z
     clearedSuspects: z.array(itemIdSchema),
     confirmedSuspects: z.array(itemIdSchema),
     enhance: enhanceOverrideSchema.optional(), // prd 3.20.5
+    carouselOrder: z.array(z.string().min(1)).optional(), // prd 3.22.6.6
   })
   .superRefine((o, ctx) => {
     addDuplicateIssues(o.restored, ctx, ['restored'], 'restored ids must be unique');
+    addDuplicateIssues(
+      o.carouselOrder ?? [],
+      ctx,
+      ['carouselOrder'],
+      'carouselOrder keys must be unique', // prd 3.22.6.6
+    );
     addDuplicateIssues(
       o.clearedSuspects,
       ctx,

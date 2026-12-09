@@ -208,13 +208,14 @@ export function dayPart(wallMs: number): DayPart {
 }
 
 /**
- * Title suffixes of the segments (prd 3.18.1.4): `" · {part}"` for an episode, part from the
- * local wall time of its first item; when several episodes of one split chapter share a part,
- * each gets `" · {part}, часть {k}"`, k = 1, 2… in time order among them. Unsplit chapters → `""`.
+ * Episode parts of the segments (prd 3.18.1.4, prd 3.22.6.7): `"{part}"` for an episode, part from
+ * the local wall time of its first item; when several episodes of one split chapter share a part,
+ * each gets `"{part}, часть {k}"`, k = 1, 2… in time order among them. Unsplit chapters → `null`.
+ * Stored as `Chapter.part`.
  *
  * @param segments all segments of the trip in chronological order
  */
-export function episodeTitleSuffixes(segments: ReadonlyArray<ChapterSegment>): string[] {
+export function episodeParts(segments: ReadonlyArray<ChapterSegment>): Array<string | null> {
   const parts = segments.map((s) => (s.episode === null ? null : dayPart(segmentFirst(s).wallMs)));
   const key = (i: number): string => JSON.stringify([segments[i]?.episode?.group, parts[i]]);
   const totals = new Map<string, number>();
@@ -223,18 +224,28 @@ export function episodeTitleSuffixes(segments: ReadonlyArray<ChapterSegment>): s
   });
   const seen = new Map<string, number>();
   return parts.map((part, i) => {
-    if (part === null) return '';
+    if (part === null) return null;
     const k = (seen.get(key(i)) ?? 0) + 1;
     seen.set(key(i), k);
-    return (totals.get(key(i)) ?? 0) > 1 ? ` · ${part}, часть ${k}` : ` · ${part}`;
+    return (totals.get(key(i)) ?? 0) > 1 ? `${part}, часть ${k}` : part;
   });
+}
+
+/**
+ * Title suffixes of the segments (prd 3.18.1.4): `" · {part}"` with the part of
+ * {@link episodeParts} (`" · день, часть 1"`); unsplit chapters → `""`.
+ *
+ * @param segments all segments of the trip in chronological order
+ */
+export function episodeTitleSuffixes(segments: ReadonlyArray<ChapterSegment>): string[] {
+  return episodeParts(segments).map((part) => (part === null ? '' : ` · ${part}`));
 }
 
 function toDraft(
   segment: ChapterSegment,
   tripStartWallMs: number,
   geo: GeoDataset | null,
-  titleSuffix: string,
+  part: string | null,
 ): ChapterDraft {
   const head = segmentFirst(segment);
   const tail = segmentLast(segment);
@@ -250,7 +261,8 @@ function toDraft(
     id: `${CHAPTER_ID_PREFIX}${head.item.id}`,
     title:
       chapterTitle(place, fromWallMs, toWallMs, tripDayIndex(fromWallMs, tripStartWallMs)) +
-      titleSuffix,
+      (part === null ? '' : ` · ${part}`),
+    ...(part === null ? {} : { part }), // prd 3.22.6.7
     place,
     dateFrom: head.item.capturedAt,
     dateTo: tail.item.capturedAt,
@@ -271,7 +283,8 @@ function toDraft(
  * title needs (prd 3.7b.8). The id is `chapter:<first item id>` — deterministic, stable while
  * the chapter starts with the same item, unique for unique item ids, never `"summary"`.
  * Episodes of a split dense chapter (prd 3.18.1) are named like chapters from their own items,
- * plus the part-of-day suffix of {@link episodeTitleSuffixes}.
+ * plus the part-of-day suffix of {@link episodeTitleSuffixes}; their `part` (prd 3.22.6.7) is
+ * {@link episodeParts}.
  * Pass all segments of the trip at once: day indexes count from the earliest local day among them.
  */
 export function nameChapters(
@@ -280,8 +293,8 @@ export function nameChapters(
 ): ChapterDraft[] {
   const walls = segments.flatMap((s) => s.entries.map((e) => e.wallMs));
   const tripStartWallMs = walls.reduce((min, w) => Math.min(min, w), Number.POSITIVE_INFINITY);
-  const suffixes = episodeTitleSuffixes(segments);
+  const parts = episodeParts(segments);
   return segments.map((segment, i) =>
-    toDraft(segment, tripStartWallMs, options.geo, suffixes[i] ?? ''),
+    toDraft(segment, tripStartWallMs, options.geo, parts[i] ?? null),
   );
 }

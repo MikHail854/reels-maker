@@ -16,6 +16,7 @@ export * from './junk/junkRules';
 export * from './looks/looks';
 export * from './plan/applyOverrides';
 export * from './plan/buildPlan';
+export * from './plan/reviewGroups';
 export * from './plan/tripDateRange';
 export * from './quality/aesthetic';
 export * from './quality/identity';
