@@ -1,0 +1,999 @@
+{
+  "$comment": "Caption phrase bank, Russian (prd 3.22.8.3). Hand-written, own work (CC0-1.0); reviewed by the owner. Slots: {place} (nominative; only at a sentence start or before , . — and never after a preposition), {time} («6 утра»), {dayPart} («утро»/«день»/«вечер»/«ночь»; never at a sentence start), {date} («14 мая»), {days} («5 дней»). Style rules prd 3.22.8.2 are enforced by packages/assets/test/captionBank.test.ts. people:false templates never say «мы». Optional minDays (summary only): core uses the template only when the trip is at least that many days long.",
+  "version": 1,
+  "templates": [
+    {
+      "id": "sea-01",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🌊 {place}. Море шумит ровно, и никуда не надо спешить"
+    },
+    {
+      "id": "sea-02",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "{place}, {time}. Море, песок и никаких планов на ближайший час 🐚"
+    },
+    {
+      "id": "sea-03",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Соль на коже, песок везде, море до самого горизонта 🌊"
+    },
+    {
+      "id": "sea-04",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Море каждый раз выглядит по-другому, и смотреть на него не надоедает 🌊"
+    },
+    {
+      "id": "sea-05",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🏖️ {place}. Здесь легко забыть, какой сегодня день недели"
+    },
+    {
+      "id": "sea-06",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Полоса берега, вода и небо. На это можно смотреть долго 🌊"
+    },
+    {
+      "id": "sea-07",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Берег, вода и небо — всё, что есть в этих кадрах 🐚"
+    },
+    {
+      "id": "sea-08",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "evening",
+      "people": false,
+      "needs": ["place"],
+      "text": "🌅 {place}, вечер. Море темнеет медленно, и уходить с берега не хочется"
+    },
+    {
+      "id": "sea-09",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "morning",
+      "people": false,
+      "needs": [],
+      "text": "Утро у моря. Тихо, свежо, и весь день ещё впереди 🌊"
+    },
+    {
+      "id": "sea-10",
+      "kind": "chapter",
+      "scene": "sea",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "🌊 {place}. Мы у моря, и больше ничего пока не планируем"
+    },
+    {
+      "id": "mountains-01",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "🏔️ {place}, {time}. Горы рядом, и голова сразу проясняется"
+    },
+    {
+      "id": "mountains-02",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Вершины, склоны и много неба над ними ⛰️"
+    },
+    {
+      "id": "mountains-03",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Здесь всё большое: горы, небо, расстояния. И очень тихо ⛰️"
+    },
+    {
+      "id": "mountains-04",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Горы со всех сторон, и каждый склон выглядит по-своему 🏔️"
+    },
+    {
+      "id": "mountains-05",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Каждые сто метров хочется остановиться и просто смотреть ⛰️"
+    },
+    {
+      "id": "mountains-06",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Столько пространства, что оно не помещается в один кадр ⛰️"
+    },
+    {
+      "id": "mountains-07",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🏔️ {place} — тот случай, когда фото не передаёт масштаб"
+    },
+    {
+      "id": "mountains-08",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "evening",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, вечер. Горы медленно гаснут, а уходить всё равно не хочется 🏔️"
+    },
+    {
+      "id": "mountains-09",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "morning",
+      "people": false,
+      "needs": [],
+      "text": "Утро в горах. Воздух такой, что хочется дышать глубже ⛰️"
+    },
+    {
+      "id": "mountains-10",
+      "kind": "chapter",
+      "scene": "mountains",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "⛰️ {place}. Мы здесь, горы вокруг, и говорить ничего не хочется"
+    },
+    {
+      "id": "oldtown-01",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🏛️ {place}. Старые фасады, узкие улицы и много деталей, которые хочется снять"
+    },
+    {
+      "id": "oldtown-02",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "{place}, {time}. Старые стены, узкие улицы и никакой спешки 🧱"
+    },
+    {
+      "id": "oldtown-03",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Камень, арки и двери, за которыми явно есть своя история 🏛️"
+    },
+    {
+      "id": "oldtown-04",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "В старом городе легко потеряться, и это лучшее, что тут можно сделать 🧭"
+    },
+    {
+      "id": "oldtown-05",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "⛪ {place}. Здесь хочется говорить тише и смотреть дольше"
+    },
+    {
+      "id": "oldtown-06",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Старые дома, камень, двери и окна. Тут хочется снимать каждую деталь 🏛️"
+    },
+    {
+      "id": "oldtown-07",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Здесь всё старое, и это видно в каждой стене и двери 🧱"
+    },
+    {
+      "id": "oldtown-08",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "evening",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, вечер. Старые улицы в мягком свете выглядят совсем иначе 🏛️"
+    },
+    {
+      "id": "oldtown-09",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "morning",
+      "people": false,
+      "needs": [],
+      "text": "Утро в старом городе. Свет мягкий, и улицы выглядят спокойно 🧱"
+    },
+    {
+      "id": "oldtown-10",
+      "kind": "chapter",
+      "scene": "oldtown",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "🏛️ {place}. Мы бродим по старым улицам и никуда не торопимся"
+    },
+    {
+      "id": "street-01",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "{place}, {time}. Город живёт в своём ритме, а можно просто идти и смотреть 🏙️"
+    },
+    {
+      "id": "street-02",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Витрины, перекрёстки и обычная жизнь, которая со стороны похожа на кино 🚶"
+    },
+    {
+      "id": "street-03",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Лучший способ узнать город — идти пешком без особой цели 🚶"
+    },
+    {
+      "id": "street-04",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Улицы, стекло, светофоры. Город, в котором всё время что-то происходит 🏙️"
+    },
+    {
+      "id": "street-05",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🚕 {place}. Тут даже ожидание зелёного света выглядит интересно"
+    },
+    {
+      "id": "street-06",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Пара кварталов пешком, и чужой город уже чуть понятнее 🗺️"
+    },
+    {
+      "id": "street-07",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Современные дома, широкие улицы и много стекла 🏙️"
+    },
+    {
+      "id": "street-08",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "day",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, день. Город в полном разгоне, и кофе в руке был бы кстати ☕"
+    },
+    {
+      "id": "street-09",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "evening",
+      "people": false,
+      "needs": [],
+      "text": "Вечерний город: огни включаются один за другим, а улицы не пустеют 🏙️"
+    },
+    {
+      "id": "street-10",
+      "kind": "chapter",
+      "scene": "street",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "🚶 {place}. Мы идём куда глаза глядят, и город сам подсказывает дорогу"
+    },
+    {
+      "id": "nature-01",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🌿 {place}. Отключить уведомления и просто постоять здесь подольше"
+    },
+    {
+      "id": "nature-02",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "{place}, {time}. Воздух чистый, и вокруг ничего лишнего 🍃"
+    },
+    {
+      "id": "nature-03",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Зелень, небо и тишина. Хорошее место, чтобы просто постоять 🌿"
+    },
+    {
+      "id": "nature-04",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Лучшее место для отдыха от экрана. Даже если снимаешь на телефон 🌲"
+    },
+    {
+      "id": "nature-05",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🍃 {place}. Тот самый вид, ради которого стоит уехать из города"
+    },
+    {
+      "id": "nature-06",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Свежий воздух и много пространства. Здесь легко дышится 🌿"
+    },
+    {
+      "id": "nature-07",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Зелень во все стороны и воздух, которым хочется дышать подольше 🌲"
+    },
+    {
+      "id": "nature-08",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "morning",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, утро. Вокруг тихо, и день начинается без суеты 🍃"
+    },
+    {
+      "id": "nature-09",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "evening",
+      "people": false,
+      "needs": [],
+      "text": "Вечер на природе. Свет мягкий, звуки тише, мысли спокойнее 🌿"
+    },
+    {
+      "id": "nature-10",
+      "kind": "chapter",
+      "scene": "nature",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "🌲 {place}. Мы на природе, и телефоны наконец-то только для фото"
+    },
+    {
+      "id": "food-01",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🍽️ {place}. Еда здесь — отдельная причина сюда вернуться"
+    },
+    {
+      "id": "food-02",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "{place}, {time}. Самое время сделать паузу и поесть как следует 🍽️"
+    },
+    {
+      "id": "food-03",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Тарелки, приборы и еда, которую хочется рассмотреть поближе 🍴"
+    },
+    {
+      "id": "food-04",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Сначала фото, потом еда. Здесь это правило далось с трудом 🍽️"
+    },
+    {
+      "id": "food-05",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🍴 {place}. Стол накрыт, и на какое-то время всё остальное подождёт"
+    },
+    {
+      "id": "food-06",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Ничего лишнего: стол, тарелка и никуда не нужно бежать 🍽️"
+    },
+    {
+      "id": "food-07",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Еда крупным планом, со всеми деталями 🍴"
+    },
+    {
+      "id": "food-08",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "evening",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, вечер. Ужин без спешки — лучший способ закончить день 🍽️"
+    },
+    {
+      "id": "food-09",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "morning",
+      "people": false,
+      "needs": [],
+      "text": "Завтрак в новом месте почему-то всегда вкуснее, чем дома ☕"
+    },
+    {
+      "id": "food-10",
+      "kind": "chapter",
+      "scene": "food",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "🍽️ {place}. Мы за столом, и разговоры тут длиннее, чем сама еда"
+    },
+    {
+      "id": "night-01",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "🌙 {place}, {time}. Темно, светятся огни, и спать совсем не хочется"
+    },
+    {
+      "id": "night-02",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Ночью всё выглядит иначе, чем днём, и это стоило увидеть ✨"
+    },
+    {
+      "id": "night-03",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Темнота и огни. Ночью всё вокруг выглядит совсем по-другому 🌙"
+    },
+    {
+      "id": "night-04",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Огни, тени и тишина. Поздний час, когда всё замедляется ✨"
+    },
+    {
+      "id": "night-05",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "🌃 {place}. Уже поздно, но возвращаться пока рано"
+    },
+    {
+      "id": "night-06",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Ночное небо и свет вдалеке. Можно долго стоять и смотреть 🌙"
+    },
+    {
+      "id": "night-07",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place} ночью. Темно, горят огни, и торопиться совсем некуда ✨"
+    },
+    {
+      "id": "night-08",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "night",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, ночь. Огни, темнота и ощущение, что день был длинным 🌙"
+    },
+    {
+      "id": "night-09",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Поздний вечер незаметно стал ночью, а прогулка всё не заканчивается ✨"
+    },
+    {
+      "id": "night-10",
+      "kind": "chapter",
+      "scene": "night",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "🌙 {place}. Мы здесь ночью, огни вокруг, и спать пока не хочется"
+    },
+    {
+      "id": "snow-01",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "❄️ {place}. Снег скрипит, щёки мёрзнут, но уходить не хочется"
+    },
+    {
+      "id": "snow-02",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "{place}, {time}. Всё белое, тихое и немного нереальное ❄️"
+    },
+    {
+      "id": "snow-03",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Снег делает любой пейзаж чище, тише и немного похожим на открытку ❄️"
+    },
+    {
+      "id": "snow-04",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Холодно, бело и очень красиво. Снег везде, куда ни посмотри ⛄"
+    },
+    {
+      "id": "snow-05",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "❄️ {place}. Белый цвет здесь главный, остальные на втором плане"
+    },
+    {
+      "id": "snow-06",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Зима в лучшем виде: снег, тишина и горячий чай где-то впереди ☕"
+    },
+    {
+      "id": "snow-07",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Зима здесь выглядит как надо: много снега и чистый воздух ❄️"
+    },
+    {
+      "id": "snow-08",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "morning",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, утро. Снег, свежий воздух и холод, от которого сразу просыпаешься ❄️"
+    },
+    {
+      "id": "snow-09",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Мороз щиплет нос, а глаза отдыхают на белом ❄️"
+    },
+    {
+      "id": "snow-10",
+      "kind": "chapter",
+      "scene": "snow",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "❄️ {place}. Мы замёрзли, но домой пока не собираемся"
+    },
+    {
+      "id": "any-01",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "date"],
+      "text": "📍 {place}, {date}. Ещё одна глава этой поездки"
+    },
+    {
+      "id": "any-02",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "dayPart"],
+      "text": "{place}, {dayPart}. Ничего особенного не планировалось, а получилось вот так ✨"
+    },
+    {
+      "id": "any-03",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["date"],
+      "text": "{date}. День, который хочется запомнить в деталях 📍"
+    },
+    {
+      "id": "any-04",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Немного дороги, немного новых видов и много поводов остановиться 🗺️"
+    },
+    {
+      "id": "any-05",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "time"],
+      "text": "📍 {place}, {time}. Самый обычный момент, который почему-то запомнился"
+    },
+    {
+      "id": "any-06",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Несколько кадров из этой части поездки, чтобы не забыть 🗺️"
+    },
+    {
+      "id": "any-07",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["date", "dayPart"],
+      "text": "{date}, {dayPart}. Тот самый момент, когда никуда не надо 🧳"
+    },
+    {
+      "id": "any-08",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}. Кажется, здесь стоило задержаться подольше 📍"
+    },
+    {
+      "id": "any-09",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Новое место и много деталей, которые хочется рассмотреть поближе 🧭"
+    },
+    {
+      "id": "any-10",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "date"],
+      "text": "{place}, {date}. Кадры на память, чтобы потом вспомнить, как это было 📍"
+    },
+    {
+      "id": "any-11",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": [],
+      "text": "Ещё один день в дороге, и он точно не был лишним 🧳"
+    },
+    {
+      "id": "any-12",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "dayPart"],
+      "text": "{place}, {dayPart}. Место, куда хочется вернуться ещё до отъезда 🗺️"
+    },
+    {
+      "id": "any-13",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "morning",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, утро. День только начинается, а показать уже есть что ☀️"
+    },
+    {
+      "id": "any-14",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "evening",
+      "people": false,
+      "needs": ["place"],
+      "text": "{place}, вечер. День был длинным, и это хорошо 🌅"
+    },
+    {
+      "id": "any-15",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place", "date"],
+      "text": "📍 {place}, {date}. Мы здесь, и пока это всё, что нужно знать"
+    },
+    {
+      "id": "any-16",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place"],
+      "text": "{place}. Мы в кадре, а всё остальное — фон, который хочется рассмотреть 🧳"
+    },
+    {
+      "id": "any-17",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place", "dayPart"],
+      "text": "{place}, {dayPart}. Мы никуда не спешим, и это видно даже на фото 📸"
+    },
+    {
+      "id": "any-18",
+      "kind": "chapter",
+      "scene": "any",
+      "dayPart": "any",
+      "people": true,
+      "needs": [],
+      "text": "Мы просто гуляли, а получилась целая глава этой поездки 🗺️"
+    },
+    {
+      "id": "summary-01",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["days"],
+      "text": "🧳 {days} в дороге. Коротко не расскажешь, поэтому вот фото"
+    },
+    {
+      "id": "summary-02",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["days"],
+      "text": "{days}, много дорог и ещё больше кадров. Здесь самое главное 🗺️"
+    },
+    {
+      "id": "summary-03",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "days"],
+      "text": "✈️ {place}, {days}. Собрано всё, что не хочется забывать"
+    },
+    {
+      "id": "summary-04",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["days"],
+      "text": "Если коротко: {days}, куча новых мест и ни одного пустого дня 🧳",
+      "minDays": 2
+    },
+    {
+      "id": "summary-05",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["days"],
+      "text": "{days} — а по ощущениям гораздо больше. Вот что успело случиться 🗺️",
+      "minDays": 2
+    },
+    {
+      "id": "summary-06",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place", "days"],
+      "text": "📍 {place}. Вся поездка в нескольких кадрах: {days} без лишнего"
+    },
+    {
+      "id": "summary-07",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["days"],
+      "text": "Вернуться домой и сразу захотеть обратно. Итог за {days} 🧳"
+    },
+    {
+      "id": "summary-08",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["days"],
+      "text": "Итог поездки: {days}, новые места и виды, которые не хочется забывать 📍"
+    },
+    {
+      "id": "summary-09",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": false,
+      "needs": ["place"],
+      "text": "✈️ {place}. Короткая выжимка поездки — то, что хочется пересматривать"
+    },
+    {
+      "id": "summary-10",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["days"],
+      "text": "🧳 {days} мы были в дороге, и каждый день был не похож на предыдущий",
+      "minDays": 2
+    },
+    {
+      "id": "summary-11",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["place", "days"],
+      "text": "{place}, {days}. Мы вернулись, а мысли пока остались там ✈️"
+    },
+    {
+      "id": "summary-12",
+      "kind": "summary",
+      "scene": "any",
+      "dayPart": "any",
+      "people": true,
+      "needs": ["days"],
+      "text": "Мы съездили, посмотрели и уже думаем о следующей поездке. {days} в кадрах 🗺️"
+    }
+  ]
+}

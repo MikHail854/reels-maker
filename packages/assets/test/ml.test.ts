@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
+import { CAPTION_SCENES } from '../src/captions';
 import { ML_ASSET_FILES } from '../src/ml';
+import { loadScenesAsset, parseScenesAsset } from '../src/scenes';
 
 const ML_DIR = new URL('../ml/', import.meta.url);
 const EMBEDDING_DIM = 512; // OpenAI CLIP ViT-B/32
@@ -62,6 +64,41 @@ describe('ML assets', () => {
       expect(embeddings[label]).toHaveLength(EMBEDDING_DIM);
       expect(norm(embeddings[label] ?? [])).toBeCloseTo(1, 4);
     }
+  });
+
+  it('ships the eight caption scene labels in scenes.json with unit-length centroids', () => {
+    // prd 3.22.8.4
+    const s = parseScenesAsset(json('scenes.json'));
+
+    expect(s.sceneLabels).toEqual([...CAPTION_SCENES]);
+    expect(s.logitScale).toBe(LOGIT_SCALE);
+    expect(s.embeddingDim).toBe(EMBEDDING_DIM);
+    for (const label of CAPTION_SCENES) {
+      expect(norm(s.sceneEmbeddings[label])).toBeCloseTo(1, 4);
+    }
+  });
+
+  it('binds scenes.json to the sha256 of its prompt source', () => {
+    const src = readFileSync(new URL('../../../tools/ml/scenes_src.json', import.meta.url));
+
+    expect(parseScenesAsset(json('scenes.json')).sha256).toBe(
+      createHash('sha256').update(src).digest('hex'),
+    );
+  });
+
+  it('keeps the scene set out of prompts.json so the model identity is unchanged', () => {
+    expect(json('prompts.json')).not.toHaveProperty('sceneLabels');
+  });
+
+  it('rejects a scene matrix with a missing label', () => {
+    const s = json('scenes.json');
+    const broken = { ...s, sceneLabels: (s.sceneLabels as string[]).slice(1) };
+
+    expect(() => parseScenesAsset(broken)).toThrow();
+  });
+
+  it('loads the same scene matrix lazily', async () => {
+    expect(await loadScenesAsset()).toEqual(parseScenesAsset(json('scenes.json')));
   });
 
   it('ships the prd aesthetic prompt sets with one unit-length vector per prompt', () => {

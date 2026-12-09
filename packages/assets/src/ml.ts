@@ -3,4 +3,9 @@
  * The app imports them (`@trip-pack/assets/ml/<file>`) and injects them into analysis-web.
  * Sources, licences and sha256: `ml/models.md`.
  */
-export const ML_ASSET_FILES = ['prompts.json', 'aesthetic-head.json', 'selfcheck.json'] as const;
+export const ML_ASSET_FILES = [
+  'prompts.json',
+  'scenes.json',
+  'aesthetic-head.json',
+  'selfcheck.json',
+] as const;

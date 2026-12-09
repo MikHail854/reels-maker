@@ -2,7 +2,7 @@
   "name": "@trip-pack/assets",
   "version": "0.0.0",
   "private": true,
-  "description": "Static data: LUTs, ML prompts and model notes, geo dataset, licenses (data only, no logic).",
+  "description": "Static data: LUTs, ML prompts and model notes, caption phrase bank, geo dataset, licenses (data only, no logic).",
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -10,6 +10,7 @@
     "./luts/*.cube": "./luts/*.cube",
     "./geo/cities.bin": "./geo/cities.bin",
     "./ml/*.json": "./ml/*.json",
+    "./captions/*.json": "./captions/*.json",
     "./licenses/*.txt": "./licenses/*.txt"
   },
   "scripts": {
@@ -17,7 +18,9 @@
     "typecheck": "tsc -p tsconfig.src.json && tsc -p tsconfig.json",
     "test": "vitest run"
   },
-  "dependencies": {},
+  "dependencies": {
+    "zod": "catalog:"
+  },
   "devDependencies": {
     "eslint": "catalog:",
     "typescript": "catalog:",
