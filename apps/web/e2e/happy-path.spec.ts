@@ -108,11 +108,15 @@ test.describe('happy path', () => {
     await expect(page.getByTestId('screen-excluded')).toBeVisible();
     const total = Number(await page.getByTestId('excluded-total').getAttribute('data-count'));
     // A uniform black frame is junk «Случайные кадры» (prd 3.3: accidental wins over dark).
+    // prd 3.22.9: reasons are listed with counts; one reason is shown at a time.
+    const accidental = page.locator('[data-testid="excluded-reason"][data-reason="accidental"]');
+    await expect(accidental).toBeVisible();
+    await expect(
+      page.locator('[data-testid="excluded-reason"][data-reason="exact_duplicate"]'),
+    ).toBeVisible();
+    await accidental.click();
     await expect(
       page.locator('[data-testid="excluded-group"][data-reason="accidental"]'),
-    ).toBeVisible();
-    await expect(
-      page.locator('[data-testid="excluded-group"][data-reason="exact_duplicate"]'),
     ).toBeVisible();
     const dark = page.locator(`[data-testid="excluded-item"][data-item-id^="${trip.dark}:"]`);
 

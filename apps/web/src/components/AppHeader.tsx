@@ -35,18 +35,24 @@ export function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
 export type AppHeaderProps = {
   /** Screen actions, placed before the theme toggle. */
   readonly actions?: ReactNode;
+  /** Replaces the product name on the left (e.g. «← К поездке», prd 3.22.9). */
+  readonly leading?: ReactNode;
+  /** Wide layout (screens with a sidebar): the header row matches the wide main column. */
+  readonly wide?: boolean;
 };
 
 /**
  * App header (prd 3.22.1): 56 px on phones / 64 px from `sm`, bottom border `line`; product name
- * on the left, actions and the theme toggle on the right.
+ * (or the screen's `leading` element) on the left, actions and the theme toggle on the right.
  */
-export function AppHeader({ actions }: AppHeaderProps) {
+export function AppHeader({ actions, leading, wide = false }: AppHeaderProps) {
   const [theme, toggle] = useTheme();
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-page">
-      <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between gap-2 px-4 sm:h-16">
-        <p className="text-base font-semibold tracking-[-0.01em]">{t('app.title')}</p>
+      <div
+        className={`mx-auto flex h-14 w-full items-center justify-between gap-2 px-4 sm:h-16 ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}
+      >
+        {leading ?? <p className="text-base font-semibold tracking-[-0.01em]">{t('app.title')}</p>}
         <div className="flex items-center gap-1">
           {actions}
           <ThemeToggle theme={theme} onToggle={toggle} />

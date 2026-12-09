@@ -97,8 +97,21 @@ export const ru = {
   'look.cinematic': 'Кино',
   'look.film': 'Плёнка',
 
-  // --- Processing (prd §5: live progress and partial results) ---
-  'processing.title': 'Обрабатываем поездку',
+  // --- Processing (prd §5: live progress and partial results; prd 3.22.5) ---
+  'processing.title': 'Разбираем поездку',
+  'processing.intro.one':
+    '{n} файл. Всё считается на этом устройстве — вкладку можно свернуть, но не закрывайте её.',
+  'processing.intro.few':
+    '{n} файла. Всё считается на этом устройстве — вкладку можно свернуть, но не закрывайте её.',
+  'processing.intro.many':
+    '{n} файлов. Всё считается на этом устройстве — вкладку можно свернуть, но не закрывайте её.',
+  'processing.progress': 'Ход обработки',
+  'processing.percent': '{n} %',
+  // «Около» takes the genitive: 1 минуты, 2 минут, 5 минут, 21 минуты.
+  'processing.eta.one': 'Около {n} минуты',
+  'processing.eta.few': 'Около {n} минут',
+  'processing.eta.many': 'Около {n} минут',
+  'processing.eta.lessThanMinute': 'Меньше минуты',
   'processing.cancel': 'Отменить',
   'processing.stage.ingest': 'Чтение файлов',
   'processing.stage.hash': 'Поиск точных копий',
@@ -108,10 +121,9 @@ export const ru = {
   'processing.stage.done': 'Готово',
   'processing.count': '{done} из {total}',
   'processing.fromCache': 'Из кэша: {n}',
-  'processing.partial.chapters': 'Найдено глав: {n}',
-  'processing.partial.analyzed': 'Проанализировано: {done} из {total}',
-  'processing.partial.excluded': 'Отсеяно: {n}',
-  'processing.keepOpen': 'Не закрывайте вкладку — всё считается на этом устройстве',
+  'processing.partial.chapters': 'Найдено глав: {n}', // Review counts line
+  'processing.partial.title': 'Уже нашли хорошие кадры · отсеяно {k}',
+  'processing.partial.cover': 'Обложка карусели {n}',
 
   // --- Summary counts (prd 3.1.2) ---
   'summary.skippedOther': 'Пропущено {n} файлов другого типа',
@@ -201,10 +213,11 @@ export const ru = {
   'about.title': 'О программе',
 
   // --- Excluded bin (T20c, prd 3.11.3) ---
-  'excluded.intro':
-    'Сюда попали фото, которые не вошли в результат. Это только пометка — файлы на устройстве не меняются.',
+  'excluded.backToTrip': '← К поездке', // prd 3.22.9
+  'excluded.saveAll': 'Сохранить все', // prd 3.22.9
+  'excluded.intro': '{n} фото не попали в подборку. Ваши файлы не удаляются.', // prd 3.22.9
+  'excluded.reasons': 'Причины исключения',
   'excluded.empty': 'Ничего не исключено',
-  'excluded.total': 'Исключено: {n}',
   'excluded.reason.near_duplicate': 'Дубли кадров',
   'excluded.reason.blurry': 'Размытые',
   'excluded.reason.dark': 'Тёмные',
@@ -331,6 +344,34 @@ export function t(key: MessageKey, params?: MessageParams): string {
     const value = params[name];
     return value === undefined ? match : String(value);
   });
+}
+
+/** Russian plural category of an integer count (cardinal rules: 1 / 2–4 / 5–20, by last digits). */
+export type PluralForm = 'one' | 'few' | 'many';
+
+/** Plural category of `n` (integer ≥ 0): 1, 21 → one; 2–4, 22–24 → few; 0, 5–20, 11–14 → many. */
+export function pluralForm(n: number): PluralForm {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return 'one';
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'few';
+  return 'many';
+}
+
+/** Key prefixes that have all three plural variants (`<prefix>.one|few|many`). */
+export type PluralKey = {
+  [K in MessageKey]: K extends `${infer P}.one`
+    ? `${P}.few` extends MessageKey
+      ? `${P}.many` extends MessageKey
+        ? P
+        : never
+      : never
+    : never;
+}[MessageKey];
+
+/** {@link t} of the plural variant of `prefix` for `n`; `{n}` is filled with `n`. */
+export function tPlural(prefix: PluralKey, n: number, params?: MessageParams): string {
+  return t(`${prefix}.${pluralForm(n)}`, { n, ...params });
 }
 
 /** Dictionary key of a look (prd 2.1). */

@@ -32,10 +32,48 @@ const SCREENS: ScreenComponents = {
   about: About,
 };
 
+/** Screens laid out with a sidebar (prd 3.22.9): wider main column and header row. */
+const WIDE_SCREENS: ReadonlySet<Screen> = new Set(['excluded']);
+
+/** Header of the Excluded screen (prd 3.22.9): «← К поездке», theme toggle, «Сохранить все». */
+function ExcludedHeader() {
+  const go = useApp((s) => s.go);
+  return (
+    <AppHeader
+      wide
+      leading={
+        <Button
+          variant="ghost"
+          className="-ml-3"
+          onClick={() => {
+            go('review');
+          }}
+          data-testid="nav-back"
+        >
+          {t('excluded.backToTrip')}
+        </Button>
+      }
+      actions={
+        <Button
+          variant="primary"
+          className="order-last ml-1"
+          onClick={() => {
+            go('export'); // the Export screen is the save entry until T64
+          }}
+          data-testid="excluded-save-all"
+        >
+          {t('excluded.saveAll')}
+        </Button>
+      }
+    />
+  );
+}
+
 function Header() {
   const screen = useApp((s) => s.screen);
   const go = useApp((s) => s.go);
   const exporting = useApp((s) => s.exporting);
+  if (screen === 'excluded') return <ExcludedHeader />;
   // Leaving a run / an export would abort it (prd 3.12.3: the user is told partial files stay).
   const showAbout =
     screen !== 'about' && screen !== 'unsupported' && screen !== 'processing' && !exporting;
@@ -102,7 +140,10 @@ export function App({ screens = SCREENS, reload = () => location.reload() }: App
   return (
     <>
       <Header />
-      <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 p-4" data-screen={screen}>
+      <main
+        className={`mx-auto flex w-full flex-col gap-4 p-4 ${WIDE_SCREENS.has(screen) ? 'max-w-6xl' : 'max-w-3xl'}`}
+        data-screen={screen}
+      >
         {screen !== 'unsupported' && <WarningList warnings={warnings} onDismiss={dismissWarning} />}
         {error !== null ? (
           <ErrorBanner

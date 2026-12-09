@@ -1,7 +1,7 @@
 import { AppError, ERROR_CODES } from '@trip-pack/core';
 import { describe, expect, it } from 'vitest';
 
-import { errorIdText, errorText, ru, t } from './ru';
+import { errorIdText, errorText, pluralForm, ru, t, tPlural } from './ru';
 
 describe('t', () => {
   it('returns the dictionary string when the key exists', () => {
@@ -113,5 +113,41 @@ describe('errorIdText', () => {
 
   it('returns null when the error has no id', () => {
     expect(errorIdText(new AppError('E_NO_VALID_MEDIA'))).toBeNull();
+  });
+});
+
+describe('pluralForm', () => {
+  it.each([
+    [1, 'one'],
+    [21, 'one'],
+    [101, 'one'],
+    [2, 'few'],
+    [4, 'few'],
+    [22, 'few'],
+    [0, 'many'],
+    [5, 'many'],
+    [11, 'many'],
+    [12, 'many'],
+    [14, 'many'],
+    [111, 'many'],
+    [25, 'many'],
+  ] as const)('answers %s → %s', (n, form) => {
+    expect(pluralForm(n)).toBe(form);
+  });
+});
+
+// prd 3.22.5: «Около {m} минут» / «Меньше минуты», «{N} файлов» with correct Russian plurals.
+describe('tPlural', () => {
+  it('uses the genitive after «Около» for every count', () => {
+    expect(tPlural('processing.eta', 1)).toBe('Около 1 минуты');
+    expect(tPlural('processing.eta', 3)).toBe('Около 3 минут');
+    expect(tPlural('processing.eta', 7)).toBe('Около 7 минут');
+    expect(tPlural('processing.eta', 21)).toBe('Около 21 минуты');
+  });
+
+  it('declines the file count of the processing line', () => {
+    expect(tPlural('processing.intro', 1)).toMatch(/^1 файл\. /);
+    expect(tPlural('processing.intro', 3)).toMatch(/^3 файла\. /);
+    expect(tPlural('processing.intro', 120)).toMatch(/^120 файлов\. /);
   });
 });

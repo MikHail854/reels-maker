@@ -5,6 +5,8 @@ import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import { ExcludedThumb } from '../components/ExcludedThumb';
 import { PhotoViewer, type ViewerAction } from '../components/PhotoViewer';
+import { Button } from '../components/ui/Button';
+import { FOCUS_RING } from '../components/ui/styles';
 import {
   type ExcludedGroup,
   groupExcluded,
@@ -13,7 +15,6 @@ import {
   reasonKey,
   restoreOverrides,
 } from '../excluded/groups';
-import { NAV_BUTTON } from './navButton';
 
 /** Tiles rendered per group before «Показать ещё» (DOM size with up to 3000 items, prd 3.1.3). */
 export const EXCLUDED_PAGE_SIZE = 60;
@@ -49,7 +50,7 @@ function Thumb(props: {
   itemId: string;
   decode: boolean;
   label: string;
-  size?: 'sm';
+  size?: 'sm' | 'fill';
   open?: () => void;
 }) {
   const { ctx, itemId } = props;
@@ -71,10 +72,10 @@ function DuplicateCaption({ ctx, entry }: { ctx: BinContext; entry: ExcludedItem
   const winnerId = entry.duplicateOf;
   const openable = ctx.items.get(winnerId)?.kind === 'photo' && ctx.files.has(winnerId);
   if (entry.reason === 'exact_duplicate') {
-    return <p className="text-xs text-neutral-600">{t('excluded.copyOf', { name: winner })}</p>;
+    return <p className="text-xs text-soft">{t('excluded.copyOf', { name: winner })}</p>;
   }
   return (
-    <div className="flex items-center gap-2 text-xs text-neutral-600" data-testid="excluded-winner">
+    <div className="flex items-center gap-2 text-xs text-soft" data-testid="excluded-winner">
       <Thumb
         ctx={ctx}
         itemId={winnerId}
@@ -90,6 +91,13 @@ function DuplicateCaption({ ctx, entry }: { ctx: BinContext; entry: ExcludedItem
   );
 }
 
+/**
+ * «Вернуть» over the tile (prd 3.22.9): shown on hover / keyboard focus for fine pointers, always on
+ * touch screens (`pointer: coarse`); the hit area is 44 px on phones (Button `sm`).
+ */
+const RESTORE_OVERLAY =
+  'absolute right-2 bottom-2 opacity-0 transition-opacity group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 pointer-coarse:opacity-100';
+
 function ItemCard(props: {
   ctx: BinContext;
   group: ExcludedGroup;
@@ -101,32 +109,37 @@ function ItemCard(props: {
   const decodable = isOpenable(group.reason); // unsupported / decode_failed never decode
   return (
     <li
-      className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-2"
+      className="group/tile flex min-w-0 flex-col gap-1.5"
       data-testid="excluded-item"
       data-item-id={entry.itemId}
     >
-      <div className="flex items-start gap-2">
+      <div className="relative">
         <Thumb
           ctx={ctx}
           itemId={entry.itemId}
           decode={decodable}
+          size="fill"
           label={t('excluded.thumbLabel', { name, reason: t(reasonKey(group.reason)) })}
           {...(openable.has(entry.itemId) ? { open: () => ctx.onOpen(group, entry.itemId) } : {})}
         />
-        <p className="min-w-0 flex-1 text-sm break-all">{name}</p>
+        {group.restorable && (
+          <div className={RESTORE_OVERLAY}>
+            <Button
+              size="sm"
+              onClick={() => ctx.onRestore(entry)}
+              aria-label={t('excluded.restoreLabel', { name })}
+              className="shadow-seg"
+              data-testid="excluded-restore"
+            >
+              {t('excluded.restore')}
+            </Button>
+          </div>
+        )}
       </div>
+      <p className="truncate text-xs text-soft" title={name}>
+        {name}
+      </p>
       <DuplicateCaption ctx={ctx} entry={entry} />
-      {group.restorable && (
-        <button
-          type="button"
-          onClick={() => ctx.onRestore(entry)}
-          aria-label={t('excluded.restoreLabel', { name })}
-          className="self-start rounded-md border border-neutral-900 px-3 py-1 text-sm font-medium hover:bg-neutral-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
-          data-testid="excluded-restore"
-        >
-          {t('excluded.restore')}
-        </button>
-      )}
     </li>
   );
 }
@@ -139,33 +152,34 @@ function GroupSection({ ctx, group }: { ctx: BinContext; group: ExcludedGroup })
   return (
     <section
       aria-labelledby={headingId}
-      className="flex flex-col gap-2"
+      className="flex flex-col gap-4"
       data-testid="excluded-group"
       data-reason={group.reason}
       data-count={group.items.length}
     >
-      <h2 id={headingId} className="text-lg font-semibold">
-        {t(reasonKey(group.reason))} · {group.items.length}
-      </h2>
-      <p className="text-sm text-neutral-600">
-        {t(group.restorable ? 'excluded.restoreHint' : 'excluded.readonlyHint')}
-      </p>
-      <ul className="grid grid-cols-1 gap-2 min-[480px]:grid-cols-2">
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-xl font-semibold tracking-[-0.01em]">
+          {t(reasonKey(group.reason))}
+        </h2>
+        <p className="text-sm text-soft">
+          {t(group.restorable ? 'excluded.restoreHint' : 'excluded.readonlyHint')}
+        </p>
+      </div>
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-4 min-[480px]:grid-cols-3 sm:grid-cols-4 xl:grid-cols-5">
         {group.items.slice(0, shown).map((entry) => (
           <ItemCard key={entry.itemId} ctx={ctx} group={group} entry={entry} openable={openable} />
         ))}
       </ul>
       {rest > 0 && (
-        <button
-          type="button"
-          className={NAV_BUTTON}
+        <Button
+          className="self-start"
           onClick={() => {
             setShown((n) => n + EXCLUDED_PAGE_SIZE);
           }}
           data-testid="excluded-show-more"
         >
           {t('excluded.showMore', { n: rest })}
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -180,11 +194,54 @@ function OutOfRange({ group }: { group: ExcludedGroup }) {
       data-reason={group.reason}
       data-count={group.items.length}
     >
-      <h2 className="text-lg font-semibold">{t(reasonKey(group.reason))}</h2>
-      <p className="text-sm text-neutral-600" data-testid="excluded-out-of-range">
+      <h2 className="text-xl font-semibold tracking-[-0.01em]">{t(reasonKey(group.reason))}</h2>
+      <p className="text-sm text-soft" data-testid="excluded-out-of-range">
         {t('excluded.outOfRange', { n: group.items.length })}
       </p>
     </section>
+  );
+}
+
+/**
+ * Reasons with counts (prd 3.22.9): a sidebar list from 1024 px (selected = `sel` background),
+ * horizontal chips below it (selected = filled), 44 px high on phones.
+ */
+function ReasonList(props: {
+  groups: ReadonlyArray<ExcludedGroup>;
+  selected: ExcludeReason | null;
+  onSelect: (reason: ExcludeReason) => void;
+}) {
+  return (
+    <nav aria-label={t('excluded.reasons')} className="-mx-4 overflow-x-auto px-4 lg:mx-0 lg:px-0">
+      <ul className="flex gap-2 pb-1 lg:flex-col lg:gap-0.5 lg:pb-0">
+        {props.groups.map((group) => {
+          const on = group.reason === props.selected;
+          const look = on
+            ? 'border-primary bg-primary text-primary-fg lg:border-transparent lg:bg-sel lg:font-medium lg:text-ink'
+            : 'border-btn-line bg-btn text-btn-fg hover:bg-sel lg:border-transparent lg:bg-transparent lg:text-nav-fg';
+          return (
+            <li key={group.reason} className="shrink-0">
+              <button
+                type="button"
+                aria-current={on ? 'true' : undefined}
+                onClick={() => {
+                  props.onSelect(group.reason);
+                }}
+                className={`flex h-11 w-full items-center gap-2 rounded-full border px-4 text-sm whitespace-nowrap transition-colors lg:h-9 lg:justify-between lg:rounded-ctl lg:px-3 lg:whitespace-normal lg:text-left ${look} ${FOCUS_RING}`}
+                data-testid="excluded-reason"
+                data-reason={group.reason}
+                data-count={group.items.length}
+              >
+                <span>{t(reasonKey(group.reason))}</span>
+                <span className={`tabular-nums ${on ? '' : 'text-muted'}`}>
+                  {group.items.length}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 
@@ -193,7 +250,8 @@ const NO_ITEMS: ReadonlyArray<MediaItem> = [];
 const NO_FILES: ReadonlyMap<string, File> = new Map();
 
 /**
- * "Excluded" bin (prd 3.11.3): `plan.excluded` grouped by reason; restorable reasons have
+ * "Excluded" bin (prd 3.11.3, layout prd 3.22.9): `plan.excluded` grouped by reason, one reason
+ * shown at a time (picked in the sidebar / chips, default the first); restorable reasons have
  * «Вернуть» (→ `overrides.restored`, or un-confirming a `document` suspect); ingest exclusions are
  * read-only, `out_of_range` is a count. Files are never touched (prd 3.12.5).
  */
@@ -202,12 +260,14 @@ export function Excluded() {
   const sessionItems = useApp((s) => s.session?.items ?? NO_ITEMS);
   const files = useApp((s) => s.session?.ingest.files ?? NO_FILES);
   const setOverrides = useApp((s) => s.setOverrides);
-  const back = useApp((s) => s.back);
+  const [pickedReason, setPickedReason] = useState<ExcludeReason | null>(null);
   const [announce, setAnnounce] = useState('');
   const [viewer, setViewer] = useState<Viewer | null>(null);
 
   const items = useMemo(() => new Map(sessionItems.map((i) => [i.id, i])), [sessionItems]);
   const groups = useMemo(() => groupExcluded(excluded), [excluded]);
+  // The picked reason, else the first group (also when the picked one was emptied by restores).
+  const selected = groups.find((g) => g.reason === pickedReason) ?? groups[0] ?? null;
   const onRestore = useCallback(
     (entry: ExcludedItem) => {
       setOverrides((o) => restoreOverrides(o, entry));
@@ -255,33 +315,43 @@ export function Excluded() {
   };
 
   return (
-    <section className="flex flex-col gap-4" data-testid="screen-excluded">
-      <button type="button" className={NAV_BUTTON} onClick={back} data-testid="nav-back">
-        {t('app.nav.back')}
-      </button>
-      <h1 className="text-2xl font-semibold">{t('excluded.title')}</h1>
-      <p className="text-sm text-neutral-700">{t('excluded.intro')}</p>
-      <p className="sr-only" aria-live="polite" data-testid="excluded-announce">
-        {announce}
-      </p>
-      {groups.length === 0 ? (
-        <p data-testid="excluded-empty">{t('excluded.empty')}</p>
-      ) : (
-        <p
-          className="text-sm font-medium"
-          data-testid="excluded-total"
-          data-count={excluded.length}
-        >
-          {t('excluded.total', { n: excluded.length })}
+    <section
+      className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-10"
+      data-testid="screen-excluded"
+    >
+      <aside className="flex flex-col gap-4 lg:sticky lg:top-24 lg:w-[260px] lg:shrink-0">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="text-2xl font-semibold tracking-[-0.02em]">{t('excluded.title')}</h1>
+          <p
+            className="text-sm text-soft"
+            data-testid="excluded-total"
+            data-count={excluded.length}
+          >
+            {t('excluded.intro', { n: excluded.length })}
+          </p>
+        </div>
+        {groups.length > 0 && (
+          <ReasonList
+            groups={groups}
+            selected={selected?.reason ?? null}
+            onSelect={setPickedReason}
+          />
+        )}
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
+        <p className="sr-only" aria-live="polite" data-testid="excluded-announce">
+          {announce}
         </p>
-      )}
-      {groups.map((group) =>
-        group.reason === 'out_of_range' ? (
-          <OutOfRange key={group.reason} group={group} />
+        {selected === null ? (
+          <p className="text-soft" data-testid="excluded-empty">
+            {t('excluded.empty')}
+          </p>
+        ) : selected.reason === 'out_of_range' ? (
+          <OutOfRange group={selected} />
         ) : (
-          <GroupSection key={group.reason} ctx={ctx} group={group} />
-        ),
-      )}
+          <GroupSection key={selected.reason} ctx={ctx} group={selected} />
+        )}
+      </div>
       {viewer !== null && (
         <PhotoViewer
           itemIds={viewIds}

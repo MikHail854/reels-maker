@@ -58,6 +58,9 @@ export type TripDraft = {
   /** Items with features so far / analysable items. */
   readonly analyzed: number;
   readonly total: number;
+  /** Ingested items (features so far) and their original files: thumbnails of the draft (prd 3.22.5). */
+  readonly items: ReadonlyArray<MediaItem>;
+  readonly files: ReadonlyMap<string, File>;
 };
 
 /** Options of {@link runTrip}. */
@@ -106,7 +109,7 @@ function draftEmitter(
     try {
       const { plan, applied } = planOf({ ...base, items, analysisExcluded });
       const analyzed = items.filter((i) => i.features !== null).length;
-      options.onDraft({ plan, applied, analyzed, total });
+      options.onDraft({ plan, applied, analyzed, total, items, files: base.ingest.files });
     } catch (error) {
       broken = true;
       reportRunError(error, 'draft plan');
