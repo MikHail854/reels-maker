@@ -568,6 +568,154 @@ Owner question (2026-12-08): the date range is noise for the common case (a trip
 collapsed by default and opened automatically when a range is set; a one-line hint «Нужно, если выбрали всю галерею телефона».
 Auto-suggesting the trip range is deferred (roadmap).
 
+### 3.22 Redesign: calm review, slide formats, save, captions (MVP-1.8)
+Owner decisions 2026-12-08/09 on the design canvas (claude.ai artifact `a200e807-d11d-4cf1-85db-7657daf21aa3`, boards Main,
+MainDark, Pick, Processing, Excluded, Export, Settings, Mobile; variants B/C are kept for comparison only). Goal: a calm,
+intuitive product. The design boards are the visual source of truth; this section fixes behaviour and numbers.
+
+1. **Visual system (variant A).** Inter (self-hosted, SIL OFL 1.1, licence recorded; no Google Fonts request — privacy, COEP),
+   warm grays, no bright accent; primary button = text color on background (`#1c1c1a`/`#fff` light, `#ecebe8`/`#141413` dark).
+   Tokens (CSS variables, Tailwind theme) copied from the boards: light `bg #fafaf9, text #1c1c1a, line #ebeae6, soft #62615d,
+   muted #74736c (board #77766f darkened to pass AA 4.5:1, T56), sel #efeeea, btnBg #fff, btnLine #e2e1dc, dash #d4d3ce, panel #fff, note #f4f3f0`; dark `bg #141413,
+   text #ecebe8, line #262624, soft #a9a7a1, muted #8f8d88, sel #242422, btnBg #1c1c1b, btnLine #2f2f2d, dash #3a3a37,
+   panel #1c1c1b, note #242422`. Text/background pairs meet WCAG AA (4.5:1 body, 3:1 large/UI); touch targets ≥ 44 px on
+   mobile. Radii 8/10/16 px as on the boards.
+2. **Theme.** Light and dark; header toggle (sun/moon icon, label «Тёмная тема» / «Светлая тема»). Default follows
+   `prefers-color-scheme` (CSS media query, so no flash before scripts run); a click stores `"light"|"dark"` in
+   `localStorage["tripPack.theme"]` and sets `data-theme` on `<html>`, which overrides the media query. No server, no cookie.
+3. **Slide format (replaces the fixed 4:5 of 3.8.1 / 2.4).** `TripSettings.format: "4:5" | "3:4" | "1:1" | "original"`
+   (default `"4:5"`), echoed in `TripPlan.format` (plan `version` stays 1). Aspect `w/h`: 4:5 = 0.8, 3:4 = 0.75, 1:1 = 1.
+   - Fixed formats: framing 3.8 unchanged with `SLIDE_ASPECT` replaced by the format aspect (tall/wide crop windows,
+     wide → `fit` with blurred background per 3.8.4–3.8.5 using `WIDE_MIN_ASPECT` relative to the format:
+     `a / aspect ≥ 1.5 / 0.8`, i.e. the same ratio of source to slide as today).
+   - `"original"` («Без обрезки»): every slide is the full frame at the photo's own aspect: `mode = "crop"`,
+     `crop = FULL_FRAME`; no blurred background; the per-slide `crop`/`fit` toggle is hidden; `modes` overrides are ignored.
+     Hint under the selector: «Instagram покажет все слайды в пропорциях первого».
+   - Export size (extends 3.17.1): `W = clamp(round4(w_src), 1080, 2160)`, `H = round(W / aspect)` with `aspect` = format
+     aspect, or for `"original"` the oriented source aspect; for fixed formats `W` is rounded so that `H` is an integer
+     (4:5 and 3:4 step 4, 1:1 step 1). If `max(W, H) > 4096` (very tall/wide originals), both are scaled down so the long side
+     is 4096. Preview size = width 360 px with the same aspect.
+   - The selector «Формат» (segmented 4:5 · 3:4 · 1:1 · Без обрезки) sits above the carousels of Review and is repeated in the
+     save-all dialog; both edit the same setting. A change rebuilds the plan immediately (no «Применить»), overrides are kept,
+     the value is persisted with the other settings. No 16:9; 9:16 comes with reels (MVP-2).
+4. **Pick screen.** Header (product name, theme toggle). Title «Выберите фото и видео поездки», line «Файлы не покидают
+   устройство», buttons «Выбрать папку» (primary) and «Выбрать файлы», drop zone «Или перетащите сюда файлы и папки», footer
+   «До 3000 фото и видео: jpg, heic, png, webp, mp4, mov» + «Дополнительно» (date range, 3.21). Carousel size and look move
+   to the trip settings of Review (defaults 10 / natural on first run).
+5. **Processing screen.** Title «Разбираем поездку», line «{N} файлов. Всё считается на этом устройстве — вкладку можно
+   свернуть, но не закрывайте её.», progress bar with percent and ETA («Около {m} минут» / «Меньше минуты»; ETA shown after
+   ≥ 5 % and ≥ 10 s, from the average rate of the current stage; hidden while unknown), stage list (existing stages), a
+   partial-results strip «Уже нашли хорошие кадры · отсеяно {k}» with up to 9 thumbnails = covers of the draft plan's
+   carousels (3.13 draft), updated at most every 2 s, and «Отменить».
+6. **Review screen (replaces the chapter list of 3.11.1).**
+   1. Header: product name; «Исключено · {n}» (opens Excluded); theme toggle; primary «Сохранить все» (7.2).
+   2. Sidebar (desktop ≥ 1024 px, width 260): trip name (7.4) as title; stats «{files} файлов → {kept} лучших» and
+      «{groups} глав · {carousels} каруселей»; button «Настройки поездки» (popover, 6.5); then the group list with the
+      carousel count per group; the selected group is highlighted. First entry «Итоги поездки» when the summary exists.
+   3. **Groups.** Chapters are grouped by the local calendar day of `dateFrom` (wall time, 3.6.1), in plan order. Group label
+      line: `День {n} · {d MMMM}` (n per 3.6.4); group title: the distinct place names (city, else country) of its chapters in
+      order, joined with « · », at most 2 then « и ещё {k}»; no place → `День {n}`. Chapters without a carousel are not
+      shown as carousels; a group with none shows «Мало хороших кадров для карусели» and its photo count.
+   4. Main area: the selected group's label + title, the «Формат» selector (3), then each carousel of the group:
+      drag handle, publication number (6.6), short title (6.7) and «· {k} слайдов», buttons «Изменить» (opens the existing
+      carousel editor: reorder, remove, replace, cover, crop/fit, rename, add — 3.11.2, 3.19, unchanged rules) and
+      «Сохранить» (7.1); a strip of slide previews at the format aspect, height 130 px for 4:5 (others: same width 104 px);
+      a dashed «+» tile = «Добавить фото» (3.19.3, hidden at 20 slides); the caption row (8). Click on a slide opens the
+      viewer (3.11.5). The main area shows one group at a time (selected in the sidebar; the first group on open).
+   5. **Trip settings popover** («Настройки поездки»): «Фото в карусели» stepper «до {n}» 3–20 with the hint «Для всех
+      каруселей поездки. У отдельной карусели фото можно добавить или убрать вручную.»; «Цвет» segmented (Естественный,
+      Тёплый, Кино, Плёнка); «Дополнительно: даты поездки» collapsible (3.21); footer «Подобрать другие кадры» (new seed,
+      overrides kept — the former «Пересобрать») and primary «Применить» (rebuild with the edited values; Esc/outside click
+      discards edits). Focus is trapped while open.
+   6. **Publication order.** `PlanOverrides.carouselOrder?: string[]` (carousel keys; optional, overrides `version` stays 1).
+      Drag reorders carousels **only within their group** (dropping elsewhere is refused). Effective order: groups in plan
+      order; inside a group, keys listed in `carouselOrder` first in that relative order, the rest after them in plan order;
+      unknown keys are ignored. Publication numbers: summary = `00`; then 1, 2… over all shown carousels in effective order,
+      skipping `excludedFromExport` ones, zero-padded to 2 digits (3 when > 99). The same numbers name the saved folders (7.3).
+      Keyboard: the handle is a button; Alt+↑/↓ moves the carousel within its group.
+   7. **Short title** of a carousel: the `title` override, else for an episode chapter (3.18.1.4) its part capitalised
+      («Утро», «День, часть 1»), else the chapter's place name, else `День {n}`; the summary: «Итоги поездки». Core exposes
+      the part as `Chapter.part?: string` (set by the episode split; plan `version` stays 1). Folders use the full title (7.3).
+   8. «Не сохранять» (`excludedFromExport`) stays available inside «Изменить»; such a carousel is shown dimmed with
+      «Не сохраняется» and has no number.
+   9. **Mobile (< 1024 px):** header = trip name, theme toggle, «Сохранить все»; groups as horizontal chips (selected =
+      filled); main = the selected group's carousels (title + «· {k}», «Изменить», save icon), horizontally scrollable
+      strips 96 px wide; caption row with «Скопировать»; a bottom bar «Исключено · {n}». Works from 360 px width.
+   10. Video items are not shown in Review (they return with reels, MVP-2); chapter counts show photos only.
+7. **Save (replaces 3.12, 3.17.2 and the originals part of 2.4).** UI wording is «Сохранить», never «Экспорт» (also About).
+   1. **Per carousel «Сохранить».** Renders the carousel's slides (3.17.1 sizes, current format). Target, by capability:
+      - coarse pointer (`matchMedia("(pointer: coarse)")`) **and** `navigator.canShare({ files })` for the slide files →
+        two steps: the button shows progress «Готовим {i}/{k}», then «Сохранить в Фото» — its click calls
+        `navigator.share({ files })` (a fresh user activation; rendering takes longer than the activation window). The
+        system sheet offers «Сохранить изображения». `AbortError` → `E_CANCELLED` (silent); other errors → `E_EXPORT_FAILED`.
+        Files are `NN.jpg` (slide order). Prepared files are released when the user leaves the group or after sharing.
+      - else `showDirectoryPicker` available → pick a folder → write `<NN title>/01.jpg…` inside it (3.12.6 rules: new
+        subfolder, suffix ` (2)` on collision, never overwrite).
+      - else → download `<NN title>.zip` (stored).
+   2. **«Сохранить все»** opens the dialog: title «Сохранить все карусели»; line «{c} каруселей · {s} слайдов · ≈ {MB} МБ»
+      (estimate `s × 1.5 MiB` for 4:5/3:4/1:1 at the source widths, shown rounded to 10 MB); «Название поездки» input (7.4);
+      «Формат слайдов» (3); note «Внутри будет по папке на каждую карусель: «01 {title}», «02 …». Слайды пронумерованы в
+      порядке публикации.»; «Отмена» and the primary action: «Выбрать папку и сохранить» when `showDirectoryPicker` exists
+      (desktop Chromium), else «Скачать архив» (ZIP). On mobile the ZIP is the only option (no per-file share of all slides).
+      Progress (slides done / total) and cancel stay as in 3.12.3; privacy line «Всё сохраняется только на этом устройстве.
+      В слайдах нет метаданных и геолокации.»
+   3. **Layout.** `<TripName>/<NN title>/<NN>.jpg`, NN = publication number (6.6), title = full chapter title or its
+      override (summary «Итоги поездки» with `00`); slide numbers 01… in slide order (01 = cover). Excluded-from-save
+      carousels are skipped. Name sanitising/length limits as today. No `carousels/` or `originals/` level.
+   4. **Trip name** default: `{place}, {month}` where place = the most frequent country of chapters (else city, else
+      «Поездка») and month = nominative month name of the trip's first day («май»); spanning two months «май–июнь»; more →
+      «{first}–{last}»; year appended (` 2025`) only when it differs from the current year at the time the review opens (web
+      only; core stays clock-free). Editable in the save-all dialog; persisted with the trip overrides.
+   5. **Dropped:** sorted originals (directory and ZIP, the toggles «Оригиналы по папкам глав» / «вместе с видео»), the ZIP-vs-folder
+      choice. Their code is removed. A ZIP of carousels only is ≈ 1.5 MiB × slides; when the
+      estimate exceeds `ZIP_PART_MAX_BYTES` = 1 GiB the archive is still split into parts at carousel boundaries (never
+      inside a carousel) with the existing on-demand flow — rare (> ~700 slides), kept for Safari memory.
+8. **Captions (new).** One caption draft per carousel (chapters and summary), shown in an editable one-line field with
+   «Другой вариант» (refresh icon) and «Скопировать» (clipboard; toast «Скопировано»). Never saved as a file.
+   1. **Override:** `CarouselOverride.caption?: { text?: string (1..2200 chars, user-edited), variant?: number (int ≥ 0) }`.
+      Displayed text = `text` if present, else `generateCaption(context, variant ?? 0)`. Editing writes `text` (debounced
+      500 ms; clearing the field removes `text`); «Другой вариант» sets `variant + 1` and removes `text`.
+   2. **Style rules (enforced by a test over the whole phrase bank and over generated captions):** 40–140 characters;
+      exactly 1 or 2 emoji; at most one «!»; no «?» anywhere (no questions to followers); no «#» (no hashtags); none of the
+      banned words/stems (case-insensitive): «незабываем», «волшебн», «атмосферн», «окунул», «невероятн», «потрясающ»,
+      «райск», «сказочн», «лучшие моменты», «эмоци», «впечатлени», «делюсь», «подписыва», «лайк», «пишите в комментари»;
+      no «мы» unless the carousel has a people slide (faces ≥ 1 on ≥ 2 slides).
+   3. **Phrase bank** `packages/assets/captions/ru.json` (hand-written, reviewed by the owner): templates with slots
+      `{place}` (place name, nominative — used only at the start of a sentence or before a comma/dash/period, never after a
+      preposition, so no declension is needed), `{time}` («6 утра», «7 вечера», from the cover's local wall time: hour 5–11 →
+      «{h} утра», 12–16 → «{h} дня», 17–22 → «{h} вечера», 23–4 → «{h} ночи», 12-hour form), `{dayPart}` («утро», «день»,
+      «вечер», «ночь»), `{date}` («14 мая»), `{days}` (summary: trip length in days, with the correct plural form);
+      each template has tags: `scene` (one of 8 below or `any`), `dayPart` (or `any`), `needs` (slots it uses), `kind`
+      (`chapter` | `summary`), `people` (true → only when the people condition of 8.2 holds), optional `minDays` (summary only, ≥ 2: skipped when the trip
+      is shorter). Target size ≥ 8 templates per
+      scene and ≥ 12 `any` templates, ≥ 10 summary templates.
+   4. **Scene** of a carousel: zero-shot over the slides' cached CLIP embeddings with the scene prompt set (`packages/assets/ml/scenes.json`
+      `sceneLabels`, built offline from `tools/ml/scenes_src.json` by `tools/ml/build_prompts.py`; kept out of `prompts.json` so
+      the analysis-cache identity does not change): `sea` (море, пляж), `mountains`, `oldtown` (старый
+      город, архитектура, храмы), `street` (современный город, улицы), `nature` (лес, парк, озеро, поле), `food`, `night`,
+      `snow`. Per slide `softmax(100 · e · Pᵀ)` averaged over slides; scene = argmax if its mean ≥ 0.35 and it is the
+      argmax on ≥ 40 % of slides, else `any`. `night` additionally requires the cover's local hour in 19–5. Core gets
+      the prompt matrix injected (no assets import).
+   5. **Generation (core, pure, deterministic):** candidates = bank templates of the carousel's `kind` whose `needs` are
+      all available (no place → no `{place}` templates) and whose `scene`/`dayPart`/`people` match (exact match or `any`);
+      ranked: exact scene first, then exact dayPart; the variant `v` picks candidate `(hash(carouselKey + seed) + v) mod n`
+      within the top tier, then continues into the next tiers when exhausted (a cycle over all candidates). Slots are
+      filled with real data only (place 3.6.4, time/date of the cover, day count); a filled caption that breaks 8.2 is
+      skipped. No candidate → «{📍 or 📷} {date}» fallback (always valid).
+   6. Offline only; no network, no LLM. The phrase bank text is an owner gate (sample captions on trips A, B, C).
+9. **Excluded screen (restyle of 3.11.3).** Header with «← К поездке», theme toggle, «Сохранить все»; sidebar
+   «Исключённые», «{n} фото не попали в подборку. Ваши файлы не удаляются.», reasons with counts (existing groups); main =
+   reason title, hint «Возвращённое фото попадёт в свою главу, но не в карусель автоматически», grid of thumbnails with
+   caption (reason detail) and «Вернуть» on hover/focus (always visible on touch). Rules of 3.11.3 / 3.11.6 unchanged.
+10. **Removed code:** the Export screen (replaced by the dialog), originals export (`exportOriginals`, toggles, strings,
+    summary sizes), `LookPicker` on Pick, the review toolbar, any «Экспорт» string. Auto-enhance stays parked: its controls
+    are rendered only when `FEATURES.autoEnhance` is on, placed in the carousel editor (not on the main screen).
+11. **Errors:** none new (`E_EXPORT_FAILED` for share/write failures, `E_CANCELLED` for a cancelled share/picker).
+12. **Acceptance.** E2E (Playwright) on the fixture trip: theme toggle persists; format switch changes preview aspect and
+    exported JPEG sizes (4:5 1080×1350 min, 1:1 1080×1080, original = source aspect); reorder within a group changes folder
+    numbers; save-all ZIP layout per 7.3 with no `originals/`; caption copy puts text on the clipboard; axe check without
+    serious violations on Pick, Processing, Review (both themes), Excluded, dialogs. Owner eye-check gate on desktop and phone.
+
 ## 4. Error table
 
 | Code | When | Severity | Message (RU UI) |

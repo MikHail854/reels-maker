@@ -6,12 +6,12 @@ window.REPORT_DATA = {
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Версия 1.5 (плотные дни): ждёт вашего просмотра",
-    summary: "Плотные дни делятся на эпизоды, у каждой главы своя карусель. Осака: 9 каруселей и «Итоги» вместо одной карусели; Астана: 10; Кемер: 22 вместо 9. Осталось ваше «да» по названиям и каруселям.",
+    stage: "Версия 1.8 (новый дизайн): первая волна готова",
+    summary: "Готовы формат слайдов (4:5, 3:4, 1:1, без обрезки) в логике каруселей, сборник из 110 фраз для подписей и новый стиль со светлой и тёмной темой. Дальше — дни и порядок публикации, размеры слайдов, экраны обработки и исключённых.",
     appStatus: "Приложение открывается; в каруселях нет почти одинаковых кадров, случайных прохожих и слабых кадров «для количества»; порядок слайдов — сильное начало и конец."
   },
 
-  lastUpdated: "2026-12-08",
+  lastUpdated: "2026-12-09",
   userActions: [
     {
       title: "Попробуйте «Добавить фото» (2 минуты)",
@@ -256,6 +256,36 @@ window.REPORT_DATA = {
         { id: 49, name: "render: enhance shader", title: "Применение коррекции к картинке", what: "Коррекция рисуется тем же движком, что и слайды: превью и сохранённые JPEG совпадают.", status: "done", progress: 100, notes: "Wave 33. prd 3.20.6. GPU cost ~2%; SwiftShader +36% (no-GPU deviation). Code/test review APPROVED iter 1.", updatedAt: "2026-12-08T23:50:00" },
         { id: 50, name: "web: enhance UI", title: "Кнопки «Автоулучшение» и «До/после»", what: "Включить/выключить улучшение для всей поездки, карусели или одного фото, регулировать силу и сравнить «до/после».", status: "done", progress: 100, notes: "Wave 33. prd 3.20.5, 3.20.7. Code review APPROVED iter 1 (+ fixes), test review APPROVED iter 1.", updatedAt: "2026-12-08T23:50:00" },
         { id: 52, name: "eval: before/after on trips A, B, C", title: "Проверка на ваших поездках", what: "Листы «до/после» и замеры: ничего не выгорает, карусели ровнее по свету и цвету; ваш просмотр.", status: "blocked", progress: 70, now: "Отложено: одно правило на все кадры часть фото улучшает, а часть портит. Автоулучшение скрыто; вернёмся к варианту, который подстраивается под сцену и проверяется по вашей разметке «лучше/хуже».", notes: "Wave 34. prd 3.20.8 fails on A/B/C: WB 2.4x weak (sRGB-vs-linear spec mismatch), clipping from gamma 1.4 + levels P0.5. Proposed: WB in sRGB terms, levels P0.1/P99.9, gamma max 1.2. Owner gate.", updatedAt: "2026-12-08T23:50:00" }
+      ]
+    },
+    {
+      id: "TP-MVP1.8",
+      title: "Trip Pack — MVP-1.8 redesign: calm review, slide formats, save, captions (prd 3.22)",
+      titleRu: "Версия 1.8: новый дизайн, форматы, сохранение, подписи",
+      status: "in_progress",
+      startDate: "2026-12-09",
+      stages: [
+        { title: "Основа", taskIds: [53, 55, 56], note: "Формат слайдов, сборник фраз, новый стиль и тёмная тема." },
+        { title: "Данные для экранов", taskIds: [54, 57, 58, 60], note: "Дни и порядок публикации, размеры слайдов, подписи, сохранение без оригиналов." },
+        { title: "Экраны", taskIds: [65, 61, 62, 63, 64], milestone: true, note: "Обработка, главный экран, настройки, подписи, «Сохранить»." },
+        { title: "Ваша проверка подписей", taskIds: [59], gate: true, note: "Вы читаете примеры подписей на трёх поездках и правите фразы." },
+        { title: "Уборка и ваша финальная проверка", taskIds: [66], gate: true, milestone: true, note: "Автотесты, доступность; вы смотрите на компьютере и телефоне." }
+      ],
+      tasks: [
+        { id: 53, name: "core: slide format", title: "Формат слайдов", what: "Карусели можно делать в 4:5, 3:4, 1:1 или без обрезки — один формат на всю поездку.", status: "done", progress: 100, notes: "Wave 35. prd 3.22.3. Code/test review APPROVED iter 1.", updatedAt: "2026-12-09T16:00:00" },
+        { id: 55, name: "assets: scene prompts + phrase bank", title: "Сборник фраз для подписей", what: "Написанные вручную короткие фразы для подписей к постам: по сценам (море, горы, город, еда…) и времени дня, без штампов и хэштегов.", status: "done", progress: 100, notes: "Wave 35. prd 3.22.8.2-8.4. Scenes in ml/scenes.json (cache identity kept). Code review APPROVED iter 1 (+29 templates rewritten), test review APPROVED iter 1.", updatedAt: "2026-12-09T16:00:00" },
+        { id: 56, name: "web: design foundation + theme", title: "Новый внешний вид и тёмная тема", what: "Спокойный минималистичный стиль по макету, светлая и тёмная тема с переключателем в шапке.", status: "done", progress: 100, notes: "Wave 35. prd 3.22.1-3.22.2. Light muted #74736c for AA. Code review APPROVED iter 1 (+5 fixes), test review APPROVED iter 1.", updatedAt: "2026-12-09T16:00:00" },
+        { id: 54, name: "core: day groups + publication order", title: "Главы по дням и порядок публикации", what: "Слева — дни поездки, внутри дня — его карусели с номерами 01, 02… в порядке публикации; порядок можно менять перетаскиванием.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 57, name: "render + export: format sizes", title: "Размеры слайдов под формат", what: "Сохранённые слайды получают размер под выбранный формат, превью совпадает с результатом.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 65, name: "web: Processing + Excluded", title: "Экраны обработки и исключённых", what: "Обработка показывает, сколько осталось ждать, и первые найденные кадры; исключённые — по причинам, с кнопкой «Вернуть».", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 58, name: "core: captions", title: "Черновик подписи к посту", what: "Для каждой карусели — короткая живая подпись с 1–2 эмодзи из реальных данных: место, время, сцена. Кнопка «Другой вариант».", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 60, name: "export-web: save layout, no originals", title: "Сохранение каруселей", what: "Сохраняются только карусели: по папке на карусель с номером публикации. Выгрузка оригиналов убрана — они у вас и так есть.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 61, name: "web: Review redesign", title: "Новый главный экран", what: "Дни слева, карусели справа полосками слайдов, «Изменить» и «Сохранить» у каждой; версия для телефона.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 62, name: "web: Pick + trip settings", title: "Выбор файлов и настройки поездки", what: "Простой первый экран; размер карусели, цвет и даты — в «Настройках поездки», с кнопкой «Подобрать другие кадры».", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 59, name: "eval: captions on trips A, B, C", title: "Подписи на ваших поездках", what: "Примеры подписей для каждой карусели трёх поездок — вы читаете и правите сборник фраз.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 63, name: "web: caption row", title: "Поле подписи", what: "Под каруселью — подпись, которую можно поправить, скопировать или заменить другим вариантом.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 64, name: "web: save dialog + per-carousel save", title: "«Сохранить» и «Сохранить все»", what: "Одна карусель — в папку, архивом или на телефоне сразу в «Фото»; все карусели — в выбранную папку или одним архивом.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 66, name: "cleanup, E2E, axe, docs", title: "Уборка и финальная проверка", what: "Удаляется ненужный код, автотесты проходят весь путь, проверка доступности; вы смотрите всё на компьютере и телефоне.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" }
       ]
     }
   ]

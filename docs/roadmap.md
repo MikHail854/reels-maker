@@ -13,6 +13,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 | MVP-1.5 | Dense chapters: a dense day splits into episodes (time gaps, moves), per-chapter quality floor | planned (2026-12-08) | `.claude/tasks/prd.md` 3.18, `tasks.md` (T41–T43) |
 | MVP-1.6 | Adding photos to a carousel: from alternates or any photo of the trip, up to 20 slides | done (2026-12-08) | `.claude/tasks/prd.md` 3.19, `tasks.md` (T45–T46) |
 | MVP-1.7 | Auto-enhance (levels, shadows/highlights, contrast, WB, vibrance) + one style per carousel, on/off per trip/carousel/photo, strength; date range under «Дополнительно» | date range done; auto-enhance **parked** 2026-12-09 (built, hidden by `FEATURES.autoEnhance`; redesign: scene-adaptive, labelled eval — tasks.md T52) | `.claude/tasks/prd.md` 3.20–3.21, `tasks.md` (T47–T52) |
+| MVP-1.8 | Redesign (variant A, light/dark), slide formats 4:5/3:4/1:1/original, day groups + publication order, per-carousel save + save-all (originals export dropped), offline caption drafts | planned (2026-12-09) | `.claude/tasks/prd.md` 3.22, `tasks.md` (T53–T66) |
 | MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
 | 4 | Editor and formats | backlog | below |
@@ -74,7 +75,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 - Limitation: the user picks the fragment manually on the platform; we show the exact timing and a short guide per platform.
 
 ### 3.2 AI extras
-- Captions and hashtags per carousel/reel (small LLM; on-device if feasible, otherwise backend).
+- Captions per carousel/reel with a small LLM (on-device if feasible, otherwise backend). MVP-1.8 ships offline caption drafts from a hand-written phrase bank, no hashtags (owner decision 2026-12-09).
 - Stories format (9:16) from chapters; map/route slide for the trip.
 - Saliency-based crop when there are no faces.
 - Keep the original audio of clips with speech (VAD), ducking music under speech; auto subtitles (Whisper tiny/base).

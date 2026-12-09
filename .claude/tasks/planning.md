@@ -394,3 +394,48 @@ Owner decisions 2026-12-08: enhance on by default; on/off per trip / carousel / 
 | 32 | T48 core: enhance + harmonize + overrides |
 | 33 | T49 render: enhance shader ∥ T50 web: enhance UI (disjoint packages; T50 uses `renderAdjusted` from T49 → T50 starts after T49's protocol is in, or runs second in the wave) |
 | 34 | T52 eval: before/after on trips A, B, C → **owner gate** (constants tuning) |
+
+## MVP-1.8 — Redesign: calm review, slide formats, save, captions (prd 3.22)
+
+Owner decisions 2026-12-08/09 (design canvas `a200e807-…`, variant A). No new runtime libraries; one new asset: **Inter**
+(SIL OFL 1.1, woff2 self-hosted in `apps/web/public/fonts/`, licence in `packages/assets/licenses/` + About). Web Share
+API and `showDirectoryPicker` are feature-detected, never UA-sniffed.
+
+- **Format (T53 core, T57 render/export):** `SlideFormat` + `formatAspect()` in `core/types/request.ts`; `framing.ts` takes
+  the aspect as a parameter (`SLIDE_ASPECT` → default for 4:5); `"original"` = full frame, modes ignored in
+  `applyOverrides`. `TripPlan.format` echo. render-web `exportSizeFor(slide, srcW, srcH, aspect)` generalised + 4096 long-side
+  cap; preview size derived from the aspect in `mediaService.ts`. Golden tests for 1:1 and original.
+- **Groups + publication order (T54 core):** new `core/src/plan/reviewGroups.ts` (pure): groups by local day, labels/titles
+  per prd 3.22.6.3, short titles (6.7), effective order + numbers (6.6). `Chapter.part` set by `episodes.ts`.
+  `planOverridesSchema.carouselOrder`. Export and UI both consume `publicationOrder()` — one source of numbers.
+- **Captions (T55 assets/tools, T58 core):** `tools/ml/prompts_src.json` + `build_prompts.py` → `sceneLabels` matrix in
+  `prompts.json` (embedding via the existing CLIP text encoder; same pipeline as subjects); phrase bank
+  `packages/assets/captions/ru.json` + zod schema + a bank lint test (style rules 3.22.8.2) in assets. Core
+  `core/src/captions/{scene,slots,generate,styleRules}.ts`: pure, deterministic (hash of key+seed, no RNG state),
+  injected bank + scene matrix. `CarouselOverride.caption`.
+- **Design foundation (T56 web):** `index.css` CSS variables for both themes (`:root`, `@media (prefers-color-scheme: dark)`,
+  `[data-theme]`), Tailwind theme mapping (`bg-surface`, `text-soft`…), `app/theme.ts` (read/store/apply), primitives in
+  `components/ui/` (`Button`, `Segmented`, `Dialog`, `Popover`, `IconButton`, `Stepper`, `Toast`), `AppHeader`. Contrast
+  check of token pairs as a unit test (WCAG formula).
+- **Export (T60 export-web):** delete `exportOriginals.ts` and originals paths in `exportTrip.ts`/`zipParts.ts`/`directory.ts`;
+  new layout `<Trip>/<NN title>/NN.jpg` driven by a `jobs` list built from `publicationOrder()`; `exportCarousel(job)`
+  returns `File[]` for share; parts at carousel boundaries only.
+- **Web screens:** T61 Review (layout, sidebar groups, format segmented, carousel rows, drag within group via pointer events +
+  keyboard — no DnD library; mobile layout), T62 Pick + settings popover (reuse `TripSettingsForm` logic, new view),
+  T63 caption row, T64 save (dialog replaces `screens/Export.tsx`, per-carousel save + share two-step, trip name default
+  `review/tripName.ts`), T65 Processing + Excluded restyle (ETA in `app/progress.ts`), T66 cleanup + E2E + axe
+  (`@axe-core/playwright`, MPL-2.0 — dev only) + docs.
+- **i18n file is shared** by all web tasks → web tasks run sequentially (one agent at a time edits `ru.ts`, `store.ts`).
+- Rejected: an LLM for captions (offline + privacy + "not AI-sounding" rule; roadmap Phase 3.2 keeps the LLM idea);
+  a DnD library (small need, a11y handled by keyboard moves); Google Fonts CDN (privacy, COEP); persisting per-carousel
+  format (one format per trip keeps carousels consistent).
+
+| Wave | Tasks |
+|---|---|
+| 35 | T53 core: slide format ∥ T55 assets: scene prompts + phrase bank ∥ T56 web: design foundation + theme |
+| 36 | T54 core: groups + publication order ∥ T57 render/export: format sizes ∥ T65 web: Processing + Excluded |
+| 37 | T58 core: captions ∥ T60 export-web: save layout, no originals ∥ T61 web: Review redesign |
+| 38 | T62 web: Pick + trip settings ∥ T59 eval: captions on trips A, B, C → **owner gate (phrase bank)** |
+| 39 | T63 web: caption row |
+| 40 | T64 web: save dialog + per-carousel save |
+| 41 | T66 cleanup, E2E, axe, docs → **owner gate (eye-check desktop + phone)** |

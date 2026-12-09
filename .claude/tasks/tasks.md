@@ -591,6 +591,127 @@ Known causes: (1) spec bug — core computes WB/temperature on sRGB means, shade
 Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app/features.ts`); T47–T50 code stays built and tested (`tone` features keep being cached).
 **Resume plan (agreed direction, not yet approved as tasks):** 1) labelling page: per slide before/after + «лучше / хуже / одинаково» (owner, ~10 min per trip) → ground truth; 2) adaptive enhance: scene type from zero-shot/subject (night, sunset/golden, snow/beach/sky, backlit/silhouette, interior, food), face-based exposure (face boxes exist), per-photo strength by need, do-no-harm candidate selection (identity / soft / full, reject clipping/crushed shadows/halos/skin damage; optionally aesthetic score), WB in sRGB terms; gentler harmonization only where it does not hurt a slide; 3) acceptance on labels: «хуже» ≤ 5 % slides, «лучше» ≥ 50 %. Start by cherry-picking/merging `wip/enhance-eval` after review.
 
+## Task 53: core — slide format
+**Status:** DONE
+**Depends on:** none
+**Files:**
+- EDIT: `packages/core/src/types/request.ts` — `SlideFormat`, `format` setting (default 4:5), `formatAspect()`
+- EDIT: `packages/core/src/types/plan.ts` — `TripPlan.format`
+- EDIT: `packages/core/src/carousel/framing.ts` — aspect parameter; `original` = full frame
+- EDIT: `packages/core/src/plan/buildPlan.ts`, `applyOverrides.ts` — pass the format; ignore `modes` for `original`
+**Done when:** prd 3.22.3 framing rules tested for 4:5/3:4/1:1/original; existing 4:5 tests unchanged; core coverage ≥ 90 %.
+
+## Task 55: assets — scene prompts + phrase bank
+**Status:** DONE
+**Depends on:** none
+**Files:**
+- NEW: `tools/ml/scenes_src.json`; EDIT: `tools/ml/build_prompts.py` — `sceneLabels` (8 scenes)
+- NEW: `packages/assets/ml/scenes.json` + `src/scenes.ts` (prompts.json unchanged — cache identity)
+- NEW: `packages/assets/captions/ru.json` + `packages/assets/src/captions.ts` (zod schema, loader)
+- NEW: `packages/assets/test/captionBank.test.ts` — style rules 3.22.8.2 on every template, counts of 3.22.8.3
+**Done when:** bank passes the lint test; scene prompt matrix rebuilt and self-check passes; licences unchanged.
+
+## Task 56: web — design foundation + theme
+**Status:** DONE
+**Depends on:** none
+**Files:**
+- EDIT: `apps/web/src/index.css`, `apps/web/tailwind.config.*` — tokens of prd 3.22.1, both themes
+- NEW: `apps/web/public/fonts/Inter*.woff2`, licence in `packages/assets/licenses/`, About entry
+- NEW: `apps/web/src/app/theme.ts` — prefers-color-scheme default, localStorage, `data-theme`
+- NEW: `apps/web/src/components/ui/*` — Button, IconButton, Segmented, Dialog, Popover, Stepper, Toast; `AppHeader.tsx`
+**Done when:** theme toggle persists and does not flash; token contrast test (AA) passes; primitives have unit tests (focus trap, Esc).
+
+## Task 54: core — day groups + publication order
+**Status:** TODO
+**Depends on:** Task 53
+**Files:**
+- NEW: `packages/core/src/plan/reviewGroups.ts` — groups, labels, short titles, `publicationOrder()`
+- EDIT: `packages/core/src/chapters/episodes.ts` (or equivalent) — `Chapter.part`
+- EDIT: `packages/core/src/types/plan.ts` — `Chapter.part?`, `PlanOverrides.carouselOrder?`
+**Done when:** prd 3.22.6.3, 6.6, 6.7 tested (incl. unknown keys, cross-group keys ignored, excluded carousels unnumbered, 3-digit numbers).
+
+## Task 57: render + export — format-aware sizes
+**Status:** TODO
+**Depends on:** Task 53
+**Files:**
+- EDIT: `packages/render-web/src/renderSlide.ts`, `constants.ts` — `exportSizeFor` with aspect, 4096 cap
+- EDIT: `packages/export-web/src/exportCarousels.ts`, `sources.ts` — pass source height/aspect
+- NEW: golden images 1:1 and original
+**Done when:** prd 3.22.3 size rules tested; 4:5 goldens unchanged; no stretched-crop warnings.
+
+## Task 65: web — Processing + Excluded redesign
+**Status:** TODO
+**Depends on:** Task 56
+**Files:**
+- EDIT: `apps/web/src/screens/Processing.tsx`, `components/ProgressStages.tsx`, `app/progress.ts` (ETA)
+- EDIT: `apps/web/src/screens/Excluded.tsx`, `components/ExcludedThumb.tsx`, `app/i18n/ru.ts`
+**Done when:** prd 3.22.5 and 3.22.9 behaviours; ETA rule unit-tested; existing e2e selectors updated.
+
+## Task 58: core — captions
+**Status:** TODO
+**Depends on:** Task 54, Task 55
+**Files:**
+- NEW: `packages/core/src/captions/{scene,slots,generate,styleRules}.ts`
+- EDIT: `packages/core/src/types/plan.ts` — `CarouselOverride.caption`
+**Done when:** prd 3.22.8.1–8.5 tested: deterministic, variants cycle, no place → no `{place}` templates, `мы` only with people, fallback valid, every generated caption passes the style rules.
+
+## Task 60: export-web — save layout, no originals
+**Status:** TODO
+**Depends on:** Task 54, Task 57
+**Files:**
+- DELETE: `packages/export-web/src/exportOriginals.ts` (+ tests)
+- EDIT: `exportTrip.ts`, `zipParts.ts`, `directory.ts`, `constants.ts` — layout `<Trip>/<NN title>/NN.jpg`, parts at carousel boundaries
+- NEW: single-carousel export → `File[]` / dir / ZIP
+**Done when:** prd 3.22.7.1–7.3, 7.5 tested in browser mode; 3.12.6 directory safety tests still pass.
+
+## Task 61: web — Review redesign
+**Status:** TODO
+**Depends on:** Task 54, Task 56, Task 57
+**Files:**
+- EDIT: `apps/web/src/screens/Review.tsx` (split: `review/Sidebar.tsx`, `review/CarouselRow.tsx`, `review/GroupChips.tsx`)
+- EDIT: `components/ChapterCard.tsx` → replaced by `CarouselRow`; `CarouselEditor.tsx` restyled (excluded-from-save, parked enhance behind flag)
+- EDIT: `review/edits.ts` — `moveCarousel` builder; `app/store.ts` — format, selected group
+**Done when:** prd 3.22.6.1–6.4, 6.6–6.10 (format selector, drag + Alt+arrows within group, numbers, mobile at 360 px).
+
+## Task 62: web — Pick + trip settings popover
+**Status:** TODO
+**Depends on:** Task 61
+**Files:**
+- EDIT: `apps/web/src/screens/Pick.tsx`, `components/TripSettingsForm.tsx` → `review/TripSettingsPopover.tsx`
+- DELETE: `components/LookPicker.tsx` if unused
+**Done when:** prd 3.22.4 and 3.22.6.5 (Apply/discard, «Подобрать другие кадры» keeps overrides).
+
+## Task 59: eval — captions on trips A, B, C
+**Status:** TODO
+**Depends on:** Task 58
+**Files:**
+- EDIT: `apps/web/e2e/eval.spec.ts` / debug dump — caption + 2 variants + scene per carousel
+- EDIT: `docs/eval.md` — sample table for the owner
+**Done when:** samples recorded; owner gate on the phrase bank; fixes applied to `ru.json`.
+
+## Task 63: web — caption row
+**Status:** TODO
+**Depends on:** Task 58, Task 61
+**Files:**
+- NEW: `apps/web/src/review/CaptionField.tsx`; EDIT: `review/edits.ts` (caption builders), `pipeline/services.ts` (bank + scene matrix load)
+**Done when:** prd 3.22.8.1 (edit debounce, clear, other variant, copy + toast); unit tests for builders.
+
+## Task 64: web — save dialog + per-carousel save
+**Status:** TODO
+**Depends on:** Task 60, Task 61
+**Files:**
+- DELETE: `apps/web/src/screens/Export.tsx`, `components/ExportDialog.tsx`; NEW: `review/SaveAllDialog.tsx`, `review/useCarouselSave.ts`, `review/tripName.ts`
+- EDIT: `export/exportJob.ts`, `export/summary.ts`, `pipeline/exportWiring.ts`, `app/i18n/ru.ts`, `screens/About.tsx`
+**Done when:** prd 3.22.7 (targets by capability, two-step share, trip name rule, estimate, no «Экспорт» strings).
+
+## Task 66: cleanup, E2E, axe, docs
+**Status:** TODO
+**Depends on:** Task 62, Task 63, Task 64, Task 65
+**Files:**
+- EDIT: `apps/web/e2e/*.spec.ts` — prd 3.22.12 scenarios; add `@axe-core/playwright` (dev)
+- EDIT: `docs/roadmap.md`, `.claude/CLAUDE.md`, prd 2.4/3.11/3.12 cross-refs
+**Done when:** lint/typecheck/test/e2e green; dead code removed (knip/grep for originals, Export screen); owner eye-check gate.
+
 ---
 
 ## Summary
@@ -648,4 +769,18 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 | 49 | render: enhance shader | MVP-1.7 | 33 | DONE | 100% |
 | 50 | web: enhance UI | MVP-1.7 | 33 | DONE | 100% |
 | 52 | eval: before/after | MVP-1.7 | 34 | PARKED | 70% |
-| | **TOTAL** | | | | **97%** |
+| 53 | core: slide format | MVP-1.8 | 35 | DONE | 100% |
+| 55 | assets: scene prompts + phrase bank | MVP-1.8 | 35 | DONE | 100% |
+| 56 | web: design foundation + theme | MVP-1.8 | 35 | DONE | 100% |
+| 54 | core: day groups + publication order | MVP-1.8 | 36 | TODO | 0% |
+| 57 | render + export: format sizes | MVP-1.8 | 36 | TODO | 0% |
+| 65 | web: Processing + Excluded | MVP-1.8 | 36 | TODO | 0% |
+| 58 | core: captions | MVP-1.8 | 37 | TODO | 0% |
+| 60 | export-web: save layout, no originals | MVP-1.8 | 37 | TODO | 0% |
+| 61 | web: Review redesign | MVP-1.8 | 37 | TODO | 0% |
+| 62 | web: Pick + trip settings | MVP-1.8 | 38 | TODO | 0% |
+| 59 | eval: captions on trips A, B, C | MVP-1.8 | 38 | TODO | 0% |
+| 63 | web: caption row | MVP-1.8 | 39 | TODO | 0% |
+| 64 | web: save dialog + per-carousel save | MVP-1.8 | 40 | TODO | 0% |
+| 66 | cleanup, E2E, axe, docs | MVP-1.8 | 41 | TODO | 0% |
+| | **TOTAL** | | | | **82%** |
