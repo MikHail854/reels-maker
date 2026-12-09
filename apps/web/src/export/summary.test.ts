@@ -40,6 +40,7 @@ function plan(): TripPlan {
     seed: 1,
     look: 'natural',
     carouselSize: 10,
+    format: '4:5',
     chapters: [
       chapter('a', ['a1', 'a2', 'a3', 'a4'], ['av1'], 3),
       chapter('b', ['b1', 'b2'], [], 2),

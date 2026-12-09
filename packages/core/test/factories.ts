@@ -315,6 +315,7 @@ export function makePlan(overrides: Partial<TripPlan> = {}): TripPlan {
     seed: 42,
     look: 'natural',
     carouselSize: 10,
+    format: '4:5',
     chapters: [makeChapter(1), makeChapter(2, { photoCount: 3 })],
     summary: null,
     excluded: [],

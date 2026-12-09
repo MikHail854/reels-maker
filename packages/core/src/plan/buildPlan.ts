@@ -55,7 +55,7 @@ import {
   type TripPlan,
   type TripSummary,
 } from '../types/plan';
-import type { TripSettings } from '../types/request';
+import { SLIDE_FORMAT_DEFAULT, type SlideFormat, type TripSettings } from '../types/request';
 
 /** Input of {@link buildPlan}: everything the plan depends on (prd 3.9.4). */
 export type BuildPlanInput = {
@@ -69,7 +69,10 @@ export type BuildPlanInput = {
   readonly preExcluded: ReadonlyArray<ExcludedItem>;
   /** Undated item ids from ingest (`capturedAtSource = "fileModified"`), echoed into the plan. */
   readonly undated: ReadonlyArray<string>;
-  readonly settings: Pick<TripSettings, 'carouselSize' | 'look' | 'seed'>;
+  /** `format` (prd 3.22.3) is optional here and defaults to `4:5`. */
+  readonly settings: Pick<TripSettings, 'carouselSize' | 'look' | 'seed'> & {
+    readonly format?: SlideFormat;
+  };
   /** Reverse-geocoding dataset (prd 3.10); `null` → chapters without places. */
   readonly geo: GeoDataset | null;
   /** Local-time offset for items without `tzOffsetMin` (prd 3.6.1), see `segmentChapters`. */
@@ -335,6 +338,8 @@ type Context = {
   /** Near-duplicate ids per winner id (prd 3.7.5). */
   readonly dupsOf: ReadonlyMap<string, ReadonlyArray<string>>;
   readonly carouselSize: number;
+  /** Slide format the slides are framed for (prd 3.22.3). */
+  readonly format: SlideFormat;
   /** Analysed photos by id (slide colors, prd 3.20). */
   readonly photos: ReadonlyMap<string, PhotoItem>;
 };
@@ -356,6 +361,7 @@ function buildContext(
   identities: TripIdentities,
   seed: number,
   carouselSize: number,
+  format: SlideFormat,
 ): Context {
   const sorted = states.map((s) => s.photo).sort(compareCaptureOrder);
   const tieOrder = shuffle(
@@ -378,7 +384,7 @@ function buildContext(
     else list.push(d.itemId);
   }
   const photos = new Map(states.map((s) => [s.photo.id, s.photo]));
-  return { states: byId, candidates, dupsOf, carouselSize, photos };
+  return { states: byId, candidates, dupsOf, carouselSize, format, photos };
 }
 
 /**
@@ -422,7 +428,7 @@ function tripFloors(ctx: Context, drafts: ReadonlyArray<ChapterDraft>): Floors {
 function toCarousel(ctx: Context, key: string, ids: ReadonlyArray<string>): Carousel | null {
   const built = ids.flatMap((id) => {
     const s = ctx.states.get(id);
-    return s === undefined ? [] : [buildSlide(s.photo)];
+    return s === undefined ? [] : [buildSlide(s.photo, { format: ctx.format })];
   });
   const slides = enhanceSlides(built, key, ctx.photos, undefined);
   const first = slides[0];
@@ -544,6 +550,7 @@ function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
  * and suspects (prd 3.3) → near-duplicates over dated kept photos (prd 3.4) → chapters
  * (prd 3.6) → trip members and strangers over the kept photos (prd 3.16.3) → quality floors
  * (prd 3.16.5; per-chapter `min(F_trip, P50(c))`, prd 3.18.2) → chapter carousels and alternates (prd 3.7, 3.8) → trip summary (prd 3.7b).
+ * Slides are framed for `settings.format` (prd 3.22.3, default 4:5), echoed in `TripPlan.format`.
  * Slide colors are the auto-enhance defaults (prd 3.20: estimate + harmonization, on, strength 1);
  * `overrides.enhance` is applied by `applyOverrides`. `stranger` photos are no carousel
  * candidates but stay in the chapter and summary alternates.
@@ -568,8 +575,9 @@ export function buildPlan(input: BuildPlanInput): TripPlan {
     },
   );
   const { carouselSize, look, seed } = input.settings;
+  const format = input.settings.format ?? SLIDE_FORMAT_DEFAULT; // prd 3.22.3
   const identities = keptIdentities(photos, excludedIds); // prd 3.16.3
-  const ctx = buildContext(states, dups, identities, seed, carouselSize);
+  const ctx = buildContext(states, dups, identities, seed, carouselSize, format);
   const floors = tripFloors(ctx, drafts); // prd 3.16.5, prd 3.18.2
   const chapters = drafts.map((d) => fillChapter(ctx, floors.trip, d));
   return parseTripPlan({
@@ -577,6 +585,7 @@ export function buildPlan(input: BuildPlanInput): TripPlan {
     seed,
     look,
     carouselSize,
+    format,
     chapters,
     summary: buildSummary(ctx, floors.summary, drafts, chapters),
     excluded: excludedList(input.preExcluded, states),

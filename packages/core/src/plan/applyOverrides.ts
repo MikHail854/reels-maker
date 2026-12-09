@@ -18,6 +18,7 @@ import {
   SUMMARY_KEY,
   type TripPlan,
 } from '../types/plan';
+import type { SlideFormat } from '../types/request';
 
 /** Result of {@link applyOverrides}. */
 export type AppliedPlan = {
@@ -32,6 +33,8 @@ type Edited = { readonly carousel: Carousel; readonly alternates: ReadonlyArray<
 /** Lookups shared by every carousel edit. */
 type EditContext = {
   readonly photos: ReadonlyMap<string, PhotoItem>;
+  /** The plan's slide format (prd 3.22.3): new and re-moded slides are framed for it. */
+  readonly format: SlideFormat;
   /** True when `id` may replace a slide of the edited carousel (`replaced`). */
   readonly allowed: (id: string) => boolean;
   /** True when `id` may be appended as a slide (`added`): any kept, non-suspect photo (prd 3.19.2). */
@@ -47,7 +50,7 @@ function applyReplaced(w: Working, o: CarouselOverride, ctx: EditContext): void 
     const photo = ctx.photos.get(to);
     if (index < 0 || photo === undefined || !ctx.allowed(to)) continue;
     if (w.slides.some((s) => s.itemId === to)) continue;
-    w.slides[index] = buildSlide(photo);
+    w.slides[index] = buildSlide(photo, { format: ctx.format });
     w.alternates = [from, ...w.alternates.filter((id) => id !== to)];
   }
 }
@@ -76,7 +79,7 @@ function applyAdded(w: Working, o: CarouselOverride, ctx: EditContext): void {
     const photo = ctx.photos.get(id);
     if (photo === undefined || !ctx.addable(id)) continue;
     if (w.slides.some((s) => s.itemId === id)) continue;
-    w.slides.push(buildSlide(photo));
+    w.slides.push(buildSlide(photo, { format: ctx.format }));
     w.alternates = w.alternates.filter((a) => a !== id);
   }
 }
@@ -94,13 +97,19 @@ function applyOrder(w: Working, o: CarouselOverride): void {
   if (cover !== undefined) w.slides = [cover, ...w.slides.filter((s) => s !== cover)];
 }
 
-/** `modes`: forced `crop` (framing window) or `fit` (full frame) per slide (prd 3.8). */
+/**
+ * `modes`: forced `crop` (framing window) or `fit` (full frame) per slide (prd 3.8); ignored for
+ * format `original`, whose slides are always the full frame (prd 3.22.3).
+ */
 function applyModes(w: Working, o: CarouselOverride, ctx: EditContext): void {
+  if (ctx.format === 'original') return; // prd 3.22.3
   const modes = o.modes ?? {};
   w.slides = w.slides.map((s) => {
     const mode = modes[s.itemId];
     const photo = ctx.photos.get(s.itemId);
-    return mode === undefined || photo === undefined ? s : buildSlide(photo, mode);
+    return mode === undefined || photo === undefined
+      ? s
+      : buildSlide(photo, { format: ctx.format, mode });
   });
 }
 
@@ -162,10 +171,12 @@ function recolor(
  *    in its own chapter's `itemIds`; only the slide is shared;
  * 4. `slideOrder` — listed slides first in that order, the others keep their relative order;
  * 5. `coverId` — a current slide moves to index 0;
- * 6. `modes` — forced `crop` (framing window, prd 3.8) or `fit` (full frame);
+ * 6. `modes` — forced `crop` (framing window, prd 3.8) or `fit` (full frame); ignored when
+ *    `plan.format` is `original` (prd 3.22.3);
  * 7. `title`; `excludedFromExport: true` → the key is listed in `skipCarousels` (summary first,
  *    then chapters in plan order).
  * Chapters with `carousel = null` accept only the title (`added` is ignored too, prd 3.19.2).
+ * Replaced, added and re-moded slides are framed for `plan.format` (prd 3.22.3).
  * Overrides of chapters or items that no longer exist are ignored (survival on regeneration,
  * prd 2.3, prd 3.19.5). Summary alternates stay ≤ 30.
  * Afterwards every carousel's slide colors are recomputed from `items` (prd 3.20.5, so added and
@@ -189,10 +200,16 @@ export function applyOverrides(
   const addable = (id: string): boolean => keptPhotos.has(id) && !suspects.has(id);
   const edits = overrides.carousels;
   const enhance = overrides.enhance; // prd 3.20.5
+  const format = plan.format; // prd 3.22.3
   const chapters = plan.chapters.map((chapter) => {
     const own = new Set(chapter.itemIds);
     const allowed = (id: string): boolean => own.has(id) && !suspects.has(id);
-    const edited = editChapter(chapter, edits[chapter.id], { photos, allowed, addable });
+    const edited = editChapter(chapter, edits[chapter.id], {
+      photos,
+      format,
+      allowed,
+      addable,
+    });
     if (edited.carousel === null) return edited;
     return { ...edited, carousel: recolor(edited.carousel, chapter.id, photos, enhance) };
   });
@@ -200,7 +217,7 @@ export function applyOverrides(
   const so = edits[SUMMARY_KEY];
   if (summary !== null && so !== undefined) {
     // Summary: the replacement pool is any kept non-suspect photo (prd 3.7b.9), so allowed = addable.
-    const ctx = { photos, allowed: addable, addable };
+    const ctx = { photos, format, allowed: addable, addable };
     const edited = editCarousel(
       summary.carousel,
       summary.alternates,

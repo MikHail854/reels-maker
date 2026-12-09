@@ -93,12 +93,12 @@ export function planInputOf(input: PlanInput): BuildPlanInput {
   const excludedIds = new Set(known.map((e) => e.itemId));
   const preExcluded = [...known, ...outOfRange(input, excludedIds, input.settings.dateRange)];
   const allExcluded = new Set(preExcluded.map((e) => e.itemId));
-  const { carouselSize, look, seed } = input.settings;
+  const { carouselSize, look, seed, format } = input.settings;
   return {
     items: input.items,
     preExcluded,
     undated: input.ingest.undated.filter((id) => !allExcluded.has(id)),
-    settings: { carouselSize, look, seed },
+    settings: { carouselSize, look, seed, format },
     geo: input.geo,
     fallbackOffsetMin: input.offsetResolver,
     overrides: input.overrides,

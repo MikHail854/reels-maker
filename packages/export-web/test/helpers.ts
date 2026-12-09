@@ -97,6 +97,7 @@ export function makePlan(
     seed: 1,
     look: options.look ?? 'natural',
     carouselSize: 10,
+    format: '4:5',
     chapters: chapters.map(chapter),
     summary,
     excluded: (options.excluded ?? []).map((itemId) => ({ itemId, reason: 'blurry' })),

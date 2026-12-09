@@ -11,7 +11,13 @@ import { createAppStore, type StoreDeps } from './store';
 
 type Settings = TripSession['settings'];
 
-const SETTINGS: Settings = { dateRange: null, carouselSize: 10, look: 'natural', seed: 7 };
+const SETTINGS: Settings = {
+  dateRange: null,
+  carouselSize: 10,
+  look: 'natural',
+  format: '4:5',
+  seed: 7,
+};
 
 function fakeSession(
   patch: { settings?: Partial<Settings>; overrides?: PlanOverrides; chapters?: number } = {},

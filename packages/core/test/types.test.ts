@@ -24,11 +24,17 @@ function featureIssueKeys(features: ItemFeatures): string[] {
 }
 
 describe('parseTripSettings', () => {
-  // prd 2.1
+  // prd 2.1, prd 3.22.3 (format defaults to 4:5)
   it('applies PRD defaults when only the seed is given', () => {
     const settings = parseTripSettings({ seed: 7 });
 
-    expect(settings).toEqual({ seed: 7, carouselSize: 10, look: 'natural', dateRange: null });
+    expect(settings).toEqual({
+      seed: 7,
+      carouselSize: 10,
+      look: 'natural',
+      format: '4:5',
+      dateRange: null,
+    });
   });
 
   // prd 2.1, prd 3.1.7

@@ -19,7 +19,7 @@ import {
 import { type Rect, rectSchema } from './geometry';
 import { type ParseResult, parseWith, safeParseWith } from './parse';
 import type { DeepReadonly } from './readonly';
-import { carouselSizeSchema, lookSchema, seedSchema } from './request';
+import { carouselSizeSchema, lookSchema, seedSchema, slideFormatSchema } from './request';
 
 /** Overrides key of the trip summary carousel; therefore no chapter may use this id (prd 2.3). */
 export const SUMMARY_KEY = 'summary';
@@ -258,6 +258,8 @@ const tripPlanObjectSchema = z.object({
   seed: seedSchema,
   look: lookSchema,
   carouselSize: carouselSizeSchema,
+  /** Slide format the slides were framed for (prd 3.22.3); `version` stays 1. */
+  format: slideFormatSchema,
   chapters: z.array(chapterSchema),
   summary: summarySchema.nullable(),
   excluded: z.array(excludedItemSchema),

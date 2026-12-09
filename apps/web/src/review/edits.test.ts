@@ -70,6 +70,7 @@ const PLAN: TripPlan = {
   seed: 1,
   look: 'natural',
   carouselSize: 3,
+  format: '4:5',
   chapters: [
     {
       id: KEY,

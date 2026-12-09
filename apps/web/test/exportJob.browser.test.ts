@@ -32,6 +32,7 @@ const PLAN = parseTripPlan({
   seed: 1,
   look: 'natural',
   carouselSize: 10,
+  format: '4:5',
   chapters: [],
   summary: null,
   excluded: [],
