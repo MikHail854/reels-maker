@@ -22,14 +22,12 @@ const TEMPLATES = BANK.templates;
 // Realistic slot values (prd 3.22.8.3): the shortest and the longest fill bound the length rule.
 const SHORT_FILL: Readonly<Record<CaptionSlot, string>> = {
   place: 'Казбеги',
-  time: '6 утра',
   dayPart: 'день',
   date: '1 мая',
   days: '2 дня',
 };
 const LONG_FILL: Readonly<Record<CaptionSlot, string>> = {
   place: 'Санкт-Петербург',
-  time: '11 вечера',
   dayPart: 'вечер',
   date: '14 сентября',
   days: '14 дней',

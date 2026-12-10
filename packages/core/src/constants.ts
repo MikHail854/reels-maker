@@ -182,6 +182,8 @@ export const CAPTION_TEXT_MAX = 2200; // prd 3.22.8.1
 export const SCENE_MIN_MEAN = 0.35; // prd 3.22.8.4
 /** Carousel scene: minimum share of slides on which the winning label is the per-slide argmax. */
 export const SCENE_MIN_ARGMAX_SHARE = 0.4; // prd 3.22.8.4
+/** `food` needs stronger evidence: minimum argmax share of the `food` label (owner gate T59). */
+export const SCENE_FOOD_MIN_ARGMAX_SHARE = 0.6; // prd 3.22.8.7.3
 /** `night` scene needs the cover's local hour in [19, 23] ∪ [0, 5] (whole hours, inclusive). */
 export const SCENE_NIGHT_FROM_HOUR = 19; // prd 3.22.8.4
 export const SCENE_NIGHT_TO_HOUR = 5; // prd 3.22.8.4

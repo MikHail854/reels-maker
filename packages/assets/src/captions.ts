@@ -21,8 +21,11 @@ export type CaptionScene = (typeof CAPTION_SCENES)[number];
 export const CAPTION_DAY_PARTS = ['morning', 'day', 'evening', 'night'] as const;
 export type CaptionDayPart = (typeof CAPTION_DAY_PARTS)[number];
 
-/** Template slots (prd 3.22.8.3), written as `{name}` in the template text. */
-export const CAPTION_SLOTS = ['place', 'time', 'dayPart', 'date', 'days'] as const;
+/**
+ * Template slots (prd 3.22.8.3), written as `{name}` in the template text. No clock time: `{time}`
+ * was removed by the owner gate (prd 3.22.8.7.1), so a template using it fails as an unknown slot.
+ */
+export const CAPTION_SLOTS = ['place', 'dayPart', 'date', 'days'] as const;
 export type CaptionSlot = (typeof CAPTION_SLOTS)[number];
 
 export const CAPTION_KINDS = ['chapter', 'summary'] as const;

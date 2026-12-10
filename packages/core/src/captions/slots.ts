@@ -1,11 +1,12 @@
 /**
- * Caption slot values (prd 3.22.8.3): `{place}`, `{time}`, `{dayPart}`, `{date}`, `{days}`.
+ * Caption slot values (prd 3.22.8.3): `{place}`, `{dayPart}`, `{date}`, `{days}`. No clock time:
+ * the `{time}` slot was removed by the owner gate (prd 3.22.8.7.1).
  * All times are local wall times (see `toLocalWallMs`); no `Intl`, fixed Russian tables.
  */
 import { RU_MONTHS_GENITIVE } from '../chapters/naming';
 
-/** Template slots (prd 3.22.8.3), written as `{name}` in a template text. */
-export const CAPTION_SLOT_NAMES = ['place', 'time', 'dayPart', 'date', 'days'] as const;
+/** Template slots (prd 3.22.8.3, no `{time}` per prd 3.22.8.7.1), written as `{name}` in a text. */
+export const CAPTION_SLOT_NAMES = ['place', 'dayPart', 'date', 'days'] as const;
 /** One template slot. */
 export type CaptionSlot = (typeof CAPTION_SLOT_NAMES)[number];
 
@@ -20,14 +21,6 @@ const DAY_PART_RU: Readonly<Record<CaptionDayPart, string>> = {
   day: 'день',
   evening: 'вечер',
   night: 'ночь',
-};
-
-/** `{time}` suffix per day part (prd 3.22.8.3). */
-const TIME_SUFFIX_RU: Readonly<Record<CaptionDayPart, string>> = {
-  morning: 'утра',
-  day: 'дня',
-  evening: 'вечера',
-  night: 'ночи',
 };
 
 /** Local wall-clock hour (0–23) of a wall time. */
@@ -48,15 +41,6 @@ export function captionDayPart(hour: number): CaptionDayPart {
 /** `{dayPart}` value of a local hour: «утро» / «день» / «вечер» / «ночь» (prd 3.22.8.3). */
 export function formatDayPart(hour: number): string {
   return DAY_PART_RU[captionDayPart(hour)];
-}
-
-/**
- * `{time}` value of a local hour (prd 3.22.8.3), 12-hour form with the day-part suffix:
- * 6 → «6 утра», 12 → «12 дня», 13 → «1 дня», 19 → «7 вечера», 0 → «12 ночи», 3 → «3 ночи».
- */
-export function formatCaptionTime(hour: number): string {
-  const h12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${h12} ${TIME_SUFFIX_RU[captionDayPart(hour)]}`;
 }
 
 /** `{date}` value: day and genitive month of a local wall time, «14 мая» (prd 3.22.8.3). */

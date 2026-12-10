@@ -1,5 +1,6 @@
 export * from './captions/context';
 export * from './captions/generate';
+export * from './captions/plan';
 export * from './captions/scene';
 export * from './captions/slots';
 export * from './captions/styleRules';

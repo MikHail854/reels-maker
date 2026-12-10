@@ -79,6 +79,15 @@ function hasPeople(carousel: Carousel, items: ReadonlyMap<string, CaptionItem>):
 }
 
 /**
+ * Carousel of a plan by key (prd 3.22.8): `"summary"` → the summary carousel, else the chapter's;
+ * `null` when the key is unknown or has no carousel.
+ */
+export function planCarousel(plan: TripPlan, key: string): Carousel | null {
+  if (key === SUMMARY_KEY) return plan.summary?.carousel ?? null;
+  return plan.chapters.find((c) => c.id === key)?.carousel ?? null;
+}
+
+/**
  * Caption context of a carousel (prd 3.22.8): `null` when the key is unknown or the chapter has no
  * carousel. Cover wall time = the cover item's own offset (`toLocalWallMs`); an unknown cover item
  * falls back to the chapter start (summary: the first chapter) with the browser offset.
@@ -87,8 +96,8 @@ export function captionContext(input: CaptionContextInput): CaptionContext | nul
   const { plan, key, items } = input;
   const isSummary = key === SUMMARY_KEY;
   const chapter = isSummary ? undefined : plan.chapters.find((c) => c.id === key);
-  const carousel = isSummary ? plan.summary?.carousel : chapter?.carousel;
-  if (carousel === undefined || carousel === null) return null;
+  const carousel = planCarousel(plan, key);
+  if (carousel === null) return null;
   const cover: CaptureTime = items.get(carousel.coverId) ?? {
     capturedAt: (chapter ?? plan.chapters[0])?.dateFrom ?? 0,
     tzOffsetMin: null,

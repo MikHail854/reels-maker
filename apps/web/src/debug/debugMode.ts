@@ -10,28 +10,26 @@ import {
   type CaptionContext,
   captionCandidateTiers,
   type CaptionScene,
+  captionsForPlan,
   type CaptionStyleViolation,
   captionStyleViolations,
-  type Carousel,
+  type CarouselSceneDetail,
+  carouselSceneDetail,
   type DebugCarousel,
   type DebugRow,
   type ErrorCode,
   explainCarousels,
   explainPlan,
-  pickCaption,
-  type SceneLabel,
+  type PlanCaption,
+  planCaptionVariant,
+  planCarousel,
   type SceneModel,
-  sceneProbabilities,
-  SUMMARY_KEY,
+  type TripPlan,
   type TripSettings,
   wallHour,
 } from '@trip-pack/core';
 
-import {
-  type CaptionAssets,
-  carouselCaptionContext,
-  loadCaptionAssets,
-} from '../pipeline/captions';
+import { type CaptionAssets, loadCaptionAssets } from '../pipeline/captions';
 import { planInputOf, type TripSession } from '../pipeline/session';
 
 /**
@@ -62,17 +60,11 @@ export type DebugHook = () => DebugReport | null;
 /** Caption variants dumped per carousel (variant 0 = the shown caption, prd 3.22.8.5). */
 export const DEBUG_CAPTION_VARIANTS = 3;
 
-/** Scene diagnostics of a carousel: the raw zero-shot winner before the prd 3.22.8.4 thresholds. */
-export type DebugSceneDetail = {
-  /** Label with the highest mean probability over the slides. */
-  readonly best: SceneLabel;
-  /** Its mean probability (0..1). */
-  readonly mean: number;
-  /** Share of slides (with an embedding) whose own argmax is `best` (0..1). */
-  readonly argmaxShare: number;
-  /** Slides with a usable embedding. */
-  readonly slides: number;
-};
+/**
+ * Scene diagnostics of a carousel: the raw zero-shot winner before the prd 3.22.8.4 thresholds
+ * (`carouselSceneDetail`, mean and share rounded to 3 decimals).
+ */
+export type DebugSceneDetail = CarouselSceneDetail;
 
 /** One generated caption variant (prd 3.22.8.5). */
 export type DebugCaptionVariant = {
@@ -102,6 +94,9 @@ export type DebugCaption = {
   readonly tripDays: number;
   /** Valid candidates per tier (prd 3.22.8.5), top tier first. */
   readonly tierSizes: ReadonlyArray<number>;
+  /** Index of the plan default in the candidate cycle (prd 3.22.8.7.2); 0 = no earlier repeat. */
+  readonly defaultIndex: number;
+  /** Variants 0.. from the plan default (variant 0 = the shown generated caption). */
   readonly variants: ReadonlyArray<DebugCaptionVariant>;
 };
 
@@ -141,48 +136,33 @@ export function debugReport(session: TripSession): DebugReport {
 
 const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 
-/** Raw zero-shot winner over the slide embeddings (same math as `carouselScene`, prd 3.22.8.4). */
-function sceneDetail(
-  embeddings: ReadonlyArray<Float32Array | null>,
+/** Rounded {@link carouselSceneDetail} of a carousel's slides (prd 3.22.8.4). */
+function sceneDetailOf(
+  slideItems: ReadonlyArray<TripSession['items'][number] | undefined>,
   model: SceneModel | null,
 ): DebugSceneDetail | null {
-  if (model === null) return null;
-  const perSlide = embeddings.flatMap((e) => {
-    const probs = e === null ? null : sceneProbabilities(e, model);
-    return probs === null ? [] : [probs];
-  });
-  if (perSlide.length === 0) return null;
-  const argmax = (v: ReadonlyArray<number>): number =>
-    v.reduce((best, x, i) => (x > (v[best] ?? -Infinity) ? i : best), 0);
-  const mean = model.labels.map(
-    (_, i) => perSlide.reduce((sum, p) => sum + (p[i] ?? 0), 0) / perSlide.length,
+  const detail = carouselSceneDetail(
+    slideItems.map((i) => i?.features?.embedding ?? null),
+    model,
   );
-  const best = argmax(mean);
-  const label = model.labels[best];
-  if (label === undefined) return null;
-  const wins = perSlide.filter((p) => argmax(p) === best).length;
-  return {
-    best: label,
-    mean: round3(mean[best] ?? 0),
-    argmaxShare: round3(wins / perSlide.length),
-    slides: perSlide.length,
-  };
+  return detail === null
+    ? null
+    : { ...detail, mean: round3(detail.mean), argmaxShare: round3(detail.argmaxShare) };
 }
 
-/** Caption dump of one carousel; `null` when the key has no carousel. */
+/** Caption dump of one plan caption; `null` when its key has no carousel. */
 function debugCaption(
-  session: TripSession,
+  plan: TripPlan,
   items: ReadonlyMap<string, TripSession['items'][number]>,
-  carousel: Carousel,
-  key: string,
+  caption: PlanCaption,
   assets: CaptionAssets,
 ): DebugCaption | null {
-  const source = { plan: session.applied.plan, items, offsetResolver: session.offsetResolver };
-  const ctx = carouselCaptionContext(source, key, assets.sceneModel);
-  if (ctx === null) return null;
+  const carousel = planCarousel(plan, caption.key);
+  if (carousel === null) return null;
+  const ctx = caption.context;
   const slideItems = carousel.slides.map((s) => items.get(s.itemId));
   const variants = Array.from({ length: DEBUG_CAPTION_VARIANTS }, (_, variant) => {
-    const { text, templateId } = pickCaption(ctx, assets.bank, variant);
+    const { text, templateId } = planCaptionVariant(caption, variant);
     const checkLength = templateId !== null;
     return {
       variant,
@@ -192,27 +172,27 @@ function debugCaption(
     };
   });
   return {
-    key,
+    key: caption.key,
     kind: ctx.kind,
     scene: ctx.scene,
-    sceneDetail: sceneDetail(
-      slideItems.map((i) => i?.features?.embedding ?? null),
-      assets.sceneModel,
-    ),
+    sceneDetail: sceneDetailOf(slideItems, assets.sceneModel),
     place: ctx.place,
     people: ctx.people,
     faceSlides: slideItems.filter((i) => (i?.features?.faces?.count ?? 0) >= 1).length,
     coverHour: wallHour(ctx.coverWallMs),
     tripDays: ctx.tripDays,
     tierSizes: captionCandidateTiers(ctx, assets.bank).map((t) => t.length),
+    defaultIndex: caption.defaultIndex,
     variants,
   };
 }
 
 /**
- * Caption dump of the effective plan (eval of prd 3.22.8, T59): per carousel (summary first, then
- * chapters) the scene, place, people flag and {@link DEBUG_CAPTION_VARIANTS} generated variants.
- * People condition: faces on ≥ 2 slides (prd 3.22.8.2).
+ * Caption dump of the effective plan (eval of prd 3.22.8, T59/T67) via `captionsForPlan`: per
+ * carousel in publication order (summary first, prd 3.22.6.6) the scene, place, people flag and
+ * {@link DEBUG_CAPTION_VARIANTS} generated variants starting at the plan default (variant 0 = the
+ * shown caption, no repeated default within the plan, prd 3.22.8.7.2). User-edited texts and
+ * variants are ignored: the dump shows the generated captions.
  */
 export function debugCaptions(
   session: TripSession,
@@ -220,14 +200,17 @@ export function debugCaptions(
 ): ReadonlyArray<DebugCaption> {
   const plan = session.applied.plan;
   const items = new Map(session.items.map((i) => [i.id, i]));
-  const carousels: ReadonlyArray<readonly [string, Carousel | null | undefined]> = [
-    [SUMMARY_KEY, plan.summary?.carousel],
-    ...plan.chapters.map((c) => [c.id, c.carousel] as const),
-  ];
-  return carousels.flatMap(([key, carousel]) => {
-    if (carousel === null || carousel === undefined) return [];
-    const caption = debugCaption(session, items, carousel, key, assets);
-    return caption === null ? [] : [caption];
+  const { entries } = captionsForPlan({
+    plan,
+    overrides: session.overrides,
+    items,
+    fallbackOffsetMin: session.offsetResolver,
+    sceneModel: assets.sceneModel,
+    bank: assets.bank,
+  });
+  return entries.flatMap((caption) => {
+    const dumped = debugCaption(plan, items, caption, assets);
+    return dumped === null ? [] : [dumped];
   });
 }
 

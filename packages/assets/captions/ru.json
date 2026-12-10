@@ -1,5 +1,5 @@
 {
-  "$comment": "Caption phrase bank, Russian (prd 3.22.8.3). Hand-written, own work (CC0-1.0); reviewed by the owner. Slots: {place} (nominative; only at a sentence start or before , . — and never after a preposition), {time} («6 утра»), {dayPart} («утро»/«день»/«вечер»/«ночь»; never at a sentence start), {date} («14 мая»), {days} («5 дней»). Style rules prd 3.22.8.2 are enforced by packages/assets/test/captionBank.test.ts. people:false templates never say «мы». Optional minDays (summary only): core uses the template only when the trip is at least that many days long.",
+  "$comment": "Caption phrase bank, Russian (prd 3.22.8.3). Hand-written, own work (CC0-1.0); reviewed by the owner. No clock time (prd 3.22.8.7.1). Slots: {place} (nominative; only at a sentence start or before , . — and never after a preposition), {dayPart} («утро»/«день»/«вечер»/«ночь»; never at a sentence start), {date} («14 мая»), {days} («5 дней»). Style rules prd 3.22.8.2 are enforced by packages/assets/test/captionBank.test.ts. people:false templates never say «мы». Optional minDays (summary only): core uses the template only when the trip is at least that many days long.",
   "version": 1,
   "templates": [
     {
@@ -17,8 +17,8 @@
       "scene": "sea",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "{place}, {time}. Море, песок и никаких планов на ближайший час 🐚"
+      "needs": ["place"],
+      "text": "{place}. Море, песок и никаких планов на ближайший час 🐚"
     },
     {
       "id": "sea-03",
@@ -98,8 +98,8 @@
       "scene": "mountains",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "🏔️ {place}, {time}. Горы рядом, и голова сразу проясняется"
+      "needs": ["place"],
+      "text": "🏔️ {place}. Горы рядом, и голова сразу проясняется"
     },
     {
       "id": "mountains-02",
@@ -197,8 +197,8 @@
       "scene": "oldtown",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "{place}, {time}. Старые стены, узкие улицы и никакой спешки 🧱"
+      "needs": ["place"],
+      "text": "{place}. Старые стены, тёплый камень и никакой спешки 🧱"
     },
     {
       "id": "oldtown-03",
@@ -278,8 +278,8 @@
       "scene": "street",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "{place}, {time}. Город живёт в своём ритме, а можно просто идти и смотреть 🏙️"
+      "needs": ["place"],
+      "text": "{place}. Город живёт в своём ритме, а можно просто идти и смотреть 🏙️"
     },
     {
       "id": "street-02",
@@ -377,8 +377,8 @@
       "scene": "nature",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "{place}, {time}. Воздух чистый, и вокруг ничего лишнего 🍃"
+      "needs": ["place"],
+      "text": "{place}. Воздух чистый, и вокруг ничего лишнего 🍃"
     },
     {
       "id": "nature-03",
@@ -467,8 +467,8 @@
       "scene": "food",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "{place}, {time}. Самое время сделать паузу и поесть как следует 🍽️"
+      "needs": ["place"],
+      "text": "{place}. Самое время сделать паузу и поесть как следует 🍽️"
     },
     {
       "id": "food-03",
@@ -548,8 +548,8 @@
       "scene": "night",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "🌙 {place}, {time}. Темно, светятся огни, и спать совсем не хочется"
+      "needs": ["place"],
+      "text": "🌙 {place} после заката. Светятся огни, и спать совсем не хочется"
     },
     {
       "id": "night-02",
@@ -647,8 +647,8 @@
       "scene": "snow",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "{place}, {time}. Всё белое, тихое и немного нереальное ❄️"
+      "needs": ["place"],
+      "text": "{place}. Всё белое, тихое и немного нереальное ❄️"
     },
     {
       "id": "snow-03",
@@ -764,8 +764,8 @@
       "scene": "any",
       "dayPart": "any",
       "people": false,
-      "needs": ["place", "time"],
-      "text": "📍 {place}, {time}. Самый обычный момент, который почему-то запомнился"
+      "needs": ["place"],
+      "text": "📍 {place}. Самый обычный момент, который почему-то запомнился"
     },
     {
       "id": "any-06",

@@ -12,7 +12,6 @@ import {
   fillSlots,
   formatCaptionDate,
   formatCaptionDays,
-  formatCaptionTime,
   formatDayPart,
   wallHour,
 } from './slots';
@@ -80,7 +79,6 @@ export function captionSlotValues(
   const hour = wallHour(ctx.coverWallMs);
   return {
     ...(ctx.place === null ? {} : { place: ctx.place }),
-    time: formatCaptionTime(hour),
     dayPart: formatDayPart(hour),
     date: formatCaptionDate(ctx.coverWallMs),
     ...(ctx.kind === 'summary' ? { days: formatCaptionDays(ctx.tripDays) } : {}),
@@ -140,10 +138,29 @@ export function fallbackCaption(ctx: CaptionContext): string {
 }
 
 /**
- * Generated caption number `variant` (prd 3.22.8.5). With `h = fnv1a32(key + seed)`, variants walk
- * the tiers in order: variant v inside a tier of size n picks `(h + v') mod n`, v' = v minus the
- * sizes of the earlier tiers; past the last tier it wraps (a cycle over all candidates). No
- * candidate → {@link fallbackCaption}.
+ * Candidates of a context in variant order (prd 3.22.8.5): with `h = fnv1a32(key + seed)`, the
+ * tiers in order, each rotated to start at `h mod n` (n = tier size). Variant v is element
+ * `v mod length` (a cycle over all candidates); empty → only the fallback is possible.
+ */
+export function captionCycle(
+  ctx: CaptionContext,
+  bank: CaptionBank,
+): ReadonlyArray<GeneratedCaption> {
+  const hash = fnv1a32(`${ctx.key}${ctx.seed}`);
+  return captionCandidateTiers(ctx, bank).flatMap((tier) =>
+    tier.flatMap((_, i) => tier[(hash + i) % tier.length] ?? []),
+  );
+}
+
+/** Index ≥ 0 of a variant number: negatives/fractions are clamped to the int ≥ 0 below them. */
+export function variantIndex(variant: number): number {
+  return Math.max(0, Math.floor(variant));
+}
+
+/**
+ * Generated caption number `variant` (prd 3.22.8.5): element `variant mod n` of
+ * {@link captionCycle}; no candidate → {@link fallbackCaption}. Ignores the other carousels of the
+ * plan — the displayed caption of a plan comes from `captionsForPlan` (prd 3.22.8.7.2).
  *
  * @param variant int ≥ 0 (`CarouselOverride.caption.variant`); negatives/fractions are clamped
  */
@@ -152,19 +169,13 @@ export function pickCaption(
   bank: CaptionBank,
   variant: number,
 ): GeneratedCaption {
-  const tiers = captionCandidateTiers(ctx, bank);
-  const total = tiers.reduce((sum, tier) => sum + tier.length, 0);
-  if (total === 0) return { text: fallbackCaption(ctx), templateId: null };
-  const hash = fnv1a32(`${ctx.key}${ctx.seed}`);
-  let v = Math.max(0, Math.floor(variant)) % total;
-  for (const tier of tiers) {
-    if (v < tier.length) {
-      const picked = tier[(hash + v) % tier.length];
-      if (picked !== undefined) return picked;
+  const cycle = captionCycle(ctx, bank);
+  return (
+    cycle[variantIndex(variant) % Math.max(1, cycle.length)] ?? {
+      text: fallbackCaption(ctx),
+      templateId: null,
     }
-    v -= tier.length;
-  }
-  return { text: fallbackCaption(ctx), templateId: null };
+  );
 }
 
 /** Text of {@link pickCaption} (prd 3.22.8.5). */

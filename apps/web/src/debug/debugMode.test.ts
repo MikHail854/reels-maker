@@ -304,6 +304,17 @@ describe('debugCaptions', () => {
     expect(chapter?.variants.flatMap((v) => v.violations)).toEqual([]);
   });
 
+  // prd 3.22.8.7.2: the dump goes through captionsForPlan — no repeated default within the plan
+  it('gives the first two chapters different default templates', () => {
+    const s = session(multiDayPhotos(3, 8));
+
+    const chapters = debugCaptions(s, assets()).filter((c) => c.kind === 'chapter');
+
+    const defaults = chapters.slice(0, 2).map((c) => c.variants[0]?.templateId);
+    expect(new Set(defaults)).toEqual(new Set(['c1', 'c2']));
+    expect(chapters[1]?.variants[1]?.templateId).toBe(chapters[0]?.variants[0]?.templateId);
+  });
+
   // prd 3.22.8.5: no candidate → fallback caption, exempt from the length rule
   it('marks the fallback caption with a null template id when no template fits', () => {
     const s = session(photos(12));

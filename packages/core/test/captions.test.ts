@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CAPTION_SCENE_LABELS,
+  CAPTION_SLOT_NAMES,
   type CaptionBank,
   type CaptionContext,
   captionCandidateTiers,
@@ -15,13 +16,13 @@ import {
   type CaptionItem,
   captionStyleViolations,
   carouselScene,
+  carouselSceneDetail,
   countEmoji,
   fallbackCaption,
   fillSlots,
   fnv1a32,
   formatCaptionDate,
   formatCaptionDays,
-  formatCaptionTime,
   formatDayPart,
   generateCaption,
   isCaptionStyleValid,
@@ -197,21 +198,10 @@ describe('captionStyleViolations', () => {
 // ---------- prd 3.22.8.3 slots ----------
 
 describe('caption slots', () => {
-  it.each([
-    [0, '12 ночи'],
-    [3, '3 ночи'],
-    [4, '4 ночи'],
-    [5, '5 утра'],
-    [11, '11 утра'],
-    [12, '12 дня'],
-    [13, '1 дня'],
-    [16, '4 дня'],
-    [17, '5 вечера'],
-    [22, '10 вечера'],
-    [23, '11 ночи'],
-  ])('formats hour %i as «%s»', (hour, expected) => {
-    // prd 3.22.8.3: 12-hour form with the day-part suffix
-    expect(formatCaptionTime(hour)).toBe(expected);
+  it('has no clock-time slot', () => {
+    // prd 3.22.8.7.1: no clock time in captions — `{time}` is not a slot any more
+    expect(CAPTION_SLOT_NAMES).toEqual(['place', 'dayPart', 'date', 'days']);
+    expect(fillSlots('{place}, {time}', { place: 'Тбилиси' })).toBeNull();
   });
 
   it.each([
@@ -316,10 +306,66 @@ describe('carouselScene', () => {
     expect(carouselScene([strong('night'), strong('night')], hour, MODEL)).toBe(expected);
   });
 
+  it('gives food at an argmax share of exactly 0.6', () => {
+    // prd 3.22.8.7.3: food needs argmax share ≥ 0.6
+    const mixed = (other: SceneLabel): Float32Array => embeddingFor({ food: 0.3, [other]: 0.4 });
+    const slides = [strong('food'), strong('food'), strong('food'), mixed('sea'), mixed('street')];
+
+    expect(carouselSceneDetail(slides, MODEL)).toMatchObject({ best: 'food', argmaxShare: 0.6 });
+    expect(carouselScene(slides, 12, MODEL)).toBe('food');
+  });
+
+  it('returns any for food at an argmax share of 0.59', () => {
+    // prd 3.22.8.7.3: below 0.6 is not enough for food
+    const others: SceneLabel[] = ['sea', 'street', 'nature', 'oldtown', 'mountains'];
+    const mixed = others.map((o) => embeddingFor({ food: 0.3, [o]: 0.4 }));
+    const slides = [
+      ...Array.from({ length: 59 }, () => strong('food')),
+      ...Array.from({ length: 41 }, (_, i) => mixed[i % mixed.length] ?? strong('food')),
+    ];
+
+    const detail = carouselSceneDetail(slides, MODEL);
+
+    expect(detail).toMatchObject({ best: 'food', argmaxShare: 0.59 });
+    expect(detail?.mean).toBeGreaterThanOrEqual(0.35);
+    expect(carouselScene(slides, 12, MODEL)).toBe('any');
+  });
+
+  it.each(['sea', 'food'] as const)(
+    'applies the 0.4 share to every scene but food (%s at 40 %%)',
+    (label) => {
+      // prd 3.22.8.4 (0.4) vs prd 3.22.8.7.3 (food 0.6)
+      const mixed = (other: SceneLabel): Float32Array =>
+        embeddingFor({ [label]: 0.3, [other]: 0.4 });
+      const slides = [
+        strong(label),
+        strong(label),
+        mixed('mountains'),
+        mixed('oldtown'),
+        mixed('street'),
+      ];
+
+      expect(carouselSceneDetail(slides, MODEL)?.argmaxShare).toBe(0.4);
+      expect(carouselScene(slides, 12, MODEL)).toBe(label === 'food' ? 'any' : label);
+    },
+  );
+
   it('skips slides without an embedding', () => {
     // prd 3.22.8.4
     expect(carouselScene([null, null, null, strong('snow')], 12, MODEL)).toBe('snow');
     expect(carouselScene([null, null], 12, MODEL)).toBe('any');
+  });
+
+  it('reports the raw winner without thresholds and null without usable slides', () => {
+    // prd 3.22.8.4: the detail is the zero-shot winner before the thresholds
+    const weak = [embeddingFor({ food: 0.34 }), embeddingFor({ food: 0.34 }), null];
+
+    const detail = carouselSceneDetail(weak, MODEL);
+
+    expect(detail).toMatchObject({ best: 'food', argmaxShare: 1, slides: 2 });
+    expect(detail?.mean).toBeCloseTo(0.34, 3);
+    expect(carouselSceneDetail([null], MODEL)).toBeNull();
+    expect(carouselSceneDetail([strong('sea')], null)).toBeNull();
   });
 
   it('returns any without a model and skips embeddings of another dimension', () => {
@@ -574,11 +620,11 @@ describe('generateCaption', () => {
   it('fills slots with real data', () => {
     // prd 3.22.8.3
     const bank: CaptionBank = {
-      templates: [tpl('{place}, {time}, {date}: на улице {dayPart} и тихо 🌿')],
+      templates: [tpl('{place}, {date}: на улице {dayPart} и тихо, и никуда не надо 🌿')],
     };
 
     expect(generateCaption(ctx({ coverWallMs: mayWall(19) }), bank, 0)).toBe(
-      'Тбилиси, 7 вечера, 14 мая: на улице вечер и тихо 🌿',
+      'Тбилиси, 14 мая: на улице вечер и тихо, и никуда не надо 🌿',
     );
   });
 
@@ -723,6 +769,14 @@ describe('real phrase bank ru', () => {
                   coverWallMs: mayWall(hour),
                 }),
               );
+
+  it('has no clock-time slot in any template', () => {
+    // prd 3.22.8.7.1: no {time} anywhere in the bank
+    for (const t of BANK.templates) {
+      expect(t.text, t.id).not.toContain('{time}');
+      expect(t.needs as ReadonlyArray<string>, t.id).not.toContain('time');
+    }
+  });
 
   it('generates only captions that pass the style rules over a grid of contexts', () => {
     // prd 3.22.8.2, prd 3.22.8.5: every generated caption passes the style rules
