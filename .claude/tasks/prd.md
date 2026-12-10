@@ -735,7 +735,10 @@ a frame must be removable from its thumbnail. Supersedes the tile sizes of 3.22.
    translucent backdrop; hit area ≥ 32 px; always visible on coarse pointers, on fine pointers shown on hover and on
    keyboard focus within the tile). Label «Убрать кадр {n} из карусели». Hidden when the carousel has 1 slide
    (`removeSlide` refuses). Click → `removeSlide` immediately (the photo becomes an alternate, as in the editor); a toast
-   «Кадр убран» with the action button «Вернуть» stays **5 s**. «Вернуть» restores that carousel's override entry exactly as
+   «Кадр убран» with the action button «Вернуть» stays **5 s**. **Owner 2026-12-10:** the toast shows a visible countdown (seconds left in a
+   ring before the text + a shrinking bar at its bottom, not announced); hover does **not** pause it, keyboard focus inside
+   it does (the countdown continues from where it stopped). The × glyph is literal white on `#000` 70 % with a light
+   1 px ring in both themes (the dark theme's legacy `white` remap made it near-black). «Вернуть» restores that carousel's override entry exactly as
    it was before the removal (other carousels' edits made meanwhile are kept). A newer removal replaces the toast (only the
    last removal is undoable). Focus after removal: the next tile's open button (else the previous; else «Добавить фото»).
 4. **Reorder by drag in the strip.** Pointer events, no DnD library (as 3.22.6.6):

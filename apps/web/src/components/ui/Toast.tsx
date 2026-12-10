@@ -5,6 +5,9 @@ import type { ToastAction } from './toastQueue';
 /** prd 3.22 (T56): a toast hides itself after 2 s. */
 export const TOAST_DURATION_MS = 2000;
 
+/** Countdown step of a toast, ms. */
+const TICK_MS = 100;
+
 export type ToastProps = {
   /** Text to announce; `null` hides the toast. A new message restarts the timer. */
   readonly message: string | null;
@@ -20,8 +23,8 @@ export type ToastProps = {
  * Short confirmation at the bottom of the screen. The polite live region is always mounted, so
  * screen readers announce each new message; the visible pill exists only while there is one. The
  * full-width container lets clicks through; only the pill takes them (its action button).
- * While the pointer is over the pill or the focus is inside it the timer is paused; it restarts
- * with the full duration when both have left (WCAG 2.2.1).
+ * A toast with an action shows its countdown (seconds left and a shrinking bar). While the focus
+ * is inside the pill the countdown is paused; it continues from where it stopped (WCAG 2.2.1).
  */
 export function Toast({
   message,
@@ -35,32 +38,47 @@ export function Toast({
   useEffect(() => {
     onHideRef.current = onHide;
   }, [onHide]);
-  const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  // The pill unmounts, or its action button is removed by the next message, without leave / blur
-  // events: reset the pause with the message (derived state), so the next toast is not stuck.
-  const [pauseOf, setPauseOf] = useState<{ message: string | null; id: number | undefined }>({
+  const [leftMs, setLeftMs] = useState(durationMs);
+  // A new message (or its action button removed by the next one, without a blur event) starts
+  // a fresh countdown and drops the pause (derived state), so the next toast is not stuck.
+  const [shownOf, setShownOf] = useState<{ message: string | null; id: number | undefined }>({
     message,
     id: messageId,
   });
-  if (pauseOf.message !== message || pauseOf.id !== messageId) {
-    setPauseOf({ message, id: messageId });
-    setHovered(false);
+  if (shownOf.message !== message || shownOf.id !== messageId) {
+    setShownOf({ message, id: messageId });
     setFocused(false);
+    setLeftMs(durationMs);
   }
-  const paused = hovered || focused;
+  // Keyboard focus inside the pill pauses the countdown (WCAG 2.2.1); hover does not (owner
+  // 2026-12-10: the visible countdown tells how long is left).
+  const paused = focused;
+  const leftRef = useRef(leftMs);
+  useEffect(() => {
+    leftRef.current = leftMs; // read by the countdown effect below when it (re)starts
+  }, [leftMs]);
   useEffect(() => {
     if (message === null || paused) return;
-    const timer = setTimeout(() => {
-      onHideRef.current();
-    }, durationMs);
+    const from = leftRef.current;
+    const start = Date.now();
+    const timer = setInterval(() => {
+      const left = from - (Date.now() - start);
+      if (left <= 0) {
+        clearInterval(timer);
+        onHideRef.current();
+      } else {
+        setLeftMs(left);
+      }
+    }, TICK_MS);
     return () => {
-      clearTimeout(timer);
+      clearInterval(timer);
     };
-  }, [message, messageId, durationMs, paused]);
+  }, [message, messageId, paused]);
   const onBlur = (event: FocusEvent<HTMLElement>): void => {
     if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
   };
+  const seconds = Math.max(1, Math.ceil(leftMs / 1000));
 
   return (
     <div
@@ -70,20 +88,24 @@ export function Toast({
     >
       {message !== null && (
         <p
-          onMouseEnter={() => {
-            setHovered(true);
-          }}
-          onMouseLeave={() => {
-            setHovered(false);
-          }}
           onFocus={() => {
             setFocused(true);
           }}
           onBlur={onBlur}
           data-testid="toast"
           data-paused={paused}
-          className="pointer-events-auto flex items-center gap-3 rounded-btn bg-primary px-4 py-2.5 text-sm font-medium text-primary-fg shadow-panel"
+          className="pointer-events-auto relative flex items-center gap-3 overflow-hidden rounded-btn bg-primary px-4 py-2.5 text-sm font-medium text-primary-fg shadow-panel"
         >
+          {action !== undefined && (
+            // Visible countdown of an action toast (owner 2026-12-10); not announced each second.
+            <span
+              aria-hidden="true"
+              className="-ml-1 flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-primary-fg/60 text-xs tabular-nums"
+              data-testid="toast-countdown"
+            >
+              {seconds}
+            </span>
+          )}
           <span>{message}</span>
           {action !== undefined && (
             <button
@@ -98,6 +120,14 @@ export function Toast({
             >
               {action.label}
             </button>
+          )}
+          {action !== undefined && (
+            <span
+              aria-hidden="true"
+              className="absolute bottom-0 left-0 h-0.5 bg-primary-fg/60"
+              style={{ width: `${String((leftMs / durationMs) * 100)}%` }}
+              data-testid="toast-countdown-bar"
+            />
           )}
         </p>
       )}

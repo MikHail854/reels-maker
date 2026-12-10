@@ -247,7 +247,7 @@ describe('Strip remove', () => {
     click(toastAction(el));
 
     expect(afterRemove).toEqual(['p1', 'p3', 'p4']);
-    expect(text).toBe(`${t('review.strip.removed')}${t('review.strip.undo')}`);
+    expect(text).toBe(`5${t('review.strip.removed')}${t('review.strip.undo')}`); // countdown first
     expect(stripIds(el)).toEqual(IDS);
     expect(appStore.getState().overrides.carousels[KEY]).toBeUndefined();
     expect(toastAction(el)).toBeNull();
@@ -279,6 +279,30 @@ describe('Strip remove', () => {
     const { el } = mount(['p1']);
 
     expect(removeButton(el, 'p1')).toBeNull();
+  });
+
+  // owner 2026-12-10: the dark theme's legacy remap of `white` made the glyph near-black
+  it('draws a white «×» on a dark circle in both themes', () => {
+    const colours = (['light', 'dark'] as const).map((theme) => {
+      document.documentElement.dataset['theme'] = theme;
+      const { el } = mount();
+      const circle = removeButton(el, 'p1')?.querySelector('span');
+      const style = circle === null || circle === undefined ? null : getComputedStyle(circle);
+      const result = [style?.color, style?.backgroundColor];
+      act(() => {
+        root?.unmount();
+      });
+      host?.remove();
+      root = null;
+      host = null;
+      return result;
+    });
+    delete document.documentElement.dataset['theme'];
+
+    expect(colours).toEqual([
+      ['rgb(255, 255, 255)', 'oklab(0 0 0 / 0.7)'],
+      ['rgb(255, 255, 255)', 'oklab(0 0 0 / 0.7)'],
+    ]);
   });
 
   // prd 3.22.13.3: the toast stays 5 s

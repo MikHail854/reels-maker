@@ -123,7 +123,9 @@ export function Strip({ row, look, format, onOpenSlide, onAdd, edit }: StripProp
                   data-no-drag="" // NO_DRAG_ATTR: never a drag source
                 >
                   <span
-                    className="flex size-6 items-center justify-center rounded-full bg-black/60 text-white [&_svg]:size-3.5"
+                    // Literal colours: the dark theme remaps `white`/`black` for legacy screens
+                    // (index.css), which turned the glyph near-black on grey (owner 2026-12-10).
+                    className="flex size-6 items-center justify-center rounded-full bg-[#000]/70 text-[#fff] shadow-[0_0_0_1px_rgb(255_255_255/0.35)] [&_svg]:size-3.5 [&_svg]:stroke-[2.5]"
                     aria-hidden="true"
                   >
                     <CloseIcon />

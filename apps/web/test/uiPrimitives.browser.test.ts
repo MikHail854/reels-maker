@@ -403,21 +403,91 @@ describe('Toast pause', () => {
     expect(onHide).toHaveBeenCalledTimes(1);
   });
 
-  it('pauses the timer while the pointer is over the pill', () => {
+  // owner 2026-12-10: hover does not pause; the countdown shows how long is left
+  it('keeps counting down while the pointer is over the pill', () => {
     vi.useFakeTimers();
     const onHide = vi.fn();
-    const el = render(createElement(Toast, { message: 'Сохранено', onHide }));
-    const pill = el.querySelector<HTMLElement>('[data-testid="toast"]');
+    render(createElement(Toast, { message: 'Сохранено', onHide }));
 
     act(() => {
-      pill?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      byTestId('toast').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
     });
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+
+  // owner 2026-12-10: an action toast shows the seconds left and a shrinking bar
+  it('shows the seconds left and the bar of an action toast', () => {
+    vi.useFakeTimers();
+    const onHide = vi.fn();
+    render(
+      createElement(Toast, {
+        message: 'Кадр убран',
+        onHide,
+        durationMs: 5000,
+        action: { label: 'Вернуть', onClick: vi.fn() },
+      }),
+    );
+    const at = (): [string | null, string] => [
+      byTestId('toast-countdown').textContent,
+      byTestId('toast-countdown-bar').style.width,
+    ];
+    const start = at();
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    const after1s = at();
     act(() => {
       vi.advanceTimersByTime(3000);
     });
+    const after4s = at();
 
-    expect(pill?.dataset['paused']).toBe('true');
-    expect(onHide).not.toHaveBeenCalled();
+    expect([start, after1s, after4s]).toEqual([
+      ['5', '100%'],
+      ['4', '80%'],
+      ['1', '20%'],
+    ]);
+    expect(byTestId('toast-countdown').getAttribute('aria-hidden')).toBe('true');
+  });
+
+  // WCAG 2.2.1: a paused countdown continues from where it stopped
+  it('continues the countdown from where the focus paused it', () => {
+    vi.useFakeTimers();
+    const onHide = vi.fn();
+    render(
+      createElement(Toast, {
+        message: 'Кадр убран',
+        onHide,
+        durationMs: 5000,
+        action: { label: 'Вернуть', onClick: vi.fn() },
+      }),
+    );
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    act(() => {
+      byTestId('toast-action').focus();
+    });
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    const whilePaused = byTestId('toast-countdown').textContent;
+    act(() => {
+      byTestId('toast-action').blur();
+    });
+    act(() => {
+      vi.advanceTimersByTime(2900);
+    });
+    const beforeEnd = onHide.mock.calls.length;
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+
+    expect([whilePaused, beforeEnd]).toEqual(['3', 0]);
+    expect(onHide).toHaveBeenCalledTimes(1);
   });
 
   it('runs the action and hides the toast when the action is clicked', () => {
@@ -440,12 +510,13 @@ describe('Toast pause', () => {
   });
 
   // code review T71 (re-review M): the pause belongs to one message, not to the next queued one
-  it('does not keep the next message paused after the hovered one is replaced', () => {
+  it('does not keep the next message paused after the focused one is replaced', () => {
     vi.useFakeTimers();
     const onHide = vi.fn();
-    render(createElement(Toast, { message: 'Кадр убран', messageId: 1, onHide }));
+    const action = { label: 'Вернуть', onClick: vi.fn() };
+    render(createElement(Toast, { message: 'Кадр убран', messageId: 1, onHide, action }));
     act(() => {
-      byTestId('toast').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      byTestId('toast-action').focus();
     });
 
     act(() => {
