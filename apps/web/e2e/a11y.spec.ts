@@ -1,8 +1,8 @@
 /**
  * Accessibility (prd 3.22.12, 3.22.1; T66): axe-core (WCAG 2.1 A/AA rules) finds no serious or
- * critical violation on Pick, Processing, Review in both themes (also with a strip «×» shown,
- * prd 3.22.13.5), the trip settings popover in both
- * themes, the carousel editor, the «Добавить фото» picker, the save-all dialog, a row after its
+ * critical violation on Pick, Processing, Review in both themes (with the undo / redo header
+ * buttons, prd 3.24.1.6; also with a strip «×» shown, prd 3.22.13.5), the trip settings popover
+ * in both themes, the carousel editor, the «Добавить фото» picker, the save-all dialog, a row after its
  * download («Скачать снова», prd 3.24.2.2) and Excluded.
  * Runs without the shipped models: the model requests fail, so the run completes degraded
  * (`E_MODEL_LOAD_FAILED` warning, prd §4) and the screens are the same.
@@ -95,6 +95,14 @@ test.describe('accessibility (axe)', () => {
     await expect(page.getByTestId('slide-canvas').first()).toHaveAttribute('data-state', 'ready', {
       timeout: 30_000,
     });
+
+    // prd 3.24.1.6: one edit → «Отменить» enabled, «Повторить» disabled in the header
+    await page
+      .getByTestId('format-selector')
+      .getByRole('button', { name: '1:1', exact: true })
+      .click();
+    await expect(page.getByTestId('history-undo')).not.toHaveAttribute('aria-disabled');
+    await expect(page.getByTestId('history-redo')).toHaveAttribute('aria-disabled', 'true');
 
     for (const theme of ['light', 'dark'] as const) {
       await useTheme(page, theme);

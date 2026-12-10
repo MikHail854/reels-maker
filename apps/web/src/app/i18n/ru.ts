@@ -325,6 +325,10 @@ export const ru = {
   // --- Review redesign (T61, prd 3.22.6) ---
   'review.header.excluded': 'Исключено · {n}', // prd 3.22.6.1
   'review.saveAll': 'Сохранить все', // prd 3.22.6.1
+  'review.undo': 'Отменить ({keys}+Z)', // prd 3.24.1.6
+  'review.redo': 'Повторить ({keys}+Shift+Z)', // prd 3.24.1.6
+  'review.undone': 'Действие отменено', // prd 3.24.1.6
+  'review.redone': 'Действие повторено', // prd 3.24.1.6
   'review.tripSettings': 'Настройки поездки', // prd 3.22.6.2
   'review.stats.files.one': '{n} файл',
   'review.stats.files.few': '{n} файла',

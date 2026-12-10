@@ -101,3 +101,23 @@ export function RefreshIcon() {
     </svg>
   );
 }
+
+/** Arrow bending back to the left: «Отменить» (prd 3.24.1.6). */
+export function UndoIcon() {
+  return (
+    <svg {...SVG}>
+      <path d="M9 14L4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </svg>
+  );
+}
+
+/** Arrow bending forward to the right: «Повторить» (prd 3.24.1.6). */
+export function RedoIcon() {
+  return (
+    <svg {...SVG}>
+      <path d="M15 14l5-5-5-5" />
+      <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+    </svg>
+  );
+}

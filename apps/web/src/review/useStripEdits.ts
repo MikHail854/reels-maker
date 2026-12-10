@@ -1,9 +1,10 @@
 /**
  * Strip edits of the carousel rows (prd 3.22.13.3–4): reorder (`moveSlide`) and remove
- * (`removeSlide`, the photo becomes an alternate) with the «Кадр убран» toast whose «Вернуть»
- * restores that carousel's override entry as it was before the removal (`restoreCarousel`; other
- * carousels' edits made meanwhile are kept). Only the last removal is undoable: a newer one
- * replaces the toast. After «Вернуть» the restored photo's open button gets the focus. Once that
+ * (`removeSlide`, the photo becomes an alternate) with the «Кадр убран» toast. Its «Вернуть»
+ * (prd 3.24.1.7) calls the store's `undo()` when the removal is still the latest history step;
+ * otherwise (other edits after it, or no history step) it restores that carousel's override entry
+ * as it was before the removal (`restoreCarousel`, a new step; other carousels' edits made
+ * meanwhile are kept). Only the last removal is undoable: a newer one replaces the toast. After «Вернуть» the restored photo's open button gets the focus. Once that
  * carousel is being saved (prd 3.22.13.4: no strip edits then) the toast is dropped and a late
  * «Вернуть» is ignored.
  */
@@ -11,7 +12,7 @@ import type { CarouselOverride } from '@trip-pack/core';
 import { useLayoutEffect, useRef } from 'react';
 
 import { t } from '../app/i18n/ru';
-import { useApp } from '../app/store';
+import { appStore, useApp } from '../app/store';
 import type { ToastQueue } from '../components/ui/toastQueue';
 import { moveSlide, removeSlide, restoreCarousel } from './edits';
 import type { RowModel } from './layout';
@@ -70,6 +71,7 @@ export function useStripEdits(
       },
       onRemove: (itemId) => {
         const before: { taken: boolean; entry?: CarouselOverride } = { taken: false };
+        const stepBefore = appStore.getState().lastStepId;
         setOverrides((o) => {
           const next = removeSlide(o, row.key, order, itemId);
           if (next !== o) {
@@ -80,6 +82,8 @@ export function useStripEdits(
           return next;
         });
         if (!before.taken) return false;
+        const step = appStore.getState().lastStepId; // the removal's step (prd 3.24.1.7)
+        const recorded = step !== null && step !== stepBefore;
         undoKey.current = row.key;
         push(t('review.strip.removed'), {
           tag: REMOVE_TAG,
@@ -90,6 +94,11 @@ export function useStripEdits(
               if (undoKey.current === row.key) undoKey.current = null;
               if (savingRef.current(row.key)) return; // prd 3.22.13.4: no edits while saving
               refocus.current = { key: row.key, itemId };
+              const state = appStore.getState();
+              if (recorded && state.lastStepId === step && state.canUndo && !state.exporting) {
+                state.undo(); // prd 3.24.1.7: still the latest step → revert exactly that edit
+                return;
+              }
               setOverrides((o) => restoreCarousel(o, row.key, before.entry));
             },
           },

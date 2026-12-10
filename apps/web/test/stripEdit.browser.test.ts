@@ -339,6 +339,64 @@ describe('Strip remove', () => {
   });
 });
 
+/**
+ * Mounts the strip over a store fake with a history (prd 3.24.1): every changing
+ * `setOverrides` records a step (new `lastStepId`); `undo` (a spy) restores the previous step.
+ */
+function mountWithHistory(): { el: HTMLElement; undo: ReturnType<typeof vi.fn> } {
+  const { el } = mount();
+  const past: { overrides: PlanOverrides; id: number | null }[] = [];
+  let nextId = 1;
+  const undo = vi.fn(() => {
+    const top = past.pop();
+    if (top === undefined) return;
+    appStore.setState({ overrides: top.overrides, lastStepId: top.id, canUndo: past.length > 0 });
+  });
+  act(() => {
+    appStore.setState({
+      setOverrides: (update: (o: PlanOverrides) => PlanOverrides) => {
+        const { overrides, lastStepId } = appStore.getState();
+        const next = update(overrides);
+        if (next === overrides) return;
+        past.push({ overrides, id: lastStepId });
+        appStore.setState({ overrides: next, lastStepId: nextId++, canUndo: true });
+      },
+      undo,
+    });
+  });
+  return { el, undo };
+}
+
+describe('Strip remove with the edit history', () => {
+  // prd 3.24.1.7: «Вернуть» = undo() while the removal is still the latest step
+  it('calls undo when «Вернуть» is clicked right after «×»', () => {
+    const { el, undo } = mountWithHistory();
+
+    click(removeButton(el, 'p2'));
+    click(toastAction(el));
+
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(stripIds(el)).toEqual(IDS);
+    expect(appStore.getState().lastStepId).toBeNull(); // no new step recorded
+    expect(document.activeElement).toBe(openButton(el, 'p2'));
+  });
+
+  // prd 3.24.1.7: other edits after the removal → restoreCarousel, recorded as a new step
+  it('restores the carousel as a new step when another edit follows «×»', () => {
+    const { el, undo } = mountWithHistory();
+    click(removeButton(el, 'p2'));
+    altArrow(openButton(el, 'p3'), 'ArrowRight');
+    const stepAfterMove = appStore.getState().lastStepId;
+
+    click(toastAction(el));
+
+    expect(undo).not.toHaveBeenCalled();
+    expect(stripIds(el)).toEqual(IDS);
+    expect(appStore.getState().lastStepId).not.toBe(stepAfterMove);
+    expect(appStore.getState().lastStepId).not.toBeNull();
+  });
+});
+
 describe('Strip keyboard reorder', () => {
   // prd 3.22.13.4: Alt+→ moves by one, announces «Кадр {n} из {k}», the button keeps focus
   it('moves the tile right, announces it and keeps focus when Alt+→ is pressed', () => {

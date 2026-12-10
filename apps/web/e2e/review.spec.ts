@@ -4,7 +4,8 @@
  * follow; the «Формат» switch changes the preview aspect and the saved JPEG sizes (prd 3.22.3);
  * «Скопировать» puts the caption on the clipboard (prd 3.22.8); the trip settings popover with
  * «Применить», Esc and «Подобрать другие кадры» (prd 3.22.6.5); the phone layout at 360 px
- * (prd 3.22.6.9); the strip drag and «×» + «Вернуть» (prd 3.22.13). Needs the shipped models
+ * (prd 3.22.6.9); the strip drag and «×» + «Вернуть» (prd 3.22.13); undo / redo by keyboard and
+ * the header buttons (prd 3.24.1.6). Needs the shipped models
  * (skipped without them).
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
@@ -152,6 +153,59 @@ test.describe('review', () => {
     await expect(page.getByTestId('toast-action')).toHaveCount(0);
   });
 
+  test('undoes a removal and a format change with Ctrl+Z and redoes them with Ctrl+Shift+Z', async ({
+    page,
+  }) => {
+    // prd 3.24.5 (undo part), 3.24.1.6: remove a slide, change the format, Ctrl+Z ×2 → the original
+    // strip and format; Ctrl+Shift+Z re-applies; Ctrl+Z inside the caption field stays native
+    await page.goto('/');
+    const trip = await writeSyntheticTrip(page);
+    await runToReview(page, trip.files);
+    const [key = ''] = await rowKeys(page);
+    const selector = page.getByTestId('format-selector');
+    const undo = page.getByTestId('history-undo');
+    const redo = page.getByTestId('history-redo');
+    const announce = page.getByTestId('history-announce');
+    const original = await tileIds(page, key);
+    const removed = original.filter((_, i) => i !== 1);
+    await expect(undo).toHaveAttribute('aria-disabled', 'true');
+    await expect(redo).toHaveAttribute('aria-disabled', 'true');
+
+    const tiles = row(page, key).getByTestId('row-slide');
+    await tiles.nth(1).hover();
+    await tiles.nth(1).getByTestId('row-slide-remove').click();
+    await expect.poll(() => tileIds(page, key)).toEqual(removed);
+    await option(selector, '1:1').click();
+    await expect(option(selector, '1:1')).toHaveAttribute('aria-pressed', 'true');
+    await expect(undo).not.toHaveAttribute('aria-disabled');
+
+    await page.keyboard.press('Control+z');
+    await expect(option(selector, '4:5')).toHaveAttribute('aria-pressed', 'true');
+    await expect(announce).toHaveText('Действие отменено');
+    await page.keyboard.press('Control+z');
+
+    await expect.poll(() => tileIds(page, key)).toEqual(original);
+    await expect(option(selector, '4:5')).toHaveAttribute('aria-pressed', 'true');
+    await expect(undo).toHaveAttribute('aria-disabled', 'true');
+
+    await page.keyboard.press('Control+Shift+z');
+
+    await expect.poll(() => tileIds(page, key)).toEqual(removed);
+    await expect(announce).toHaveText('Действие повторено');
+    await expect(option(selector, '4:5')).toHaveAttribute('aria-pressed', 'true');
+    await redo.click();
+    await expect(option(selector, '1:1')).toHaveAttribute('aria-pressed', 'true');
+
+    // Inside the caption field the native text undo wins: the strip and format stay.
+    const caption = row(page, key).getByTestId('caption-input');
+    await caption.click();
+    await page.keyboard.press('Control+z');
+    await expect(caption).toBeFocused();
+    expect(await tileIds(page, key)).toEqual(removed);
+    await expect(option(selector, '1:1')).toHaveAttribute('aria-pressed', 'true');
+    await expect(announce).toHaveText('Действие повторено');
+  });
+
   test('changes the preview aspect and the saved JPEG sizes when the format changes', async ({
     page,
   }) => {
@@ -274,6 +328,12 @@ test.describe('review on a phone', () => {
     expect(tile?.width).toBe(128); // prd 3.22.13.2
     await expect(row(page, key).getByTestId('row-save-icon')).toBeVisible();
     await expect(row(page, key).getByTestId('caption-copy')).toBeVisible();
+    // prd 3.24.1.6: «Отменить» / «Повторить» in the phone header, 44 px targets
+    for (const id of ['history-undo', 'history-redo']) {
+      const box = await page.getByTestId(id).boundingBox();
+      expect(box?.height).toBe(44);
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+    }
     const excluded = page.getByTestId('nav-excluded-mobile');
     await expect(excluded).toBeVisible();
     await expect(excluded).toHaveText(/^Исключено · \d+$/);

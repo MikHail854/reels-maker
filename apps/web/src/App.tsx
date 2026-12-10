@@ -7,6 +7,7 @@ import { type Screen, useApp } from './app/store';
 import { AppHeader } from './components/AppHeader';
 import { ErrorBanner, WarningList } from './components/ErrorBanner';
 import { ScreenBoundary } from './components/ScreenBoundary';
+import { UndoRedoButtons } from './components/UndoRedoButtons';
 import { Button } from './components/ui/Button';
 import { SaveAllButton } from './review/SaveAllButton';
 import { useTripName } from './review/useReviewData';
@@ -39,8 +40,9 @@ const WIDE_SCREENS: ReadonlySet<Screen> = new Set(['excluded', 'review']);
 const FULL_SCREENS: ReadonlySet<Screen> = new Set(['review']);
 
 /**
- * Header of the Review screen (prd 3.22.6.1, 6.9): product name, «Исключено · {n}», theme toggle
- * and «Сохранить все» from 1024 px; on phones the trip name, theme toggle and «Сохранить все».
+ * Header of the Review screen (prd 3.22.6.1, 6.9, 3.24.1.6): product name, «Исключено · {n}»,
+ * «Отменить» / «Повторить», theme toggle and «Сохранить все» from 1024 px; on phones the trip
+ * name, «Отменить» / «Повторить», theme toggle and «Сохранить все».
  */
 function ReviewHeader() {
   const go = useApp((s) => s.go);
@@ -69,6 +71,7 @@ function ReviewHeader() {
           >
             {t('review.header.excluded', { n: excluded })}
           </Button>
+          <UndoRedoButtons />
           <SaveAllButton className="order-last ml-1 max-sm:px-4" testId="save-all" />
         </>
       }
@@ -76,7 +79,10 @@ function ReviewHeader() {
   );
 }
 
-/** Header of the Excluded screen (prd 3.22.9): «← К поездке», theme toggle, «Сохранить все». */
+/**
+ * Header of the Excluded screen (prd 3.22.9, 3.24.1.6): «← К поездке», «Отменить» / «Повторить»,
+ * theme toggle, «Сохранить все».
+ */
 function ExcludedHeader() {
   const go = useApp((s) => s.go);
   return (
@@ -94,7 +100,12 @@ function ExcludedHeader() {
           {t('excluded.backToTrip')}
         </Button>
       }
-      actions={<SaveAllButton className="order-last ml-1" testId="excluded-save-all" />}
+      actions={
+        <>
+          <UndoRedoButtons />
+          <SaveAllButton className="order-last ml-1" testId="excluded-save-all" />
+        </>
+      }
     />
   );
 }
