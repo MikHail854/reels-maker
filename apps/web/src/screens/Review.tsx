@@ -38,7 +38,7 @@ import type { ImageAdjust } from '../review/mediaService';
 import type { ReviewStats } from '../review/navText';
 import { Sidebar } from '../review/Sidebar';
 import { TripSettingsButton } from '../review/TripSettingsButton';
-import { useStartWall, useTripName } from '../review/useReviewData';
+import { usePlanCaptions, useStartWall, useTripName } from '../review/useReviewData';
 import { type AddSource, editableOf, listOf, type ViewerSource } from '../review/viewerSource';
 
 type Drawer = { readonly key: CarouselKey; readonly from: string };
@@ -169,6 +169,7 @@ export function Review() {
   const setOverrides = useApp((s) => s.setOverrides);
   const startWall = useStartWall();
   const tripName = useTripName();
+  const captions = usePlanCaptions();
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [drawer, setDrawer] = useState<Drawer | null>(null);
   /** Carousel whose «Добавить фото» picker is open (prd 3.19.3). */
@@ -465,6 +466,7 @@ export function Review() {
             entry={entry}
             look={plan.look}
             format={plan.format}
+            captions={captions}
             suspects={entrySuspects(plan, entry)}
             editingKey={editing}
             onEdit={setEditing}

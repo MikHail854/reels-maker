@@ -3,10 +3,13 @@ import {
   chapterStartWallResolver,
   type MediaItem,
   type OffsetResolver,
+  type PlanCaptions,
 } from '@trip-pack/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useApp } from '../app/store';
+import { type CaptionAssets, tripCaptions } from '../pipeline/captions';
+import { loadCaptionAssetsOnce } from '../pipeline/services';
 import { defaultTripName, effectiveTripName } from './tripName';
 
 const NO_ITEMS: ReadonlyArray<MediaItem> = [];
@@ -47,4 +50,38 @@ export function useTripName(): string {
   const overrides = useApp((s) => s.overrides);
   const defaultName = useDefaultTripName();
   return effectiveTripName(overrides, defaultName);
+}
+
+/**
+ * Captions of the effective plan (prd 3.22.8.1, 3.22.8.7.2) from the app's caption source
+ * (`tripCaptions`), computed once per plan, overrides and item set — rows only look their key up.
+ * `null` while the caption assets load or when they failed (no caption row then).
+ *
+ * @param load caption assets loader (tests replace it)
+ */
+export function usePlanCaptions(
+  load: () => Promise<CaptionAssets | null> = loadCaptionAssetsOnce,
+): PlanCaptions | null {
+  const plan = useApp((s) => s.plan);
+  const overrides = useApp((s) => s.overrides);
+  const items = useApp((s) => s.session?.items ?? NO_ITEMS);
+  const offsetResolver = useApp((s) => s.session?.offsetResolver ?? UTC);
+  const [assets, setAssets] = useState<CaptionAssets | null>(null);
+  useEffect(() => {
+    let live = true;
+    void load().then((loaded) => {
+      if (live) setAssets(loaded);
+    });
+    return () => {
+      live = false;
+    };
+  }, [load]);
+  const byId = useMemo(() => new Map(items.map((i) => [i.id, i])), [items]);
+  return useMemo(
+    () =>
+      plan === null || assets === null
+        ? null
+        : tripCaptions({ plan, overrides, items: byId, offsetResolver }, assets),
+    [plan, overrides, byId, offsetResolver, assets],
+  );
 }

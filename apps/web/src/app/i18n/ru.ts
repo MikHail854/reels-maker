@@ -366,6 +366,13 @@ export const ru = {
   'review.row.handleHint': 'Alt + ↑ или ↓ — переместить внутри дня',
   'review.row.moved': '«{title}»: место {n} из {total}',
   'review.row.moveRefused': 'Карусель можно переместить только внутри своего дня',
+  'review.caption.label': 'Подпись к «{title}»', // prd 3.22.8.1
+  'review.caption.other': 'Другой вариант',
+  'review.caption.otherLabel': 'Другой вариант подписи к «{title}»',
+  'review.caption.copy': 'Скопировать',
+  'review.caption.copyLabel': 'Скопировать подпись к «{title}»',
+  'review.caption.copied': 'Скопировано',
+  'review.caption.copyFailed': 'Не удалось скопировать',
   'review.editor.label': 'Редактор карусели «{title}»',
   'review.suspects.group': 'Возможно, документы: {n}',
   'tripName.format': '{place}, {months}', // prd 3.22.7.4

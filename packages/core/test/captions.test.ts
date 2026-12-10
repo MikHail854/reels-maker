@@ -12,7 +12,6 @@ import {
   captionCandidateTiers,
   captionContext,
   captionDayPart,
-  captionFor,
   type CaptionItem,
   captionStyleViolations,
   carouselScene,
@@ -669,21 +668,6 @@ describe('generateCaption', () => {
 
       expect(captionStyleViolations(text, { people: false, checkLength: false })).toEqual([]);
     }
-  });
-});
-
-describe('captionFor', () => {
-  const bank: CaptionBank = { templates: ['a', 'b', 'c'].map((t) => tpl(body(t))) };
-
-  it('returns the user text when present', () => {
-    // prd 3.22.8.1
-    expect(captionFor(ctx(), bank, { text: 'Своя подпись', variant: 2 })).toBe('Своя подпись');
-  });
-
-  it('returns the generated variant, default 0', () => {
-    // prd 3.22.8.1
-    expect(captionFor(ctx(), bank, undefined)).toBe(generateCaption(ctx(), bank, 0));
-    expect(captionFor(ctx(), bank, { variant: 2 })).toBe(generateCaption(ctx(), bank, 2));
   });
 });
 

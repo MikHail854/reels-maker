@@ -61,11 +61,10 @@ export type PlanCaptions = {
  */
 function defaultIndexOf(
   cycle: ReadonlyArray<GeneratedCaption>,
-  usedTemplates: ReadonlySet<string>,
+  usedTemplates: ReadonlySet<string | null>,
 ): number {
-  const index = cycle.findIndex(
-    (c) => c.templateId === null || !usedTemplates.has(c.templateId),
-  );
+  // Cycle entries always come from bank templates (`templateId` non-null); only the fallback has none.
+  const index = cycle.findIndex((c) => !usedTemplates.has(c.templateId));
   return index < 0 ? 0 : index;
 }
 
@@ -102,7 +101,7 @@ export function captionsForPlan(input: PlanCaptionsInput): PlanCaptions {
     overrides,
     chapterStartWallResolver(items, fallbackOffsetMin),
   );
-  const usedTemplates = new Set<string>();
+  const usedTemplates = new Set<string | null>();
   const entries = order.flatMap(({ key }): PlanCaption[] => {
     const context = captionContext({ plan, key, items, fallbackOffsetMin, sceneModel });
     if (context === null) return [];

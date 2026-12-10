@@ -1,5 +1,6 @@
 import {
   applyOverrides,
+  CAPTION_TEXT_MAX,
   CAROUSEL_SIZE_MAX,
   EMPTY_PLAN_OVERRIDES,
   IDENTITY_COLOR,
@@ -22,9 +23,11 @@ import {
   confirmSuspects,
   moveCarousel,
   moveSlide,
+  nextCaptionVariant,
   removeSlide,
   replaceSlide,
   setCarouselEnhance,
+  setCaptionText,
   setCover,
   setEnhanceStrength,
   setExcludedFromExport,
@@ -245,6 +248,75 @@ describe('setTitle', () => {
     const o = setTitle(named, KEY, '   ');
 
     expect(o.carousels[KEY]).toBeUndefined();
+  });
+});
+
+describe('setCaptionText', () => {
+  it('stores the trimmed text when the caption is edited', () => {
+    // prd 3.22.8.1: editing writes `text`
+    const o = setCaptionText(EMPTY_PLAN_OVERRIDES, KEY, '  Вечер у моря 🌊 ');
+
+    expect(o.carousels[KEY]?.caption).toEqual({ text: 'Вечер у моря 🌊' });
+    expect(safeParsePlanOverrides(o).ok).toBe(true);
+  });
+
+  it('removes the text and keeps the variant when the field is cleared', () => {
+    // prd 3.22.8.1: clearing the field removes `text`
+    const edited = setCaptionText(nextCaptionVariant(EMPTY_PLAN_OVERRIDES, KEY), KEY, 'Своя');
+
+    const o = setCaptionText(edited, KEY, '   ');
+
+    expect(o.carousels[KEY]?.caption).toEqual({ variant: 1 });
+  });
+
+  it('drops the carousel override when a cleared caption leaves nothing', () => {
+    const edited = setCaptionText(EMPTY_PLAN_OVERRIDES, KEY, 'Своя');
+
+    const o = setCaptionText(edited, KEY, '');
+
+    expect(o.carousels[KEY]).toBeUndefined();
+  });
+
+  it('keeps the other carousel edits when the caption changes', () => {
+    const titled = setTitle(EMPTY_PLAN_OVERRIDES, KEY, 'Рим');
+
+    const o = setCaptionText(titled, KEY, 'Своя');
+
+    expect(o.carousels[KEY]).toEqual({ title: 'Рим', caption: { text: 'Своя' } });
+  });
+
+  it('cuts the text to 2200 chars when it is longer', () => {
+    // prd 3.22.8.1: text 1..2200 chars
+    const o = setCaptionText(EMPTY_PLAN_OVERRIDES, KEY, 'я'.repeat(CAPTION_TEXT_MAX + 5));
+
+    expect(o.carousels[KEY]?.caption?.text).toHaveLength(CAPTION_TEXT_MAX);
+    expect(safeParsePlanOverrides(o).ok).toBe(true);
+  });
+
+  it('returns the same overrides when the text does not change', () => {
+    const edited = setCaptionText(EMPTY_PLAN_OVERRIDES, KEY, 'Своя');
+
+    expect(setCaptionText(edited, KEY, ' Своя ')).toBe(edited);
+    expect(setCaptionText(EMPTY_PLAN_OVERRIDES, KEY, '')).toBe(EMPTY_PLAN_OVERRIDES);
+  });
+});
+
+describe('nextCaptionVariant', () => {
+  it('sets variant 1 when no variant was chosen', () => {
+    // prd 3.22.8.1: «Другой вариант» sets variant + 1
+    const o = nextCaptionVariant(EMPTY_PLAN_OVERRIDES, SUMMARY_KEY);
+
+    expect(o.carousels[SUMMARY_KEY]?.caption).toEqual({ variant: 1 });
+  });
+
+  it('increments the variant and removes the text when the caption was edited', () => {
+    // prd 3.22.8.1: «Другой вариант» removes `text`
+    const edited = setCaptionText(nextCaptionVariant(EMPTY_PLAN_OVERRIDES, KEY), KEY, 'Своя');
+
+    const o = nextCaptionVariant(edited, KEY);
+
+    expect(o.carousels[KEY]?.caption).toEqual({ variant: 2 });
+    expect(safeParsePlanOverrides(o).ok).toBe(true);
   });
 });
 

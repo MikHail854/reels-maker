@@ -71,6 +71,7 @@ function mount(entry: EntryModel): HTMLElement {
         entry,
         look: 'natural',
         format: '4:5',
+        captions: null,
         suspects: [],
         editingKey: null,
         onEdit: () => undefined,

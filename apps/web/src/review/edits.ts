@@ -14,6 +14,9 @@
  *   slide and skips an `added` id that already is one. `added` never overlaps `removed` or the
  *   `replaced` targets (prd 3.19.1, the schema rejects such overrides).
  *
+ * - captions (prd 3.22.8.1): `caption.text` is the user's edit (trimmed, cleared when blank) and
+ *   `caption.variant` the generated variant (> 0 only); `caption` is absent when both are default.
+ *
  * - auto-enhance switches (prd 3.20.5): the trip switch clears the carousel and photo switches, a
  *   carousel switch clears the photo switches of its slides; defaults are pruned (`enhance` is
  *   absent when everything is default).
@@ -22,6 +25,7 @@
  * the store, overrides applied).
  */
 import {
+  CAPTION_TEXT_MAX,
   CAROUSEL_SIZE_MAX,
   type CarouselOverride,
   ENHANCE_STRENGTH_STEP,
@@ -34,6 +38,8 @@ import {
 /** Carousel override key: a chapter id or `SUMMARY_KEY` (prd 2.3). */
 export type CarouselKey = string;
 
+type CaptionDraft = { text?: string; variant?: number };
+
 type Draft = {
   slideOrder?: string[];
   removed?: string[];
@@ -43,6 +49,7 @@ type Draft = {
   modes?: Record<string, SlideMode>;
   title?: string;
   excludedFromExport?: boolean;
+  caption?: CaptionDraft;
 };
 
 function toDraft(c: CarouselOverride | undefined): Draft {
@@ -56,7 +63,16 @@ function toDraft(c: CarouselOverride | undefined): Draft {
   if (c.modes !== undefined) d.modes = { ...c.modes };
   if (c.title !== undefined) d.title = c.title;
   if (c.excludedFromExport !== undefined) d.excludedFromExport = c.excludedFromExport;
+  if (c.caption !== undefined) d.caption = prunedCaption(c.caption) ?? {};
   return d;
+}
+
+/** Caption without default fields (no text, variant 0); `null` when nothing is left. */
+function prunedCaption(c: CarouselOverride['caption']): CaptionDraft | null {
+  const out: CaptionDraft = {};
+  if (c?.text !== undefined) out.text = c.text;
+  if (c?.variant !== undefined && c.variant > 0) out.variant = c.variant;
+  return Object.keys(out).length === 0 ? null : out;
 }
 
 /** Drops empty fields; `null` when nothing is left. */
@@ -70,6 +86,8 @@ function pruned(d: Draft): CarouselOverride | null {
   if (d.modes !== undefined && Object.keys(d.modes).length > 0) out.modes = d.modes;
   if (d.title !== undefined) out.title = d.title;
   if (d.excludedFromExport === true) out.excludedFromExport = true;
+  const caption = prunedCaption(d.caption);
+  if (caption !== null) out.caption = caption;
   return Object.keys(out).length === 0 ? null : out;
 }
 
@@ -308,6 +326,32 @@ export function setExcludedFromExport(
   return withCarousel(o, key, (d) => {
     if (excluded) d.excludedFromExport = true;
     else delete d.excludedFromExport;
+  });
+}
+
+/**
+ * Caption edit (prd 3.22.8.1): writes the user's `text` (trimmed, cut to `CAPTION_TEXT_MAX` =
+ * 2200 chars); a blank text removes it, so the generated caption is shown again. The variant is
+ * kept. Returns `o` unchanged when nothing changes.
+ */
+export function setCaptionText(o: PlanOverrides, key: CarouselKey, text: string): PlanOverrides {
+  const next = text.trim().slice(0, CAPTION_TEXT_MAX);
+  const current = o.carousels[key]?.caption?.text;
+  if ((next === '' ? undefined : next) === current) return o;
+  return withCarousel(o, key, (d) => {
+    d.caption ??= {};
+    if (next === '') delete d.caption.text;
+    else d.caption.text = next;
+  });
+}
+
+/**
+ * «Другой вариант» (prd 3.22.8.1): `variant + 1` (from 0 when unset) and the user's `text` removed,
+ * so the next generated caption is shown.
+ */
+export function nextCaptionVariant(o: PlanOverrides, key: CarouselKey): PlanOverrides {
+  return withCarousel(o, key, (d) => {
+    d.caption = { variant: (d.caption?.variant ?? 0) + 1 };
   });
 }
 

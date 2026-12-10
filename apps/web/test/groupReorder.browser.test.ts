@@ -60,6 +60,7 @@ function Harness({ moves }: { moves: Move[] }) {
     entry: entryOf(rows),
     look: 'natural' as Look,
     format: '4:5' as SlideFormat,
+    captions: null,
     suspects: [],
     editingKey: null,
     onEdit: () => undefined,

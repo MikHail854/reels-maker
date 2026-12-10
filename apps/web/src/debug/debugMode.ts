@@ -10,7 +10,6 @@ import {
   type CaptionContext,
   captionCandidateTiers,
   type CaptionScene,
-  captionsForPlan,
   type CaptionStyleViolation,
   captionStyleViolations,
   type CarouselSceneDetail,
@@ -29,7 +28,7 @@ import {
   wallHour,
 } from '@trip-pack/core';
 
-import { type CaptionAssets, loadCaptionAssets } from '../pipeline/captions';
+import { type CaptionAssets, loadCaptionAssets, tripCaptions } from '../pipeline/captions';
 import { planInputOf, type TripSession } from '../pipeline/session';
 
 /**
@@ -62,7 +61,7 @@ export const DEBUG_CAPTION_VARIANTS = 3;
 
 /**
  * Scene diagnostics of a carousel: the raw zero-shot winner before the prd 3.22.8.4 thresholds
- * (`carouselSceneDetail`, mean and share rounded to 3 decimals).
+ * (`carouselSceneDetail`; the dump rounds it in `sceneDetailOf`).
  */
 export type DebugSceneDetail = CarouselSceneDetail;
 
@@ -136,7 +135,7 @@ export function debugReport(session: TripSession): DebugReport {
 
 const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 
-/** Rounded {@link carouselSceneDetail} of a carousel's slides (prd 3.22.8.4). */
+/** {@link carouselSceneDetail} of a carousel's slides, mean and share rounded to 3 decimals (prd 3.22.8.4). */
 function sceneDetailOf(
   slideItems: ReadonlyArray<TripSession['items'][number] | undefined>,
   model: SceneModel | null,
@@ -188,7 +187,7 @@ function debugCaption(
 }
 
 /**
- * Caption dump of the effective plan (eval of prd 3.22.8, T59/T67) via `captionsForPlan`: per
+ * Caption dump of the effective plan (eval of prd 3.22.8, T59/T67) via `tripCaptions`: per
  * carousel in publication order (summary first, prd 3.22.6.6) the scene, place, people flag and
  * {@link DEBUG_CAPTION_VARIANTS} generated variants starting at the plan default (variant 0 = the
  * shown caption, no repeated default within the plan, prd 3.22.8.7.2). User-edited texts and
@@ -200,14 +199,10 @@ export function debugCaptions(
 ): ReadonlyArray<DebugCaption> {
   const plan = session.applied.plan;
   const items = new Map(session.items.map((i) => [i.id, i]));
-  const { entries } = captionsForPlan({
-    plan,
-    overrides: session.overrides,
-    items,
-    fallbackOffsetMin: session.offsetResolver,
-    sceneModel: assets.sceneModel,
-    bank: assets.bank,
-  });
+  const { entries } = tripCaptions(
+    { plan, overrides: session.overrides, items, offsetResolver: session.offsetResolver },
+    assets,
+  );
   return entries.flatMap((caption) => {
     const dumped = debugCaption(plan, items, caption, assets);
     return dumped === null ? [] : [dumped];

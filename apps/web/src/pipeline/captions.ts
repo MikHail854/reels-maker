@@ -1,7 +1,8 @@
 /**
- * Caption assets for the app (prd 3.22.8): the Russian phrase bank and the scene prompt matrix,
- * lazily loaded from `@trip-pack/assets` and shaped for `@trip-pack/core` (`captionContext`,
- * `generateCaption`). Used by the debug caption dump (eval, T59); reusable by the caption row (T63).
+ * Caption source of the app (prd 3.22.8): the Russian phrase bank and the scene prompt matrix,
+ * lazily loaded from `@trip-pack/assets` and shaped for `@trip-pack/core`, and {@link tripCaptions}
+ * — the one function the UI and the debug dump take captions from. An AI caption source (prd
+ * 3.23, parked) plugs in behind {@link tripCaptions}.
  */
 import {
   type CaptionBank,
@@ -12,9 +13,10 @@ import {
 import {
   CAPTION_SCENE_LABELS,
   type CaptionItem,
-  captionContext,
-  type CaptionContext,
+  captionsForPlan,
   type OffsetResolver,
+  type PlanCaptions,
+  type PlanOverrides,
   type SceneModel,
   type TripPlan,
 } from '@trip-pack/core';
@@ -36,9 +38,10 @@ export function sceneModelOf(asset: ScenesAsset): SceneModel {
 }
 
 /**
- * Loads the phrase bank and the scene matrix (both memoized by `@trip-pack/assets`). A failed scene
- * matrix degrades to `sceneModel: null` (scene `any`, prd 3.22.8.4); a failed bank rejects (the
- * committed bank is validated by the assets test, so that is a build defect).
+ * Loads the phrase bank and the scene matrix (both memoized by `@trip-pack/assets`, a rejection
+ * included). A failed scene matrix degrades to `sceneModel: null` (scene `any`, prd 3.22.8.4); a
+ * failed bank rejects (the committed bank is validated by the assets test, so that is a build
+ * defect or a failed chunk load).
  */
 export async function loadCaptionAssets(): Promise<CaptionAssets> {
   const [bank, sceneModel] = await Promise.all([
@@ -48,26 +51,30 @@ export async function loadCaptionAssets(): Promise<CaptionAssets> {
   return { bank, sceneModel };
 }
 
-/** Inputs of {@link carouselCaptionContext} that come from the trip session. */
+/** Trip-session inputs of {@link tripCaptions}. */
 export type CaptionSource = {
   /** The effective plan (after `applyOverrides`). */
   readonly plan: TripPlan;
+  /** User overrides: publication order, exclusions, `CarouselOverride.caption` (prd 3.22.8.1). */
+  readonly overrides: PlanOverrides;
   /** Trip items by id (`MediaItem` satisfies `CaptionItem`). */
   readonly items: ReadonlyMap<string, CaptionItem>;
   readonly offsetResolver: OffsetResolver;
 };
 
-/** Caption context of one carousel (prd 3.22.8); `null` when the key has no carousel. */
-export function carouselCaptionContext(
-  source: CaptionSource,
-  key: string,
-  sceneModel: SceneModel | null,
-): CaptionContext | null {
-  return captionContext({
+/**
+ * Captions of every carousel of the effective plan (prd 3.22.8.1, 3.22.8.7.2): today the phrase
+ * bank via core `captionsForPlan` (no repeated default within the plan; the user's `text` or
+ * `variant` honoured). The single caption source of the app — callers compute it once per plan and
+ * overrides, never per row.
+ */
+export function tripCaptions(source: CaptionSource, assets: CaptionAssets): PlanCaptions {
+  return captionsForPlan({
     plan: source.plan,
-    key,
+    overrides: source.overrides,
     items: source.items,
     fallbackOffsetMin: source.offsetResolver,
-    sceneModel,
+    sceneModel: assets.sceneModel,
+    bank: assets.bank,
   });
 }

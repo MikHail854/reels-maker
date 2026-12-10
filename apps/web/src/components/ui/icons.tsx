@@ -92,3 +92,12 @@ export function ChevronRightIcon() {
     </svg>
   );
 }
+
+/** Circular arrow: «Другой вариант» of a caption (prd 3.22.8). */
+export function RefreshIcon() {
+  return (
+    <svg {...SVG}>
+      <path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7" />
+    </svg>
+  );
+}

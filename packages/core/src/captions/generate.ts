@@ -3,7 +3,6 @@
  * bank, ranked into tiers, picked by a string hash of the carousel key and the plan seed plus the
  * variant; no RNG state, no clock.
  */
-import type { CaptionOverride } from '../types/plan';
 import type { CaptionScene } from './scene';
 import {
   type CaptionDayPart,
@@ -181,16 +180,4 @@ export function pickCaption(
 /** Text of {@link pickCaption} (prd 3.22.8.5). */
 export function generateCaption(ctx: CaptionContext, bank: CaptionBank, variant: number): string {
   return pickCaption(ctx, bank, variant).text;
-}
-
-/**
- * Displayed caption of a carousel (prd 3.22.8.1): the user's `text` if present, else the generated
- * caption of `variant ?? 0`.
- */
-export function captionFor(
-  ctx: CaptionContext,
-  bank: CaptionBank,
-  override: CaptionOverride | undefined,
-): string {
-  return override?.text ?? generateCaption(ctx, bank, override?.variant ?? 0);
 }

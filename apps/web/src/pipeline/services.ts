@@ -1,7 +1,8 @@
 /**
  * Default dependencies of `runTrip`: the analysis services over the shipped models (served
  * same-origin from `/models/`, COEP), the ML JSON assets and the geo dataset of
- * `@trip-pack/assets`, the browser time zone. Assets are loaded lazily, once per page.
+ * `@trip-pack/assets`, the browser time zone. Assets are loaded lazily, once per page. Also the
+ * caption assets of the review (prd 3.22.8), outside `runTrip`.
  */
 import {
   type AnalysisCache,
@@ -19,6 +20,7 @@ import {
 } from '@trip-pack/core';
 import { browserOffsetMin, detectCapabilities } from '@trip-pack/media-web';
 
+import { type CaptionAssets, loadCaptionAssets } from './captions';
 import { reportRunError } from './errors';
 
 /** Same-origin base URL of the model files (`apps/web/public/models/`, T13/T14). */
@@ -112,4 +114,20 @@ export function defaultRunTripDeps(): Promise<RunTripDeps> {
     };
   })();
   return defaults;
+}
+
+let captionAssets: Promise<CaptionAssets | null> | null = null;
+
+/**
+ * Caption assets (phrase bank + scene matrix, prd 3.22.8.3–8.4) once per page; `null` when the
+ * bank failed to load (logged once with an error id; the review shows no caption row). Not
+ * retried: `@trip-pack/assets` memoizes its rejected chunk import, so only a page reload can
+ * recover from a failed chunk load (e.g. after a deploy).
+ */
+export function loadCaptionAssetsOnce(): Promise<CaptionAssets | null> {
+  captionAssets ??= loadCaptionAssets().catch((error: unknown) => {
+    reportRunError(error, 'caption assets load');
+    return null;
+  });
+  return captionAssets;
 }
