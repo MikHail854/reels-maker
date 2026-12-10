@@ -1,7 +1,7 @@
 /**
  * Plan rebuilds without re-analysis (prd 3.9.4, prd §5: ≤ 2 s): settings changes (`carouselSize`,
- * `look`, `format` (prd 3.22.3), `dateRange`, `seed` — "Пересобрать" = new seed, overrides kept,
- * prd 3.11.4) and
+ * `look`, `format` (prd 3.22.3), `dateRange`, `seed` — «Подобрать другие кадры» = new seed, overrides kept,
+ * prd 3.22.6.5) and
  * override edits re-run only the pure core plan build on the session's features.
  *
  * A date range that reaches beyond the range the files were ingested with needs items that were
@@ -59,7 +59,7 @@ export function needsReingest(
   return next.fromWallMs < ingested.fromWallMs || next.toWallMs > ingested.toWallMs;
 }
 
-/** A random uint32 seed for "Пересобрать" (prd 2.1, 3.11.4). */
+/** A random uint32 seed for «Подобрать другие кадры» (prd 2.1, 3.22.6.5). */
 export function randomSeed(): number {
   const [value = 0] = crypto.getRandomValues(new Uint32Array(1));
   return Math.min(value, SEED_MAX);

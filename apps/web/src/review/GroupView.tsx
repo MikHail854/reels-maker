@@ -3,6 +3,7 @@ import {
   type PointerEvent,
   type ReactNode,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -13,6 +14,7 @@ import { useApp } from '../app/store';
 import { PhotoThumb } from '../components/SlideThumb';
 import { Button } from '../components/ui/Button';
 import { Toast } from '../components/ui/Toast';
+import { useToastQueue } from '../components/ui/toastQueue';
 import { CaptionField, type ClipboardWriter } from './CaptionField';
 import { CarouselRow, type HandleProps } from './CarouselRow';
 import { clearSuspect, confirmSuspects, nextCaptionVariant, setCaptionText } from './edits';
@@ -285,8 +287,15 @@ export function GroupView(props: GroupViewProps) {
   const reorderable = entry.kind === 'day';
   const { listRef, drag, order, handleFor } = useRowDrag(entry.rows, props.onMove);
   const save = useCarouselSave(props.saveDeps);
-  /** Toast of the caption rows («Скопировано», prd 3.22.8); the save notice otherwise. */
-  const [captionNotice, setCaptionNotice] = useState<string | null>(null);
+  /** One toast for the caption rows («Скопировано», prd 3.22.8) and the save outcomes, queued. */
+  const toasts = useToastQueue();
+  const { notice: saveNotice, clearNotice } = save;
+  const { push: pushToast } = toasts;
+  useEffect(() => {
+    if (saveNotice === null) return;
+    pushToast(saveNotice);
+    clearNotice();
+  }, [saveNotice, clearNotice, pushToast]);
   return (
     <div className="flex flex-col gap-6" data-testid="group-view" data-key={entry.key}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -357,7 +366,7 @@ export function GroupView(props: GroupViewProps) {
                     rowKey={row.key}
                     title={row.title}
                     captions={props.captions}
-                    onNotice={setCaptionNotice}
+                    onNotice={pushToast}
                     copy={props.copyCaption}
                   />
                 }
@@ -368,12 +377,9 @@ export function GroupView(props: GroupViewProps) {
       )}
       <SuspectsSection suspects={props.suspects} onOpen={props.onOpenSuspect} />
       <Toast
-        message={captionNotice ?? save.notice}
-        onHide={() => {
-          // Only the shown notice is cleared: a save notice waiting behind a caption one stays.
-          if (captionNotice !== null) setCaptionNotice(null);
-          else save.clearNotice();
-        }}
+        message={toasts.current?.text ?? null}
+        {...(toasts.current === null ? {} : { messageId: toasts.current.id })}
+        onHide={toasts.hide}
       />
     </div>
   );

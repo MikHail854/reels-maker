@@ -11,7 +11,9 @@ import {
   chapterPlace,
   chapterTitle,
   formatRuDateRange,
+  hasPlaceName,
   nameChapters,
+  placeName,
   RU_MONTHS_GENITIVE,
   tripDayIndex,
 } from '../src/chapters/naming';
@@ -641,6 +643,41 @@ describe('chapterTitle', () => {
   it('uses "День {n} · {d MMMM}" without a place', () => {
     // prd 3.6.4 no GPS
     expect(chapterTitle(null, may(3, 9), may(3, 18), 3)).toBe('День 3 · 3 мая');
+  });
+});
+
+describe('placeName', () => {
+  it('returns the city when the chapter has one', () => {
+    // prd 3.6.4
+    expect(placeName({ place: { name: 'Стамбул', country: 'Турция' } })).toBe('Стамбул');
+  });
+
+  it('returns the country when the chapter has no city', () => {
+    // prd 3.6.4 + 3.10 country-only place
+    expect(placeName({ place: { name: null, country: 'Турция' } })).toBe('Турция');
+  });
+
+  it('returns null when the chapter has no place', () => {
+    // prd 3.6.4 no GPS
+    expect(placeName({ place: null })).toBeNull();
+  });
+});
+
+describe('hasPlaceName', () => {
+  it('is true when one chapter has a country only', () => {
+    // prd 3.22.6.3: a group with any place name lists places
+    expect(hasPlaceName([{ place: null }, { place: { name: null, country: 'Турция' } }])).toBe(
+      true,
+    );
+  });
+
+  it('is false when no chapter has a place', () => {
+    // prd 3.22.6.3: no place → «День {n}»
+    expect(hasPlaceName([{ place: null }, { place: null }])).toBe(false);
+  });
+
+  it('is false for no chapters', () => {
+    expect(hasPlaceName([])).toBe(false);
   });
 });
 

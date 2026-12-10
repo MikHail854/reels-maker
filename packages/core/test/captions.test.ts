@@ -152,6 +152,13 @@ describe('captionStyleViolations', () => {
     expect(countEmoji('🌊 и 🐚')).toBe(2);
   });
 
+  it('counts text-default symbols only when VS16 asks for the emoji form', () => {
+    // prd 3.22.8.2: «©», «®», «™», «‼» in plain text are not emoji
+    expect(countEmoji('© ® ™ ‼ ☀')).toBe(0);
+    expect(countEmoji('☀️ и ❤️')).toBe(2);
+    expect(countEmoji('ул. Мира, 5 #')).toBe(0);
+  });
+
   it('flags more than one «!», any «?» and any «#»', () => {
     // prd 3.22.8.2
     expect(captionStyleViolations(`${ok}!`, { people: false })).toEqual([]);
@@ -689,6 +696,12 @@ describe('CarouselOverride.caption schema', () => {
     expect(parse({ text: 'a'.repeat(2201) })).toBe(false);
     expect(parse({ variant: -1 })).toBe(false);
     expect(parse({ variant: 1.5 })).toBe(false);
+  });
+
+  it('counts the text limit in code points when the text has emoji', () => {
+    // prd 3.22.8.1: 2200 chars; an emoji (2 UTF-16 units) is one char
+    expect(parse({ text: '🌊'.repeat(2200) })).toBe(true);
+    expect(parse({ text: '🌊'.repeat(2201) })).toBe(false);
   });
 });
 

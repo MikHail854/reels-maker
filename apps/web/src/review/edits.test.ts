@@ -293,6 +293,16 @@ describe('setCaptionText', () => {
     expect(safeParsePlanOverrides(o).ok).toBe(true);
   });
 
+  it('cuts by code points without splitting an emoji when the text has emoji', () => {
+    // prd 3.22.8.1: 2200 chars, an emoji is one char (no lone surrogate at the cut)
+    const o = setCaptionText(EMPTY_PLAN_OVERRIDES, KEY, '🌊'.repeat(CAPTION_TEXT_MAX + 1));
+
+    expect([...(o.carousels[KEY]?.caption?.text ?? '')]).toEqual(
+      Array.from({ length: CAPTION_TEXT_MAX }, () => '🌊'),
+    );
+    expect(safeParsePlanOverrides(o).ok).toBe(true);
+  });
+
   it('returns the same overrides when the text does not change', () => {
     const edited = setCaptionText(EMPTY_PLAN_OVERRIDES, KEY, 'Своя');
 
@@ -481,7 +491,7 @@ describe('removeSlide of added slides', () => {
   });
 
   it('hides an added id that has become a generated slide', () => {
-    // prd 3.19.4 hide: correct whether or not the id is generated (e.g. after «Пересобрать»)
+    // prd 3.19.4 hide: correct whether or not the id is generated (e.g. after «Подобрать другие кадры»)
     const rebuilt: PlanOverrides = {
       ...EMPTY_PLAN_OVERRIDES,
       carousels: { [KEY]: { added: ['b'] } },

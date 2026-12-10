@@ -8,6 +8,7 @@
 import {
   type Carousel,
   type ChapterStartWall,
+  hasPlaceName,
   type PlanOverrides,
   publicationOrder,
   reviewGroups,
@@ -115,10 +116,7 @@ export function reviewModel(
       dayIndex: group.dayIndex,
       label: group.label,
       title: group.title,
-      hasPlace: group.chapterIds.some((id) => {
-        const place = chapters.get(id)?.place;
-        return (place?.name ?? place?.country ?? null) !== null; // core placeName (prd 3.6.4)
-      }),
+      hasPlace: hasPlaceName(group.chapterIds.flatMap((id) => chapters.get(id) ?? [])),
       rows,
       chapterIds: group.chapterIds,
       photoCount: group.photoCount,

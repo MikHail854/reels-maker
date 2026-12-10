@@ -309,9 +309,18 @@ export type ExcludedItem = DeepReadonly<z.output<typeof excludedItemSchema>>;
 /** The trip plan (prd 2.3). */
 export type TripPlan = DeepReadonly<z.output<typeof tripPlanSchema>>;
 
-/** Caption edits of one carousel (prd 3.22.8.1). */
+/**
+ * Caption edits of one carousel (prd 3.22.8.1). The text limit counts Unicode code points (like
+ * the caption style rules), not UTF-16 units: an emoji is one character.
+ */
 export const captionOverrideSchema = z.object({
-  text: z.string().min(1).max(CAPTION_TEXT_MAX).optional(),
+  text: z
+    .string()
+    .min(1)
+    .refine((text) => [...text].length <= CAPTION_TEXT_MAX, {
+      message: `caption text longer than ${String(CAPTION_TEXT_MAX)} characters`,
+    })
+    .optional(),
   variant: z.number().int().min(0).optional(),
 });
 
@@ -328,7 +337,7 @@ export const captionOverrideSchema = z.object({
  * - `modes`: itemId → forced `crop`/`fit`;
  * - `title`: renamed chapter / summary title;
  * - `excludedFromExport`: the whole carousel is skipped by export;
- * - `caption` (prd 3.22.8.1): `text` — the user-edited caption (1..{@link CAPTION_TEXT_MAX} chars),
+ * - `caption` (prd 3.22.8.1): `text` — the user-edited caption (1..{@link CAPTION_TEXT_MAX} code points),
  *   shown instead of the generated one; `variant` — index of the generated variant (int ≥ 0,
  *   default 0). Plan overrides `version` stays 1.
  *

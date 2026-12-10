@@ -8,6 +8,9 @@ import { expect, test } from '@playwright/test';
 import {
   MODELS_INSTALLED,
   NO_MODELS_REASON,
+  openEditor,
+  row,
+  rowKeys,
   RUN_TIMEOUT_MS,
   runToReview,
   storedOverrides,
@@ -32,7 +35,8 @@ test.describe('resume', () => {
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
     await runToReview(page, trip.files);
-    const title = page.getByTestId('chapter-card').first().getByTestId('chapter-title');
+    const [key = ''] = await rowKeys(page);
+    const title = (await openEditor(page, key)).getByTestId('chapter-title');
     await title.fill(TITLE);
     await title.press('Enter');
     await expect.poll(() => storedOverrides(page)).toContain(TITLE);
@@ -43,9 +47,7 @@ test.describe('resume', () => {
     await runToReview(page, trip.files);
 
     expect(analysisRequests).toEqual([]);
-    await expect(page.getByTestId('chapter-card').first().getByTestId('chapter-title')).toHaveValue(
-      TITLE,
-    );
+    await expect(row(page, key).getByTestId('row-title')).toHaveText(TITLE);
     await expect(page.getByTestId('review-chapters')).toHaveAttribute('data-count', '2');
   });
 });

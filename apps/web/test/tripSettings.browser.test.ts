@@ -226,16 +226,18 @@ describe('TripSettingsPopover', () => {
   });
 
   // prd 3.22.6.5: «Подобрать другие кадры» = new seed (the edits go with it)
-  it('stores a new seed with the edited size and closes when «Подобрать другие кадры» is pressed', () => {
+  it('stores a new seed with the edited size and look and closes when «Подобрать другие кадры» is pressed', () => {
     const seed = appStore.getState().settings.seed;
     const panel = openPopover();
     click(button(panel, t('stepper.dec')));
+    click(button(panel, t(lookKey('film'))));
 
     click(button(panel, t('settings.reshuffle')));
 
     expect(find('trip-settings-popover')).toBeNull();
     expect(appStore.getState().settings.seed).not.toBe(seed);
     expect(appStore.getState().settings.carouselSize).toBe(9);
+    expect(appStore.getState().settings.look).toBe('film');
   });
 
   // prd 3.21 in the popover: «Дополнительно: даты поездки», open when a range is set

@@ -544,8 +544,8 @@ describe('changeSettings', () => {
     expect(store.getState().settings.format).toBe('original');
   });
 
-  it('rebuilds with a new seed and the same overrides when "Пересобрать" is pressed', async () => {
-    // prd 3.11.4: new seed, overrides kept (rebuild keeps session.overrides)
+  it('rebuilds with a new seed and the same overrides when «Подобрать другие кадры» is pressed', async () => {
+    // prd 3.22.6.5: new seed, overrides kept (rebuild keeps session.overrides)
     const rebuild = vi.fn((session: TripSession): RebuildResult => ({ kind: 'rebuilt', session }));
     const { store } = await reviewedStore({ rebuild });
 

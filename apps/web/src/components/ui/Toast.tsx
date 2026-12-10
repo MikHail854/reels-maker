@@ -6,6 +6,8 @@ export const TOAST_DURATION_MS = 2000;
 export type ToastProps = {
   /** Text to announce; `null` hides the toast. A new message restarts the timer. */
   readonly message: string | null;
+  /** Identity of the message (a toast queue entry id): a new id restarts the timer too. */
+  readonly messageId?: number;
   readonly onHide: () => void;
   readonly durationMs?: number;
 };
@@ -14,7 +16,7 @@ export type ToastProps = {
  * Short confirmation at the bottom of the screen. The polite live region is always mounted, so
  * screen readers announce each new message; the visible pill exists only while there is one.
  */
-export function Toast({ message, onHide, durationMs = TOAST_DURATION_MS }: ToastProps) {
+export function Toast({ message, messageId, onHide, durationMs = TOAST_DURATION_MS }: ToastProps) {
   // Latest callback in a ref: a parent re-render with a new `onHide` must not restart the timer.
   const onHideRef = useRef(onHide);
   useEffect(() => {
@@ -28,7 +30,7 @@ export function Toast({ message, onHide, durationMs = TOAST_DURATION_MS }: Toast
     return () => {
       clearTimeout(timer);
     };
-  }, [message, durationMs]);
+  }, [message, messageId, durationMs]);
 
   return (
     <div

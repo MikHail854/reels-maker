@@ -269,6 +269,26 @@ describe('per-carousel save: folder and ZIP (prd 3.22.7.1)', () => {
 });
 
 describe('per-carousel save: lifecycle', () => {
+  it('starts no save when the folder is picked after the group was left', async () => {
+    let pick: (directory: FileSystemDirectoryHandle) => void = () => undefined;
+    const picked = new Promise<FileSystemDirectoryHandle>((resolve) => {
+      pick = resolve;
+    });
+    const runJob = vi.fn<RunJob>();
+    const el = mount({ capabilities: () => DESKTOP, pickDirectory: () => picked, runJob });
+    click(inRow(el, 'a', 'row-save'));
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+
+    pick({ name: 'Pictures' } as FileSystemDirectoryHandle);
+    await settle(picked);
+
+    expect(runJob).not.toHaveBeenCalled();
+    expect(appStore.getState().exporting).toBe(false);
+  });
+
   it('aborts the running save when the group is left', () => {
     let signal: AbortSignal | null = null;
     const runJob = vi.fn<RunJob>((input) => {

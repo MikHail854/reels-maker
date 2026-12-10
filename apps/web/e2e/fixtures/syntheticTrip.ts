@@ -18,6 +18,11 @@ const DAYS = [
 ] as const;
 const PHOTOS_PER_DAY = 9;
 /**
+ * Optional second place on day 1 (afternoon, ≥ 30 km from the morning city → a chapter boundary,
+ * prd 3.6.2): day 1 then has two carousels, so a day group can be reordered (prd 3.22.6.6).
+ */
+const DAY1_SECOND_PLACE = { gps: { lat: 40.1828, lon: 29.0665 }, fromHour: 14 } as const;
+/**
  * Paint seed of the first photo. With the quality floor (prd 3.16.5) only photos at or above the
  * trip's P50 cover score are slides and near-identical ones are skipped (prd 3.16.2): with these
  * seeds each day keeps ≥ 3 distinct strong photos (both chapters get a carousel) — chosen
@@ -190,6 +195,12 @@ export type SyntheticTrip = {
   readonly exactCopy: string;
 };
 
+/** Options of {@link writeSyntheticTrip}. */
+export type SyntheticTripOptions = {
+  /** Adds 9 photos in a second city on day 1 afternoon (three chapters, two on day 1). */
+  readonly secondPlaceOnDay1?: boolean;
+};
+
 const pad = (n: number): string => String(n).padStart(2, '0');
 
 function write(dir: string, name: string, bytes: Buffer): string {
@@ -200,12 +211,18 @@ function write(dir: string, name: string, bytes: Buffer): string {
 }
 
 /**
- * Writes the trip (2 days × 9 photos, a dark photo, an exact copy) to a new temp folder.
- * `page` only draws pixels; it must be on an origin with OffscreenCanvas (any page works).
+ * Writes the trip (2 days × 9 photos, a dark photo, an exact copy; optionally 9 more photos in a
+ * second city on day 1) to a new temp folder. `page` only draws pixels; it must be on an origin
+ * with OffscreenCanvas (any page works).
  */
-export async function writeSyntheticTrip(page: Page): Promise<SyntheticTrip> {
+export async function writeSyntheticTrip(
+  page: Page,
+  options: SyntheticTripOptions = {},
+): Promise<SyntheticTrip> {
   const dir = mkdtempSync(join(tmpdir(), 'trip-pack-e2e-'));
-  const total = DAYS.length * PHOTOS_PER_DAY;
+  const extra = options.secondPlaceOnDay1 === true ? PHOTOS_PER_DAY : 0;
+  const days = DAYS.length * PHOTOS_PER_DAY;
+  const total = days + extra;
   const paints: Paint[] = Array.from({ length: total }, (_, i) => ({
     seed: i + FIRST_SEED,
     dark: false,
@@ -221,6 +238,13 @@ export async function writeSyntheticTrip(page: Page): Promise<SyntheticTrip> {
       );
     }
   });
+  for (let i = 0; i < extra; i++) {
+    const hour = DAY1_SECOND_PLACE.fromHour + Math.floor(i / 3);
+    const date = `${DAYS[0].date} ${pad(hour)}:${pad((i % 3) * 15)}:00`;
+    const jpeg = jpegs[days + i] as Buffer;
+    const exif = { date, gps: DAY1_SECOND_PLACE.gps };
+    files.push(write(dir, `d1b_${pad(i)}.jpg`, withExif(jpeg, exif)));
+  }
   const day1 = DAYS[0];
   const dark = 'dark.jpg';
   files.push(

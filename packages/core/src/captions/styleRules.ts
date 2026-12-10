@@ -39,12 +39,23 @@ const ZWJ = '\\u{200D}';
 const SKIN_TONE = '[\\u{1F3FB}-\\u{1F3FF}]';
 
 /**
- * One emoji: a pictographic code point with its variation selectors, skin-tone modifiers and
- * ZWJ-joined parts (a family or a beach with VS16 count once), or a regional-indicator pair (a flag).
+ * Base of one emoji: a regional-indicator pair (a flag); a code point shown as emoji by default
+ * (`Emoji_Presentation`, e.g. 🌊); a reserved pictographic code point (future emoji); or a
+ * text-default pictographic (©, ®, ™, ‼, ☀) only when VS16 asks for the emoji form — so «©» or
+ * «™» in plain text is not an emoji.
+ */
+const EMOJI_BASE =
+  '\\p{Regional_Indicator}{2}' +
+  '|\\p{Emoji_Presentation}' +
+  '|(?!\\p{Emoji})\\p{Extended_Pictographic}' +
+  `|\\p{Extended_Pictographic}${VS16}`;
+
+/**
+ * One emoji: a base with its variation selectors, skin-tone modifiers and ZWJ-joined parts (a
+ * family or a beach with VS16 count once).
  */
 const EMOJI_PATTERN = new RegExp(
-  `\\p{Extended_Pictographic}(?:${VS16}|${SKIN_TONE}|${ZWJ}\\p{Extended_Pictographic})*` +
-    '|\\p{Regional_Indicator}{2}',
+  `(?:${EMOJI_BASE})(?:${VS16}|${SKIN_TONE}|${ZWJ}\\p{Extended_Pictographic})*`,
   'gu',
 );
 

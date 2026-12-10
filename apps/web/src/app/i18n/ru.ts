@@ -130,8 +130,6 @@ export const ru = {
   'summary.skippedOther': 'Пропущено {n} файлов другого типа',
 
   // --- Review (T20b, prd 3.11.1–3.11.6) ---
-  'review.summaryBadge': 'Итоги поездки',
-  'review.counts': 'Фото: {photos} · Видео: {videos} · Исключено: {excluded}',
   'review.rename': 'Название главы',
   'review.excludeFromExport': 'Не сохранять', // prd 3.22.6.8
   'review.carousel': 'Карусель: {n} фото',
@@ -158,8 +156,6 @@ export const ru = {
   'review.enhance.itemOff': 'Улучшение: выкл',
   'review.dragHint': 'Перетащите слайды или используйте кнопки ← →; ★ — обложка',
   'review.photo.open': 'Открыть фото {n}',
-  'review.photos.show': 'Все фото главы ({n})',
-  'review.photos.hide': 'Скрыть фото',
   'review.photos.more': 'Показать ещё',
   'review.alternates.title': 'Заменить слайд',
   'review.alternates.empty': 'Нет других фото для замены',
@@ -167,14 +163,11 @@ export const ru = {
   'review.alternates.use': 'Поставить в карусель',
   'review.alternates.nearDuplicate': 'Похожее',
   'review.alternates.close': 'Закрыть',
-  'review.suspects.title': 'Возможно, документы',
   'review.suspects.hint': 'Эти фото не попадают в карусели, пока вы не решите',
   'review.suspects.confirm': 'Это документ — исключить',
   'review.suspects.keep': 'Оставить',
   'review.suspects.confirmAll': 'Исключить все',
   'review.undated': 'Без даты съёмки: {n} — дата взята из файла и может быть неточной',
-  'review.nav.excluded': 'Исключённые ({n})',
-  'review.settings': 'Настройки и пересборка',
   'review.debugReport': 'Отладочный отчёт (JSON)',
   // --- «Добавить фото» picker (prd 3.19.3) ---
   'review.add.open': 'Добавить фото',
@@ -207,7 +200,6 @@ export const ru = {
   'viewer.loading': 'Загрузка…',
 
   // --- Placeholders (replaced by T20b / T20c) ---
-  'review.title': 'Результат',
   'excluded.title': 'Исключённые',
   'about.title': 'О программе',
 

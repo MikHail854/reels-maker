@@ -12,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, type Page, test } from '@playwright/test';
 
+import { openEditor, row, rowKeys } from './fixtures/app';
+
 const MODEL = fileURLToPath(
   new URL('../public/models/clip-b32-openai/vision.quantized.onnx.part0', import.meta.url),
 );
@@ -144,15 +146,16 @@ test.describe('pipeline workers', () => {
     await page.getByTestId('start').click();
     await expect(page.getByTestId('screen-review')).toBeVisible({ timeout: 200_000 });
 
-    const carousel = page.getByTestId('carousel').first();
-    await expect(carousel).toBeVisible();
-    const count = Number(await carousel.getAttribute('data-count'));
+    const [key = ''] = await rowKeys(page);
+    const strip = row(page, key).getByTestId('row-strip');
+    await expect(strip).toBeVisible();
+    const count = Number(await strip.getAttribute('data-count'));
     expect(count).toBeGreaterThanOrEqual(3);
-    await expect(page.getByTestId('slide-canvas').first()).toHaveAttribute('data-state', 'ready', {
+    await expect(strip.getByTestId('slide-canvas').first()).toHaveAttribute('data-state', 'ready', {
       timeout: 30_000,
     });
 
-    const firstSlide = page.getByTestId('slide-open').first();
+    const firstSlide = strip.getByTestId('slide-open').first();
     await firstSlide.click();
     const viewer = page.getByTestId('photo-viewer');
     await expect(viewer).toBeVisible();
@@ -164,10 +167,14 @@ test.describe('pipeline workers', () => {
     await expect(viewer).toHaveCount(0);
     await expect(firstSlide).toBeFocused();
 
-    await page.getByTestId('slide-remove').first().click();
-    await expect(carousel).toHaveAttribute('data-count', String(count - 1));
-    await page.getByTestId('exclude-from-export').first().check();
-    await expect(page.getByTestId('exclude-from-export').first()).toBeChecked();
+    const editor = await openEditor(page, key);
+    await editor.getByTestId('slide-remove').first().click();
+    await expect(strip).toHaveCount(0); // the editor replaces the strip while open
+    await expect(editor.getByTestId('carousel')).toHaveAttribute('data-count', String(count - 1));
+    await editor.getByTestId('exclude-from-export').check();
+    await expect(editor.getByTestId('exclude-from-export')).toBeChecked();
+    await row(page, key).getByTestId('row-edit').click(); // «Готово»
+    await expect(strip).toHaveAttribute('data-count', String(count - 1));
     await expect(page.getByTestId('error-blocking')).toHaveCount(0);
   });
 });

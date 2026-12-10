@@ -175,7 +175,7 @@ export const CAPTION_EMOJI_MAX = 2; // prd 3.22.8.2
 export const CAPTION_EXCLAMATIONS_MAX = 1; // prd 3.22.8.2
 /** People condition: slides with ≥ 1 face needed before a caption may say «мы». */
 export const CAPTION_PEOPLE_MIN_SLIDES = 2; // prd 3.22.8.2
-/** Maximum length of a user-edited caption (`CarouselOverride.caption.text`). */
+/** Maximum length of a user-edited caption (`CarouselOverride.caption.text`), in code points. */
 export const CAPTION_TEXT_MAX = 2200; // prd 3.22.8.1
 
 /** Carousel scene: minimum mean softmax probability of the winning label. */

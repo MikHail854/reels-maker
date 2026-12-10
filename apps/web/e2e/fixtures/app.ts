@@ -1,8 +1,11 @@
 /** Shared steps of the E2E specs: pick → run → review, privacy guard, stored overrides. */
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-import { type BrowserContext, expect, type Page } from '@playwright/test';
+import { type BrowserContext, expect, type Locator, type Page } from '@playwright/test';
+
+import { readStoredZip, type ZipEntry } from './zip';
 
 const CLIP = '../../public/models/clip-b32-openai/vision.quantized.onnx';
 
@@ -79,11 +82,111 @@ export function storedOverrides(page: Page): Promise<string> {
   );
 }
 
-/** Item ids of a carousel, in slide order. */
-export function slideIds(page: Page, carouselIndex = 0): Promise<string[]> {
+/** Key of the summary carousel and its sidebar entry (core `SUMMARY_KEY`). */
+export const SUMMARY = 'summary';
+
+/**
+ * Desktop Chromium has `showDirectoryPicker`, so «Сохранить все» and «Сохранить» would pick a
+ * folder (prd 3.22.7.1–7.2); without it they download a ZIP. Call before `page.goto`.
+ */
+export async function withoutDirectoryPicker(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, 'showDirectoryPicker');
+    Reflect.deleteProperty(Window.prototype, 'showDirectoryPicker');
+  });
+}
+
+/**
+ * Replaces the folder picker with a folder `name` of the origin-private file system (no native
+ * dialog in a headless run). Call before `page.goto`; read the result with {@link opfsFiles}.
+ */
+export async function withOpfsDirectoryPicker(page: Page, name: string): Promise<void> {
+  await page.addInitScript((folder) => {
+    Object.defineProperty(window, 'showDirectoryPicker', {
+      configurable: true,
+      value: async () => {
+        const root = await navigator.storage.getDirectory();
+        return root.getDirectoryHandle(folder, { create: true });
+      },
+    });
+  }, name);
+}
+
+/** Paths (`a/b/c.jpg`) of every file under OPFS folder `name`, sorted. */
+export function opfsFiles(page: Page, name: string): Promise<string[]> {
+  return page.evaluate(async (folder) => {
+    type Dir = FileSystemDirectoryHandle & {
+      entries(): AsyncIterable<[string, FileSystemDirectoryHandle | FileSystemFileHandle]>;
+    };
+    const out: string[] = [];
+    const walk = async (dir: Dir, prefix: string): Promise<void> => {
+      for await (const [entry, handle] of dir.entries()) {
+        if (handle.kind === 'directory') await walk(handle, `${prefix}${entry}/`);
+        else out.push(`${prefix}${entry}`);
+      }
+    };
+    const root = await navigator.storage.getDirectory();
+    await walk(await root.getDirectoryHandle(folder), '');
+    return out.sort();
+  }, name);
+}
+
+/** A carousel row of the shown group (prd 3.22.6.4). */
+export function row(page: Page, key: string): Locator {
+  return page.locator(`[data-testid="carousel-row"][data-key="${key}"]`);
+}
+
+/** Keys of the carousel rows of the shown group, in publication order. */
+export function rowKeys(page: Page): Promise<string[]> {
   return page
-    .getByTestId('carousel')
-    .nth(carouselIndex)
+    .getByTestId('carousel-row')
+    .evaluateAll((rows) => rows.map((r) => r.getAttribute('data-key') ?? ''));
+}
+
+/** Sidebar entries (prd 3.22.6.2): the summary first, then the day groups. */
+export function groupNav(page: Page): Locator {
+  return page.getByTestId('group-nav');
+}
+
+/** Opens «Изменить» of a row and returns its carousel editor (prd 3.22.6.4, 3.11.2). */
+export async function openEditor(page: Page, key: string): Promise<Locator> {
+  await row(page, key).getByTestId('row-edit').click();
+  const editor = row(page, key).getByTestId('carousel-editor');
+  await expect(editor).toBeVisible();
+  return editor;
+}
+
+/** Item ids of the editor's slides, in slide order. */
+export function slideIds(editor: Locator): Promise<string[]> {
+  return editor
     .getByTestId('slide')
     .evaluateAll((slides) => slides.map((s) => s.getAttribute('data-item-id') ?? ''));
+}
+
+/** A saved ZIP: its root folder (= trip name) and its stored entries. */
+export type SavedZip = { readonly root: string; readonly entries: ReadonlyArray<ZipEntry> };
+
+/**
+ * «Сохранить все» → «Скачать архив» (needs {@link withoutDirectoryPicker}) and the downloaded
+ * single-part ZIP, read back. Returns the slide count of the dialog summary too.
+ */
+export async function saveAllZip(page: Page): Promise<SavedZip & { readonly slides: number }> {
+  await page.getByTestId('save-all').click();
+  await expect(page.getByTestId('save-all-dialog')).toBeVisible();
+  const slides = Number(await page.getByTestId('save-all-summary').getAttribute('data-slides'));
+  await expect(page.getByTestId('save-all-start')).toHaveAttribute('data-target', 'zip');
+  const downloading = page.waitForEvent('download');
+  await page.getByTestId('save-all-start').click();
+  const download = await downloading;
+  await expect(page.getByTestId('save-all-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
+  const root = download.suggestedFilename().replace(/\.zip$/, '');
+  const entries = readStoredZip(await readFile(await download.path()));
+  await page.getByTestId('save-all-close').click();
+  await expect(page.getByTestId('save-all-dialog')).toHaveCount(0);
+  return { root, entries, slides };
+}
+
+/** Distinct `<NN title>` folders of saved entries, in entry order. */
+export function folders(entries: ReadonlyArray<ZipEntry>): string[] {
+  return [...new Set(entries.map((e) => e.name.split('/')[1] ?? ''))];
 }

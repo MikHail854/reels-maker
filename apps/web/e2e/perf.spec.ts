@@ -21,6 +21,8 @@ import { promisify } from 'node:util';
 
 import { type CDPSession, expect, type Page, test } from '@playwright/test';
 
+import { withoutDirectoryPicker } from './fixtures/app';
+
 const TRIP_DIR = process.env['PERF_TRIP_DIR'] ?? '';
 const execFileAsync = promisify(execFile);
 
@@ -171,6 +173,7 @@ test.describe('performance (prd §5)', () => {
   }, testInfo) => {
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
+    await withoutDirectoryPicker(page); // prd 3.22.7.2: the save-all ZIP (no native folder dialog)
     await page.goto('/');
     const env = await page.evaluate(() => {
       const gl = document.createElement('canvas').getContext('webgl2');
@@ -197,9 +200,7 @@ test.describe('performance (prd §5)', () => {
 
     await page.getByTestId('save-all').click();
     // prd §5 measures the carousel slides (the save has no originals since prd 3.22.7.5).
-    const slides = Number(
-      await page.getByTestId('save-all-summary').getAttribute('data-slides'),
-    );
+    const slides = Number(await page.getByTestId('save-all-summary').getAttribute('data-slides'));
     const carousels = Number(
       await page.getByTestId('save-all-summary').getAttribute('data-carousels'),
     );

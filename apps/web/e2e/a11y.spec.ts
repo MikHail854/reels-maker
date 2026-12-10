@@ -1,0 +1,127 @@
+/**
+ * Accessibility (prd 3.22.12, 3.22.1; T66): axe-core (WCAG 2.1 A/AA rules) finds no serious or
+ * critical violation on Pick, Processing, Review in both themes, the trip settings popover in both
+ * themes, the carousel editor, the «Добавить фото» picker, the save-all dialog and Excluded.
+ * Runs without the shipped models: the model requests fail, so the run completes degraded
+ * (`E_MODEL_LOAD_FAILED` warning, prd §4) and the screens are the same.
+ */
+import AxeBuilder from '@axe-core/playwright';
+import { expect, type Page, test } from '@playwright/test';
+
+import { openEditor, pickFiles, rowKeys, RUN_TIMEOUT_MS, runToReview } from './fixtures/app';
+import { writeSyntheticTrip } from './fixtures/syntheticTrip';
+
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+/** Serious / critical axe violations of the page (rule id + first offending nodes). */
+async function seriousViolations(page: Page): Promise<ReadonlyArray<string>> {
+  const result = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  return result.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map(
+      (v) =>
+        `${v.id}: ${v.nodes
+          .slice(0, 3)
+          .map((n) => n.target.join(' '))
+          .join(' | ')}`,
+    );
+}
+
+async function expectAccessible(page: Page, where: string): Promise<void> {
+  await settled(page);
+  expect(await seriousViolations(page), where).toEqual([]);
+}
+
+/** Switches the theme with the header toggle (the default follows the system scheme). */
+async function useTheme(page: Page, theme: 'light' | 'dark'): Promise<void> {
+  const toggle = page.getByTestId('theme-toggle');
+  if ((await toggle.getAttribute('data-theme-current')) !== theme) {
+    await toggle.click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  }
+  await expect(toggle).toHaveAttribute('data-theme-current', theme);
+  await settled(page);
+}
+
+/**
+ * Waits for running CSS transitions (`transition-colors` after a theme switch); endless CSS
+ * animations (progress, spinners) are not waited for.
+ */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const transitions = document.getAnimations().filter((a) => a instanceof CSSTransition);
+    await Promise.all(transitions.map((a) => a.finished.catch(() => undefined)));
+  });
+}
+
+test.describe('accessibility (axe)', () => {
+  test.describe.configure({ timeout: 2 * RUN_TIMEOUT_MS });
+
+  test('has no serious violations on the pick screen in both themes', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('screen-pick')).toBeVisible();
+
+    await useTheme(page, 'light');
+    await expectAccessible(page, 'pick, light');
+    await useTheme(page, 'dark');
+    await expectAccessible(page, 'pick, dark');
+  });
+
+  test('has no serious violations on the processing screen', async ({ page }) => {
+    // The model requests never answer, so the run stays on the processing screen.
+    await page.route('**/models/**', () => undefined);
+    await page.goto('/');
+    const trip = await writeSyntheticTrip(page);
+    await pickFiles(page, trip.files);
+    await page.getByTestId('start').click();
+    await expect(page.getByTestId('screen-processing')).toBeVisible();
+
+    await useTheme(page, 'light');
+    await expectAccessible(page, 'processing, light');
+    await useTheme(page, 'dark');
+    await expectAccessible(page, 'processing, dark');
+  });
+
+  test('has no serious violations on the review screens and dialogs in both themes', async ({
+    page,
+  }) => {
+    await page.route('**/models/**', (route) => route.abort());
+    await page.goto('/');
+    const trip = await writeSyntheticTrip(page);
+    await runToReview(page, trip.files);
+    const [key = ''] = await rowKeys(page);
+    await expect(page.getByTestId('slide-canvas').first()).toHaveAttribute('data-state', 'ready', {
+      timeout: 30_000,
+    });
+
+    for (const theme of ['light', 'dark'] as const) {
+      await useTheme(page, theme);
+      await expectAccessible(page, `review, ${theme}`);
+
+      await page.locator('[data-testid="trip-settings"]:visible').click();
+      await expect(page.getByTestId('trip-settings-popover')).toBeVisible();
+      await expectAccessible(page, `trip settings popover, ${theme}`);
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('trip-settings-popover')).toHaveCount(0);
+
+      const editor = await openEditor(page, key);
+      await expectAccessible(page, `carousel editor, ${theme}`);
+      await editor.getByTestId('carousel-add').click();
+      await expect(page.getByTestId('add-drawer')).toBeVisible();
+      await expectAccessible(page, `«Добавить фото», ${theme}`);
+      await page.getByTestId('add-close').click();
+      await page.getByTestId('row-edit').first().click();
+
+      await page.getByTestId('save-all').click();
+      await expect(page.getByTestId('save-all-dialog')).toBeVisible();
+      await expectAccessible(page, `save-all dialog, ${theme}`);
+      await page.getByTestId('save-all-dismiss').click();
+
+      await page.getByTestId('nav-excluded').click();
+      await expect(page.getByTestId('screen-excluded')).toBeVisible();
+      await expectAccessible(page, `excluded, ${theme}`);
+      await page.getByTestId('nav-back').click();
+      await expect(page.getByTestId('screen-review')).toBeVisible();
+    }
+  });
+});

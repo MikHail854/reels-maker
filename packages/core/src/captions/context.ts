@@ -3,6 +3,7 @@
  * people condition, cover wall time, place and trip length. The plan has epoch ms only, so capture
  * times (with `tzOffsetMin`) and features come from the trip items; the browser offset is injected.
  */
+import { placeName } from '../chapters/naming';
 import { CAPTION_PEOPLE_MIN_SLIDES } from '../constants';
 import {
   type CaptureTime,
@@ -11,7 +12,7 @@ import {
   toLocalWallMs,
 } from '../time/localWall';
 import type { ItemFeatures } from '../types/features';
-import { type Carousel, type Chapter, SUMMARY_KEY, type TripPlan } from '../types/plan';
+import { type Carousel, SUMMARY_KEY, type TripPlan } from '../types/plan';
 import type { CaptionContext } from './generate';
 import { carouselScene, type SceneModel } from './scene';
 import { wallHour } from './slots';
@@ -34,11 +35,6 @@ export type CaptionContextInput = {
   /** Scene prompt matrix; `null` (e.g. model unavailable) → scene `any`. */
   readonly sceneModel: SceneModel | null;
 };
-
-/** Place name of a chapter: city, else country (prd 3.6.4). */
-function chapterPlace(chapter: Chapter): string | null {
-  return chapter.place?.name ?? chapter.place?.country ?? null;
-}
 
 /** Summary place: the most frequent chapter country (ties → first in plan order), else `null`. */
 function summaryPlace(plan: TripPlan): string | null {
@@ -111,7 +107,7 @@ export function captionContext(input: CaptionContextInput): CaptionContext | nul
     scene: carouselScene(embeddings, wallHour(coverWallMs), input.sceneModel),
     people: hasPeople(carousel, items),
     coverWallMs,
-    place: chapter === undefined ? summaryPlace(plan) : chapterPlace(chapter),
+    place: chapter === undefined ? summaryPlace(plan) : placeName(chapter),
     tripDays: isSummary ? tripDays(input) : 1,
   };
 }

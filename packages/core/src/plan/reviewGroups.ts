@@ -7,7 +7,7 @@
  * when `plan.summary` exists (the UI shows it as the first entry «Итоги поездки»), and
  * {@link publicationOrder} lists it first with number `00` and `groupKey` {@link SUMMARY_KEY}.
  */
-import { formatRuDateRange, tripDayIndex } from '../chapters/naming';
+import { formatRuDateRange, placeName, tripDayIndex } from '../chapters/naming';
 import { SUMMARY_TITLE_PREFIX } from '../carousel/summary';
 import {
   type CaptureTime,
@@ -103,11 +103,6 @@ export type PublicationEntry = {
   /** {@link ReviewGroup.key}, or {@link SUMMARY_KEY} for the summary. */
   readonly groupKey: string;
 };
-
-/** Place name of a chapter: city, else country, else `null` (prd 3.6.4). */
-function placeName(chapter: Chapter): string | null {
-  return chapter.place?.name ?? chapter.place?.country ?? null;
-}
 
 /** Group title (prd 3.22.6.3). */
 function groupTitle(chapters: ReadonlyArray<Chapter>, dayIndex: number): string {

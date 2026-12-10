@@ -28,7 +28,7 @@ export type FeatureFlags = {
   readonly hevcMain10WebCodecs: boolean;
   /** `VideoDecoder` exists at all. */
   readonly webCodecs: boolean;
-  /** `showDirectoryPicker` exists: sorted originals export (prd 2.4, 3.12). */
+  /** `showDirectoryPicker` exists: save into a picked folder (prd 3.12.6, 3.22.7). */
   readonly directoryExport: boolean;
   /** `<input webkitdirectory>` folder pick (prd 3.1.1). */
   readonly folderPick: boolean;

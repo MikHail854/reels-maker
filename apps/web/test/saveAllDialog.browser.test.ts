@@ -24,7 +24,8 @@ import type {
 } from '../src/export/exportJob';
 import type { TripSession } from '../src/pipeline/session';
 import { SaveAllDialog } from '../src/review/SaveAllDialog';
-import type { SaveAllDeps } from '../src/review/useSaveAll';
+import { progressText } from '../src/review/saveAllText';
+import { type SaveAllDeps, useSaveAll } from '../src/review/useSaveAll';
 import { may, planOf } from '../src/review/testPlan';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -288,6 +289,47 @@ describe('SaveAllDialog run', () => {
     expect(runJob).not.toHaveBeenCalled();
   });
 
+  // prd 3.22.7.4: the typed name is kept only when the save starts
+  it('stores no trip name when the folder picker is dismissed', async () => {
+    const { setOverrides } = seed();
+    const dismissed = rejected<FileSystemDirectoryHandle>(
+      new AppError('E_CANCELLED', 'picker dismissed'),
+    );
+    mount({ pickDirectory: () => dismissed, directory: true });
+    typeName('Анталья');
+
+    click('save-all-start');
+    await act(async () => {
+      await dismissed.catch(() => undefined);
+    });
+
+    expect(setOverrides).not.toHaveBeenCalled();
+  });
+
+  it('starts no save when the folder is picked after the dialog was closed', async () => {
+    const { setOverrides } = seed();
+    let pick: (directory: FileSystemDirectoryHandle) => void = () => undefined;
+    const picked = new Promise<FileSystemDirectoryHandle>((resolve) => {
+      pick = resolve;
+    });
+    const runJob = vi.fn<(input: ExportJobInput) => Promise<ExportJobResult>>();
+    mount({ runJob, pickDirectory: () => picked, directory: true });
+    click('save-all-start');
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+
+    pick({ name: 'Downloads' } as FileSystemDirectoryHandle);
+    await act(async () => {
+      await picked;
+    });
+
+    expect(runJob).not.toHaveBeenCalled();
+    expect(setOverrides).not.toHaveBeenCalled();
+    expect(appStore.getState().exporting).toBe(false);
+  });
+
   // prd 3.22.11: E_EXPORT_FAILED is shown, the user can try again
   it('shows the error and «Попробовать снова» when the save fails', async () => {
     seed();
@@ -393,6 +435,40 @@ async function flush(): Promise<void> {
 }
 
 describe('SaveAllDialog cancel', () => {
+  // prd 3.12.3: the outcome (and a partial folder) is always shown, so no silent close mid-save
+  it('stays open without a close button while the save runs when Esc is pressed', () => {
+    seed();
+    const { runJob } = abortableJob();
+    const { onClose } = mount({ runJob, directory: false });
+    click('save-all-start');
+    const dialog = q('save-all-dialog');
+
+    act(() => {
+      dialog?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialog?.querySelector(`[aria-label="${t('dialog.close')}"]`)).toBeNull();
+    expect(q('save-all-body')?.dataset['phase']).toBe('running');
+  });
+
+  it('closes on Esc again when the save was cancelled', async () => {
+    seed();
+    const { runJob } = abortableJob();
+    const { onClose } = mount({ runJob, directory: false });
+    click('save-all-start');
+    click('save-all-cancel');
+    await flush();
+
+    act(() => {
+      q('save-all-dialog')?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   // prd 3.12.3: «Отменить» stops the running save
   it('aborts the running save and shows «Сохранение отменено» when «Отменить» is clicked', async () => {
     seed();
@@ -425,5 +501,62 @@ describe('SaveAllDialog cancel', () => {
 
     expect(signals[0]?.aborted).toBe(true);
     expect(appStore.getState().exporting).toBe(false);
+  });
+});
+
+/** Renders `useSaveAll` alone (the dialog cannot be made to plan > 1 part without 1 GiB of slides). */
+function SaveAllProbe({ runJob, zipParts }: { runJob: SaveAllDeps['runJob']; zipParts: number }) {
+  const state = appStore.getState();
+  const save = useSaveAll({
+    session: state.session as TripSession,
+    applied: state.applied as AppliedPlan,
+    carousels: [],
+    target: 'zip',
+    zipParts,
+    deps: { runJob },
+  });
+  return createElement(
+    'div',
+    null,
+    createElement('button', {
+      'data-testid': 'probe-start',
+      onClick: () => {
+        save.start('Trip');
+      },
+    }),
+    createElement(
+      'p',
+      { 'data-testid': 'probe-progress' },
+      save.phase.kind === 'running' ? progressText(save.phase) : save.phase.kind,
+    ),
+  );
+}
+
+describe('SaveAllDialog ZIP part progress', () => {
+  // prd 3.17.2 / T66: a split ZIP shows «Часть 1 из {n}» from the first part on
+  it('shows «Часть 1 из 3» while the first part of a split ZIP is built', () => {
+    seed();
+    let report: ((p: { done: number; total: number }) => void) | undefined;
+    const runJob = vi.fn<(input: ExportJobInput) => Promise<ExportJobResult>>((input) => {
+      report = input.onProgress;
+      return new Promise(() => undefined);
+    });
+    const el = document.createElement('div');
+    document.body.append(el);
+    host = el;
+    const r = createRoot(el);
+    root = r;
+    act(() => {
+      r.render(createElement(SaveAllProbe, { runJob, zipParts: 3 }));
+    });
+    click('probe-start');
+
+    act(() => {
+      report?.({ done: 2, total: 40 });
+    });
+
+    expect(q('probe-progress')?.textContent).toBe(
+      t('save.progress.part', { k: 1, n: 3, done: 2, total: 40 }),
+    );
   });
 });

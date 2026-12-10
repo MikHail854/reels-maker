@@ -175,8 +175,30 @@ export function chapterTitle(
   dayIndex: number,
 ): string {
   const dates = formatRuDateRange(fromWallMs, toWallMs);
-  const label = place?.name ?? place?.country ?? null;
+  const label = placeLabel(place);
   return label === null ? `День ${dayIndex} · ${dates}` : `${label}, ${dates}`;
+}
+
+/** Label of a place: city, else country, else `null` (prd 3.6.4). */
+function placeLabel(place: Place | null | undefined): string | null {
+  return place?.name ?? place?.country ?? null;
+}
+
+/**
+ * Place name of a chapter (prd 3.6.4): its city, else its country, else `null` (no place). The one
+ * rule behind chapter titles, review group titles (prd 3.22.6.3), short titles (prd 3.22.6.7) and
+ * the caption `{place}` slot (prd 3.22.8.3).
+ */
+export function placeName(chapter: Pick<Chapter, 'place'>): string | null {
+  return placeLabel(chapter.place);
+}
+
+/**
+ * Whether any of `chapters` has a place name (prd 3.22.6.3: a review group without one is titled
+ * `День {n}`).
+ */
+export function hasPlaceName(chapters: ReadonlyArray<Pick<Chapter, 'place'>>): boolean {
+  return chapters.some((c) => placeName(c) !== null);
 }
 
 /**

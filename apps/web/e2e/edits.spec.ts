@@ -1,44 +1,44 @@
 /**
  * Review edits persist across a reload (prd 2.3, 3.9.2, 3.11.2): reorder, remove, replace, cover,
- * rename and "exclude from export" are stored per trip key and restored when the same files are
- * picked again. «Добавить фото» (prd 3.19): adds from the alternates, another chapter and the
- * excluded bin, removes an added slide, and the export carries every slide. Auto-enhance (prd
- * 3.20.5, 3.20.7): trip / carousel / photo switches, the strength survives a reload, «До/после»
- * never persists. Needs the shipped models (the re-pick must hit the same cache tag).
+ * rename and «Не сохранять» in the carousel editor («Изменить», prd 3.22.6.4) are stored per trip
+ * key and restored when the same files are picked again. «Добавить фото» (prd 3.19): adds from the
+ * alternates, another chapter and the excluded bin, removes an added slide, and the save carries
+ * every slide. Auto-enhance (prd 3.20.5, 3.20.7; parked behind `FEATURES.autoEnhance`): trip /
+ * carousel / photo switches, the strength survives a reload, «До/после» never persists. Needs the
+ * shipped models (the re-pick must hit the same cache tag).
  */
-import { readFile } from 'node:fs/promises';
-
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 import {
   MODELS_INSTALLED,
   NO_MODELS_REASON,
+  openEditor,
+  row,
+  rowKeys,
   RUN_TIMEOUT_MS,
   runToReview,
+  saveAllZip,
   slideIds,
   storedOverrides,
+  withoutDirectoryPicker,
 } from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
-import { readStoredZip } from './fixtures/zip';
 import { FEATURES } from '../src/app/features';
 
 const TITLE = 'Набережная E2E';
 
-/** Sum of the slide counts of every carousel on the review screen. */
-async function totalSlides(page: Page): Promise<number> {
-  const counts = await page
-    .getByTestId('carousel')
-    .evaluateAll((list) => list.map((c) => Number(c.getAttribute('data-count'))));
-  return counts.reduce((a, b) => a + b, 0);
+/** Slide count of the open editor. */
+async function editorCount(editor: Locator): Promise<number> {
+  return Number(await editor.getByTestId('carousel').getAttribute('data-count'));
 }
 
-/** Clicks «Добавить» of `candidate` and waits until the photo is the last slide of `chapter`. */
-async function addAndExpectLast(chapter: Locator, candidate: Locator): Promise<string> {
+/** Clicks «Добавить» of `candidate` and waits until the photo is the last slide of `editor`. */
+async function addAndExpectLast(editor: Locator, candidate: Locator): Promise<string> {
   const id = (await candidate.getAttribute('data-item-id')) ?? '';
-  const before = Number(await chapter.getByTestId('carousel').getAttribute('data-count'));
+  const before = await editorCount(editor);
   await candidate.getByTestId('add-candidate-add').click();
-  await expect(chapter.getByTestId('carousel')).toHaveAttribute('data-count', String(before + 1));
-  await expect(chapter.getByTestId('slide').last()).toHaveAttribute('data-item-id', id);
+  await expect(editor.getByTestId('carousel')).toHaveAttribute('data-count', String(before + 1));
+  await expect(editor.getByTestId('slide').last()).toHaveAttribute('data-item-id', id);
   return id;
 }
 
@@ -55,6 +55,13 @@ async function holdWithMouse(page: Page, button: Locator, during: () => Promise<
   await expect(button).toHaveAttribute('aria-pressed', 'false');
 }
 
+/** Key of the first carousel of the first day group (selected when the review opens). */
+async function firstDayKey(page: Page): Promise<string> {
+  const [key] = await rowKeys(page);
+  if (key === undefined) throw new Error('no carousel in the first day group');
+  return key;
+}
+
 test.describe('review edits', () => {
   test.skip(!MODELS_INSTALLED, NO_MODELS_REASON);
   test.describe.configure({ timeout: 3 * RUN_TIMEOUT_MS });
@@ -65,23 +72,22 @@ test.describe('review edits', () => {
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
     await runToReview(page, trip.files);
-    const chapter = page.getByTestId('chapter-card').first();
-    const carouselIndex = 1; // carousel 0 is «Итоги поездки» (summary card comes first)
-    await expect(page.getByTestId('summary-card')).toBeVisible();
-    const initial = await slideIds(page, carouselIndex);
+    const key = await firstDayKey(page);
+    const editor = await openEditor(page, key);
+    const initial = await slideIds(editor);
     expect(initial.length).toBeGreaterThanOrEqual(3); // variable length, ≥ 3 slides (prd 3.16.5)
 
     // Reorder: move the first slide right.
-    await chapter.getByTestId('slide-right').first().click();
-    await expect.poll(() => slideIds(page, carouselIndex)).not.toEqual(initial);
+    await editor.getByTestId('slide-right').first().click();
+    await expect.poll(() => slideIds(editor)).not.toEqual(initial);
     // Remove the last slide.
-    await chapter.getByTestId('slide-remove').last().click();
-    await expect(chapter.getByTestId('carousel')).toHaveAttribute(
+    await editor.getByTestId('slide-remove').last().click();
+    await expect(editor.getByTestId('carousel')).toHaveAttribute(
       'data-count',
       String(initial.length - 1),
     );
     // Replace the first slide with an alternate, when the chapter has one.
-    await chapter.getByTestId('slide-replace').first().click();
+    await editor.getByTestId('slide-replace').first().click();
     const drawer = page.getByTestId('alternates-drawer');
     await expect(drawer).toBeVisible();
     const choices = drawer.getByTestId('alternate-choose');
@@ -89,13 +95,16 @@ test.describe('review edits', () => {
     else await drawer.getByTestId('alternates-close').click();
     await expect(drawer).toHaveCount(0);
     // Cover: make the second slide the cover.
-    await chapter.getByTestId('slide-cover').nth(1).click();
-    // Rename (commits on Enter) and exclude the chapter from export.
-    await chapter.getByTestId('chapter-title').fill(TITLE);
-    await chapter.getByTestId('chapter-title').press('Enter');
-    await chapter.getByTestId('exclude-from-export').check();
-    const edited = await slideIds(page, carouselIndex);
-    const cover = await chapter
+    await editor.getByTestId('slide-cover').nth(1).click();
+    // Rename (commits on Enter) and «Не сохранять» (prd 3.22.6.8: dimmed, no number).
+    await editor.getByTestId('chapter-title').fill(TITLE);
+    await editor.getByTestId('chapter-title').press('Enter');
+    await expect(row(page, key).getByTestId('row-title')).toHaveText(TITLE);
+    await editor.getByTestId('exclude-from-export').check();
+    await expect(row(page, key)).toHaveAttribute('data-number', '');
+    await expect(row(page, key).getByTestId('row-not-saved')).toBeVisible();
+    const edited = await slideIds(editor);
+    const cover = await editor
       .locator('[data-testid="slide"]:has([data-testid="slide-cover-badge"])')
       .getAttribute('data-item-id');
     // The last edit (exclude from export) is saved once the stored record carries it.
@@ -105,10 +114,11 @@ test.describe('review edits', () => {
     await page.reload();
     await runToReview(page, trip.files);
 
-    const restored = page.getByTestId('chapter-card').first();
+    await expect(row(page, key).getByTestId('row-title')).toHaveText(TITLE);
+    const restored = await openEditor(page, key);
     await expect(restored.getByTestId('chapter-title')).toHaveValue(TITLE);
     await expect(restored.getByTestId('exclude-from-export')).toBeChecked();
-    expect(await slideIds(page, carouselIndex)).toEqual(edited);
+    expect(await slideIds(restored)).toEqual(edited);
     await expect(
       restored.locator('[data-testid="slide"]:has([data-testid="slide-cover-badge"])'),
     ).toHaveAttribute('data-item-id', cover ?? '');
@@ -117,14 +127,16 @@ test.describe('review edits', () => {
   test('adds photos from the alternates, another chapter and the excluded bin', async ({
     page,
   }) => {
-    // prd 3.19.3–5: picker tabs, add (kept / other chapter / restore), remove an added slide, export
+    // prd 3.19.3–5: picker tabs, add (kept / other chapter / restore), remove an added slide, save
+    await withoutDirectoryPicker(page);
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
     await runToReview(page, trip.files);
-    const chapter = page.getByTestId('chapter-card').first();
-    const initial = Number(await chapter.getByTestId('carousel').getAttribute('data-count'));
+    const key = await firstDayKey(page);
+    const editor = await openEditor(page, key);
+    const initial = await editorCount(editor);
 
-    await chapter.getByTestId('carousel-add').click();
+    await editor.getByTestId('carousel-add').click();
     const drawer = page.getByTestId('add-drawer');
     await expect(drawer).toBeVisible();
     await expect(drawer.getByTestId('add-tab-alternates')).toHaveAttribute('aria-selected', 'true');
@@ -132,7 +144,7 @@ test.describe('review edits', () => {
     // «Запасные»: add the first alternate (the synthetic trip leaves alternates); it leaves the list.
     const alternate = drawer.getByTestId('add-candidate').first();
     await expect(alternate).toBeVisible();
-    const id = await addAndExpectLast(chapter, alternate);
+    const id = await addAndExpectLast(editor, alternate);
     await expect(drawer.locator(`[data-testid="add-candidate"][data-item-id="${id}"]`)).toHaveCount(
       0,
     );
@@ -141,7 +153,7 @@ test.describe('review edits', () => {
     await expect(drawer.getByTestId('add-tab-all')).toHaveAttribute('aria-selected', 'true');
     const otherChapter = drawer.locator('[data-testid="add-group"][data-kind="chapter"]').nth(1);
     const otherId = await addAndExpectLast(
-      chapter,
+      editor,
       otherChapter.getByTestId('add-candidate').first(),
     );
     // Focus moves to the next «Добавить» button (the added tile is gone).
@@ -150,52 +162,46 @@ test.describe('review edits', () => {
       `[data-testid="add-group"][data-kind="excluded"] [data-testid="add-candidate"][data-item-id^="${trip.dark}:"]`,
     );
     await expect(dark.getByTestId('add-candidate-badge')).toBeVisible();
-    const darkId = await addAndExpectLast(chapter, dark);
+    const darkId = await addAndExpectLast(editor, dark);
     await expect(dark).toHaveCount(0);
-    const count = Number(await chapter.getByTestId('carousel').getAttribute('data-count'));
+    const count = await editorCount(editor);
     await expect(drawer.getByTestId('add-counter')).toHaveAttribute('data-count', String(count));
     await drawer.getByTestId('add-close').click();
     await expect(drawer).toHaveCount(0);
-    expect(await slideIds(page, 1)).toContain(otherId);
+    expect(await slideIds(editor)).toContain(otherId);
 
     // Remove an added slide: it leaves the carousel.
-    await chapter
+    await editor
       .locator(`[data-testid="slide"][data-item-id="${darkId}"]`)
       .getByTestId('slide-remove')
       .click();
-    await expect(chapter.getByTestId('carousel')).toHaveAttribute('data-count', String(count - 1));
+    await expect(editor.getByTestId('carousel')).toHaveAttribute('data-count', String(count - 1));
     await expect.poll(() => storedOverrides(page)).toContain('"added"');
 
-    // Export renders the applied plan: one JPEG per slide of every carousel.
-    const slides = await totalSlides(page);
-    await page.getByTestId('save-all').click();
-    await expect(page.getByTestId('save-all-summary')).toHaveAttribute(
-      'data-slides',
-      String(slides),
-    );
-    const downloading = page.waitForEvent('download');
-    await page.getByTestId('save-all-start').click();
-    const download = await downloading;
-    await expect(page.getByTestId('save-all-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
-    const root = download.suggestedFilename().replace(/\.zip$/, '');
-    const entries = readStoredZip(await readFile(await download.path()));
-    // prd 3.22.7.3: <TripName>/<NN title>/NN.jpg, slides only
+    // The save renders the applied plan: one JPEG per slide of every carousel.
+    const { root, entries, slides } = await saveAllZip(page);
+    // prd 3.22.7.3: <TripName>/<NN title>/NN.jpg, slides only; the edited carousel has count − 1
     expect(entries.filter((e) => /^[^/]+\/\d{2,} [^/]+\/\d{2,}\.jpg$/.test(e.name))).toHaveLength(
       slides,
     );
     expect(entries.every((e) => e.name.startsWith(`${root}/`))).toBe(true);
+    const number = (await row(page, key).getAttribute('data-number')) ?? '';
+    expect(entries.filter((e) => e.name.split('/')[1]?.startsWith(`${number} `))).toHaveLength(
+      count - 1,
+    );
   });
 
   test('switches the auto-enhance and keeps the strength after a reload', async ({ page }) => {
     test.skip(!FEATURES.autoEnhance, 'auto-enhance parked (FEATURES.autoEnhance, prd 3.20)');
-    // prd 3.20.5 switches + strength, prd 3.20.7 UI
+    // prd 3.20.5 switches + strength, prd 3.20.7 UI (controls inside the carousel editor, 3.22.10)
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
     await runToReview(page, trip.files);
-    const tripSwitch = page.getByTestId('trip-enhance');
-    const chapter = page.getByTestId('chapter-card').first();
-    const carouselSwitch = chapter.getByTestId('carousel-enhance');
-    const firstSlideSwitch = chapter.getByTestId('slide-enhance').first();
+    const key = await firstDayKey(page);
+    const editor = await openEditor(page, key);
+    const tripSwitch = editor.getByTestId('trip-enhance');
+    const carouselSwitch = editor.getByTestId('carousel-enhance');
+    const firstSlideSwitch = editor.getByTestId('slide-enhance').first();
     await expect(tripSwitch).toBeChecked();
     await expect(carouselSwitch).toBeChecked();
     await expect(firstSlideSwitch).toHaveAttribute('data-on', 'true');
@@ -218,10 +224,10 @@ test.describe('review edits', () => {
     // Trip switch clears every carousel and photo switch.
     await tripSwitch.check();
     await expect(carouselSwitch).toBeChecked();
-    await expect(chapter.locator('[data-testid="slide-enhance"][data-on="false"]')).toHaveCount(0);
+    await expect(editor.locator('[data-testid="slide-enhance"][data-on="false"]')).toHaveCount(0);
 
     // Strength 50 %: written (debounced) as 0.5, the enhance switches are gone.
-    const slider = page.getByTestId('enhance-strength');
+    const slider = editor.getByTestId('enhance-strength');
     await slider.fill('50');
     await expect(slider).toHaveAttribute('aria-valuetext', '50 %');
     await expect.poll(() => storedOverrides(page)).toContain('"strength":0.5');
@@ -230,18 +236,15 @@ test.describe('review edits', () => {
     expect(stored).not.toContain('"items"');
 
     // «До/после» of the carousel (mouse and Space): identity renders while held, nothing stored.
-    const beforeAfter = chapter.getByTestId('carousel-before-after');
+    const beforeAfter = editor.getByTestId('carousel-before-after');
     await holdWithMouse(page, beforeAfter, async () => {
-      await expect(chapter.getByTestId('slide-open').first()).toHaveAttribute(
-        'data-before',
-        'true',
-      );
-      await expect(chapter.getByTestId('slide-canvas-before').first()).toHaveAttribute(
+      await expect(editor.getByTestId('slide-open').first()).toHaveAttribute('data-before', 'true');
+      await expect(editor.getByTestId('slide-canvas-before').first()).toHaveAttribute(
         'data-state',
         'ready',
       );
     });
-    await expect(chapter.getByTestId('slide-open').first()).toHaveAttribute('data-before', 'false');
+    await expect(editor.getByTestId('slide-open').first()).toHaveAttribute('data-before', 'false');
     await beforeAfter.focus();
     await page.keyboard.down(' ');
     await expect(beforeAfter).toHaveAttribute('aria-pressed', 'true');
@@ -250,12 +253,12 @@ test.describe('review edits', () => {
     // A pointer-less click (screen reader, Enter) toggles the hold instead.
     await page.keyboard.press('Enter');
     await expect(beforeAfter).toHaveAttribute('aria-pressed', 'true');
-    await expect(chapter.getByTestId('slide-open').first()).toHaveAttribute('data-before', 'true');
+    await expect(editor.getByTestId('slide-open').first()).toHaveAttribute('data-before', 'true');
     await page.keyboard.press('Enter');
     await expect(beforeAfter).toHaveAttribute('aria-pressed', 'false');
 
     // The slides viewer shows the enhanced slide colour; «До/после» there too; photo switch.
-    await chapter.getByTestId('slide-open').first().click();
+    await editor.getByTestId('slide-open').first().click();
     const canvas = page.getByTestId('viewer-canvas');
     await expect(canvas).toHaveAttribute('data-render', 'enhanced');
     await holdWithMouse(page, page.getByTestId('viewer-before-after'), async () => {
@@ -276,21 +279,24 @@ test.describe('review edits', () => {
     await photoSwitch.click();
     await expect(photoSwitch).toHaveText('Улучшение: вкл');
     await page.getByTestId('viewer-close').click();
-    // Other viewers show the plain original.
-    await chapter.getByTestId('chapter-photos-toggle').click();
-    await chapter.getByTestId('photo-open').first().click();
+    // Other viewers (the «Добавить фото» picker) show the plain original.
+    await editor.getByTestId('carousel-add').click();
+    await page.getByTestId('add-drawer').getByTestId('add-candidate-open').first().click();
     await expect(canvas).toHaveAttribute('data-render', 'plain');
     await expect(page.getByTestId('viewer-before-after')).toHaveCount(0);
     await page.getByTestId('viewer-close').click();
+    await page.getByTestId('add-close').click();
     expect(await storedOverrides(page)).toBe(stored);
 
     await page.reload();
     await runToReview(page, trip.files);
 
-    await expect(page.getByTestId('enhance-strength')).toHaveValue('50');
-    await expect(page.getByTestId('trip-enhance')).toBeChecked();
-    await expect(
-      page.getByTestId('chapter-card').first().getByTestId('carousel-before-after'),
-    ).toHaveAttribute('aria-pressed', 'false');
+    const reopened = await openEditor(page, key);
+    await expect(reopened.getByTestId('enhance-strength')).toHaveValue('50');
+    await expect(reopened.getByTestId('trip-enhance')).toBeChecked();
+    await expect(reopened.getByTestId('carousel-before-after')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
   });
 });

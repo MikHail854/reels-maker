@@ -9,11 +9,11 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 | 0 | Spikes: image I/O throughput, ML quality/speed | done | `.claude/tasks/prd.md`, `tasks.md` (T1–T3) |
 | MVP-1 | Trip culling → chapters → carousels per chapter + "Итоги поездки" (web) | done (2026-12-07; deploy pending Cloudflare secrets, perf in `docs/perf.md`) | `.claude/tasks/prd.md`, `tasks.md` (T4–T22) |
 | MVP-1.1–1.3 | Selection rework after the real-trip test: eval, subjects, strangers, floor, order, cover options | done (2026-12-08) | `.claude/tasks/prd.md` 3.14–3.16, `tasks.md` (T23–T37) |
-| MVP-1.4 | Export quality: full-quality slides (up to 2160×2700, q 0.95), originals in the ZIP in parts | done (2026-12-08) | `.claude/tasks/prd.md` 3.17, `tasks.md` (T38–T39) |
-| MVP-1.5 | Dense chapters: a dense day splits into episodes (time gaps, moves), per-chapter quality floor | planned (2026-12-08) | `.claude/tasks/prd.md` 3.18, `tasks.md` (T41–T43) |
+| MVP-1.4 | Export quality: full-quality slides (up to 2160×2700, q 0.95), originals in the ZIP in parts | done (2026-12-08; originals export dropped in MVP-1.8) | `.claude/tasks/prd.md` 3.17, `tasks.md` (T38–T39) |
+| MVP-1.5 | Dense chapters: a dense day splits into episodes (time gaps, moves), per-chapter quality floor | done (2026-12-08; owner gate T43 open) | `.claude/tasks/prd.md` 3.18, `tasks.md` (T41–T43) |
 | MVP-1.6 | Adding photos to a carousel: from alternates or any photo of the trip, up to 20 slides | done (2026-12-08) | `.claude/tasks/prd.md` 3.19, `tasks.md` (T45–T46) |
 | MVP-1.7 | Auto-enhance (levels, shadows/highlights, contrast, WB, vibrance) + one style per carousel, on/off per trip/carousel/photo, strength; date range under «Дополнительно» | date range done; auto-enhance **parked** 2026-12-09 (built, hidden by `FEATURES.autoEnhance`; redesign: scene-adaptive, labelled eval — tasks.md T52) | `.claude/tasks/prd.md` 3.20–3.21, `tasks.md` (T47–T52) |
-| MVP-1.8 | Redesign (variant A, light/dark), slide formats 4:5/3:4/1:1/original, day groups + publication order, per-carousel save + save-all (originals export dropped), offline caption drafts | planned (2026-12-09) | `.claude/tasks/prd.md` 3.22, `tasks.md` (T53–T66) |
+| MVP-1.8 | Redesign (variant A, light/dark), slide formats 4:5/3:4/1:1/original, day groups + publication order, per-carousel save + save-all (originals export dropped), offline caption drafts | built (2026-12-10; T53–T67, cleanup/E2E/axe T66); owner eye-check on desktop and phone pending; AI captions spike T68 parked | `.claude/tasks/prd.md` 3.22, `tasks.md` (T53–T66) |
 | MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
 | 4 | Editor and formats | backlog | below |

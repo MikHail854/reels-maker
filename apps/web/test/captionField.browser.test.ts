@@ -379,6 +379,33 @@ describe('GroupView caption toast', () => {
 
     expect(el.querySelector('[role="status"]')?.textContent).toBe('');
   });
+
+  // T66: a repeated «Скопировать» keeps the toast for 2 s after the last copy
+  it('restarts the 2 s when the caption is copied again', async () => {
+    vi.useFakeTimers();
+    const el = group(vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined));
+    const copyButton = (): HTMLElement => {
+      const row = el.querySelector('[data-testid="carousel-row"][data-key="a"]');
+      if (row === null) throw new Error('no row a');
+      return byTestId(row, 'caption-copy');
+    };
+    const copy = async (): Promise<void> => {
+      await act(async () => {
+        copyButton().click();
+        await Promise.resolve();
+      });
+    };
+    await copy();
+    advance(TOAST_DURATION_MS - 500);
+
+    await copy();
+    advance(TOAST_DURATION_MS - 1);
+    const stillShown = el.querySelector('[role="status"]')?.textContent;
+    advance(1);
+
+    expect(stillShown).toBe(t('review.caption.copied'));
+    expect(el.querySelector('[role="status"]')?.textContent).toBe('');
+  });
 });
 
 describe('CaptionField on a phone viewport', () => {

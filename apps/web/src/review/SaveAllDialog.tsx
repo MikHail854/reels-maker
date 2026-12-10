@@ -362,6 +362,7 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
     applied,
     carousels: jobs,
     target,
+    zipParts: summary.zipParts,
     ...(deps === undefined ? {} : { deps }),
   });
   const typed = name ?? shownName;
@@ -369,14 +370,20 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
 
   const onStart = (): void => {
     const tripName = typed.trim() === '' ? defaultName : typed.trim();
-    setOverrides((o) => withTripName(o, typed, defaultName)); // prd 3.22.7.4: persisted
-    save.start(tripName);
+    save.start(tripName, () => {
+      // prd 3.22.7.4: persisted once the save starts (not when the folder picker is dismissed)
+      setOverrides((o) => withTripName(o, typed, defaultName));
+    });
   };
+  // A running save is stopped by «Отменить» only, so the user always sees the outcome and,
+  // for a folder, where the partial files are (prd 3.12.3): no Esc / overlay / ✕ close meanwhile.
+  const running = phase.kind === 'running';
 
   return (
     <Dialog
       open
       onClose={onClose}
+      dismissible={!running}
       title={t('save.all.title')}
       testId="save-all-dialog"
       footer={

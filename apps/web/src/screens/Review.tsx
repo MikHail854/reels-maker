@@ -230,7 +230,7 @@ export function Review() {
     setAfterViewer(null);
   }, [afterViewer]);
 
-  // The picker's carousel no longer exists (e.g. after «Пересобрать»): close it (state adjusted
+  // The picker's carousel no longer exists (e.g. after «Подобрать другие кадры»): close it (state adjusted
   // during render, React's pattern for derived resets).
   if (adder !== null && plan !== null && (editableOf(plan, adder)?.carousel ?? null) === null) {
     setAdder(null);

@@ -8,7 +8,7 @@ PERF_TRIP_DIR=<trip folder> npx playwright test apps/web/e2e/perf.spec.ts
 ```
 
 The spec picks the folder through the folder input (read-only), runs the pipeline with a cold
-cache, rebuilds 5 times («Пересобрать»), exports the carousels as ZIP, reloads and picks the same
+cache, rebuilds 5 times («Подобрать другие кадры» in the trip settings popover, prd 3.22.6.5), saves the carousels as ZIP, reloads and picks the same
 folder again (cache). It prints a JSON with numbers only (no file names, places or coordinates).
 Headless Chromium uses software WebGL (SwiftShader) unless the GPU is enabled; the spec passes
 `--enable-gpu --use-angle=d3d11` (Windows) by default (`PERF_GPU=0` to measure the software path).

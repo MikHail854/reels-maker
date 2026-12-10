@@ -82,6 +82,8 @@ User edits are applied as **overrides** on top of the generated plan: `{ chapter
 Application (T18): `restored`/`clearedSuspects`/`confirmedSuspects` change which items are kept and are applied while building the plan. Restorable reasons: `near_duplicate`, `screenshot`, `blurry`, `dark`, `accidental`, `document` (undo of a confirmed suspect); ingest exclusions (`exact_duplicate`, `out_of_range`, `unsupported`, `decode_failed`) are not restorable. A restored item is a kept photo of its chapter that is not a carousel candidate on generation (it lands in the alternates; the user can replace it in). A restored near-duplicate still takes part in near-duplicate grouping (so groups stay stable) but is never marked `near_duplicate`; restored junk of other reasons is not compared. Chapter alternates include excluded near-duplicates (3.7.5): choosing one as a replacement writes both `restored: [id]` and `replaced[from] = id`, otherwise the replacement is ignored. Carousel edits are applied afterwards, per carousel in the order replaced → removed → slide order → cover → mode → title; a replacement must be a kept photo of that chapter (summary: of any chapter), not already a slide and not an uncleared suspect; a removal that would empty the carousel is ignored; replaced/removed items move to the front of the alternates; chapters without a carousel accept only the title; entries for chapters/items that no longer exist are ignored. `excludedFromExport` does not change the plan: the applier returns the skipped carousel keys (`skipCarousels`) for export.
 
 ### 2.4 Output
+**MVP-1.8:** superseded by 3.22 — slide format 3.22.3 (4:5 / 3:4 / 1:1 / original), save layout `<TripName>/<NN title>/NN.jpg` 3.22.7.3,
+sorted originals dropped 3.22.7.5, trip name default 3.22.7.4. The lines below are the MVP-1 history.
 - Carousels: JPEG 4:5, sRGB, **all metadata stripped** (no GPS); MVP-1.4: 1080×1350 … 2160×2700 by source resolution, quality 0.95 (3.17.1; was 1080×1350 q 0.90).
   Path: `<TripName>/carousels/NN_<chapter-title>/NN.jpg` (01 = cover); the summary carousel goes to `<TripName>/carousels/00_Итоги поездки/`. Delivered as one ZIP (stored, no compression) or written to a user-picked directory.
 - Sorted originals (directory export; MVP-1.4: also in the ZIP, split into parts, 3.17.2): unchanged original files of kept items (+ videos, toggle, default on)
@@ -177,7 +179,7 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 9. Alternates of the summary = the top 30 kept photos of the trip by cover score that are not in it.
 
 ### 3.8 Framing and color (per slide)
-1. Target 4:5. Source aspect `a = w/h` (after orientation).
+1. Target 4:5 (MVP-1.8: the slide format of 3.22.3 replaces the fixed 4:5). Source aspect `a = w/h` (after orientation).
 2. `a ≤ 0.8` (taller than 4:5): `crop` — full width, height cut, window centered on the faces' union center (or 0.4·h from top if no faces), clamped.
 3. `0.8 < a < 1.5`: `crop` — full height, width cut, centered on the faces' union center (or image center), clamped. If the faces' union box (+10% margin) does not fit the window → `fit`.
 4. `a ≥ 1.5` (wide/panorama): `fit` unless the faces' union box (+10% margin) fits into a centered crop window → then `crop` centered on faces.
@@ -195,6 +197,8 @@ All thresholds are constants with PRD references. Calibrated in T3 (2026-12-06, 
 Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the app's "About") with Russian alternate names when available; shipped as a compact grid-indexed file. Lookup: nearest city within 50 km; else country only = the country of the nearest city within 300 km (no polygons, so near borders it may name a neighbour); farther → `null`. Suburb/district feature codes (PPLX, PPLH, PPLQ, PPLW) are excluded so titles name the city. Names: Russian when available, else the GeoNames name. No network requests with coordinates.
 
 ### 3.11 Review UI behavior
+**MVP-1.8:** the screen layout is superseded by 3.22.6 (day groups, carousel rows, «Изменить» editor, trip settings popover
+3.22.6.5 with «Подобрать другие кадры» instead of «Пересобрать»), the Excluded screen by 3.22.9; the edit rules of 2, 3, 5, 6 stay.
 1. The "Итоги поездки" card comes first (when present), then the chapters list with title, dates, counts (kept photos / videos / excluded), carousel preview (swipeable, rendered with the export path at preview size).
    The summary supports the same edits as a chapter carousel (2 below); it can be excluded from export.
 2. Per carousel: reorder (drag), remove a slide, add a photo (MVP-1.6, 3.19), replace a slide from alternates, set cover, toggle `crop`/`fit`, rename the chapter, exclude the chapter from export.
@@ -204,6 +208,8 @@ Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the
 6. Suspects (3.3.6): a "Возможно, документы" group (per chapter or one list) with "Это документ — исключить" (→ `confirmedSuspects`) and "Оставить" (→ `clearedSuspects`) per photo, plus "Исключить все". Until the user acts, suspects stay kept and out of carousels.
 
 ### 3.12 Export
+**MVP-1.8:** superseded by 3.22.7 «Сохранить» (per-carousel save, save-all dialog, no originals, no «Экспорт» wording);
+3 (progress/cancel), 4, 5 and 6 (directory safety) still hold.
 1. Carousels: render each slide at 1080×1350 with the same renderer as preview (3.8), encode JPEG q 0.90, strip metadata; pack into a ZIP (store) streamed into a Blob, or write into a directory if the user chose "в папку" (`showDirectoryPicker`).
 2. Sorted originals: only with `showDirectoryPicker`; copy the original `File` streams (no re-encode) — kept photos + videos (toggle) by chapter; excluded items are not copied.
 3. Progress (items done / total), cancel → `E_CANCELLED` (partially written files stay, the user is told).

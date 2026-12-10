@@ -8,6 +8,26 @@ test.describe('app shell', () => {
     expect(await page.evaluate(() => globalThis.crossOriginIsolated)).toBe(true);
   });
 
+  test('keeps the chosen theme after a reload', async ({ page }) => {
+    // prd 3.22.2: the header toggle stores "light" | "dark" and sets <html data-theme>
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    const toggle = page.getByTestId('theme-toggle');
+    await expect(toggle).toHaveAttribute('data-theme-current', 'light');
+    await expect(toggle).toHaveText('Тёмная тема');
+
+    await toggle.click();
+    await page.reload();
+
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await expect(page.getByTestId('theme-toggle')).toHaveText('Светлая тема');
+    expect(await page.evaluate(() => localStorage.getItem('tripPack.theme'))).toBe('dark');
+    const background = await page.evaluate(
+      () => getComputedStyle(document.documentElement).backgroundColor,
+    );
+    expect(background).toBe('rgb(20, 20, 19)'); // dark bg #141413 (prd 3.22.1)
+  });
+
   test('shows the privacy note on the pick screen when opened', async ({ page }) => {
     await page.goto('/');
 

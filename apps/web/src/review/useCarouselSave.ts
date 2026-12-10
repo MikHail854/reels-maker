@@ -15,7 +15,7 @@
  */
 import { AppError, isAppError } from '@trip-pack/core';
 import { type ExportProgress, pickExportDirectory } from '@trip-pack/export-web';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
@@ -114,15 +114,21 @@ export function useCarouselSave(deps: Partial<CarouselSaveDeps> = {}): CarouselS
   const controller = useRef<AbortController | null>(null);
   /** Rendered slides waiting for «Сохранить в Фото» (share step 2). */
   const files = useRef<ReadonlyArray<File> | null>(null);
+  /** False once the group is left: a folder picker resolving later starts nothing. */
+  const mounted = useRef(true);
 
   // Leaving the group (unmount) stops a running save and drops prepared files.
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
       controller.current?.abort();
       files.current = null;
-    },
-    [],
-  );
+    };
+  }, []);
+  const clearNotice = useCallback(() => {
+    setNotice(null);
+  }, []);
 
   const fail = (key: string, error: unknown): void => {
     const appError = isAppError(error) ? error : reportRunError(error, 'carousel save');
@@ -192,10 +198,10 @@ export function useCarouselSave(deps: Partial<CarouselSaveDeps> = {}): CarouselS
     // The picker needs the user gesture: called synchronously from the click.
     d.pickDirectory().then(
       (directory) => {
-        run(key, { kind: 'directory', directory });
+        if (mounted.current) run(key, { kind: 'directory', directory });
       },
       (error: unknown) => {
-        fail(key, error); // a dismissed picker is E_CANCELLED → back to idle
+        if (mounted.current) fail(key, error); // a dismissed picker is E_CANCELLED → back to idle
       },
     );
   };
@@ -232,8 +238,6 @@ export function useCarouselSave(deps: Partial<CarouselSaveDeps> = {}): CarouselS
       controller.current?.abort();
     },
     notice,
-    clearNotice: () => {
-      setNotice(null);
-    },
+    clearNotice,
   };
 }

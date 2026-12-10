@@ -26,9 +26,10 @@ Requirements: `.claude/tasks/prd.md`. MVP-2 (reels) draft: `prd-reels-draft.md`.
 | LAION aesthetic predictor head | MIT | aesthetic score | 3.5 |
 | `@mediapipe/tasks-vision` (Face Landmarker) | Apache-2.0 | faces, smile, eyes | 3.2.2, 3.5, 3.8 |
 | `client-zip` | MIT | streaming ZIP (store) | 3.12.1 |
-| File System Access API | platform (Chromium) | directory export, sorted originals | 3.12 |
+| File System Access API | platform (Chromium) | directory save (sorted originals dropped in MVP-1.8, 3.22.7.5) | 3.12, 3.22.7 |
 | `idb` | ISC | IndexedDB wrapper for the cache | 3.9 |
 | `pixelmatch` | ISC | dev only: golden-image comparison in render-web tests (SwiftShader-pinned) | 3.8 |
+| `@axe-core/playwright` (+ `axe-core`) | MPL-2.0 | dev only: accessibility checks in the E2E specs (T66) | 3.22.12 |
 | `comlink` | Apache-2.0 | worker RPC | 3.13 |
 | `zod` | MIT | TripPlan, overrides, assets validation | 2.3 |
 | GeoNames `cities15000` + alternate names (ru) | CC-BY 4.0 | offline reverse geocoding (built by a `tools/` script) | 3.10 |

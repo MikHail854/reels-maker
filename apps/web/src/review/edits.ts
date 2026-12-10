@@ -9,10 +9,10 @@
  *   is the cover);
  * - photos are shown / hidden through two primitives (prd 3.19.4), {@link show} and {@link hide},
  *   correct whether or not an id is a generated slide (it may become one, or stop being one, after
- *   «Пересобрать»): `removed` lists hidden ids (a generated slide, an added one, or the origin of a
- *   removed replacement), `added` lists shown ids; the applier ignores a `removed` id that is not a
- *   slide and skips an `added` id that already is one. `added` never overlaps `removed` or the
- *   `replaced` targets (prd 3.19.1, the schema rejects such overrides).
+ *   «Подобрать другие кадры»): `removed` lists hidden ids (a generated slide, an added one, or the
+ *   origin of a removed replacement), `added` lists shown ids; the applier ignores a `removed` id
+ *   that is not a slide and skips an `added` id that already is one. `added` never overlaps
+ *   `removed` or the `replaced` targets (prd 3.19.1, the schema rejects such overrides).
  *
  * - captions (prd 3.22.8.1): `caption.text` is the user's edit (trimmed, cleared when blank) and
  *   `caption.variant` the generated variant (> 0 only); `caption` is absent when both are default.
@@ -331,11 +331,11 @@ export function setExcludedFromExport(
 
 /**
  * Caption edit (prd 3.22.8.1): writes the user's `text` (trimmed, cut to `CAPTION_TEXT_MAX` =
- * 2200 chars); a blank text removes it, so the generated caption is shown again. The variant is
+ * 2200 code points, never inside an emoji's surrogate pair); a blank text removes it, so the generated caption is shown again. The variant is
  * kept. Returns `o` unchanged when nothing changes.
  */
 export function setCaptionText(o: PlanOverrides, key: CarouselKey, text: string): PlanOverrides {
-  const next = text.trim().slice(0, CAPTION_TEXT_MAX);
+  const next = [...text.trim()].slice(0, CAPTION_TEXT_MAX).join('');
   const current = o.carousels[key]?.caption?.text;
   if ((next === '' ? undefined : next) === current) return o;
   return withCarousel(o, key, (d) => {

@@ -1,92 +1,125 @@
 /**
- * Happy path (T21): pick a synthetic trip → processing → review (chapters + «Итоги поездки») →
- * export ZIP → parse the download: one 1080×1350 JPEG per slide, no EXIF/APP1 (prd 3.12), laid out
- * as `<TripName>/<NN title>/NN.jpg` with no originals (prd 3.22.7.3, 3.22.7.5), and no request
- * leaves the origin. Also the excluded bin + restore (prd 3.11.3).
+ * Happy path (T21, T66): pick a synthetic trip → processing → review (the sidebar: trip name,
+ * stats, «Итоги поездки» first, the day groups) → «Сохранить все» as a ZIP → parse the download:
+ * one 1080×1350 JPEG per slide, no EXIF/APP1 (prd 3.12), laid out as `<TripName>/<NN title>/NN.jpg`
+ * with no originals (prd 3.22.7.3, 3.22.7.5), and no request leaves the origin. The same save into
+ * a picked folder (desktop Chromium, prd 3.22.7.2) through an origin-private folder. Also the
+ * excluded bin + restore (prd 3.11.3, 3.22.9).
  *
  * Needs the shipped models (git-ignored); skipped without them — the degraded path is covered by
  * errors.spec.ts.
  */
-import { readFile } from 'node:fs/promises';
-
 import { expect, test } from '@playwright/test';
 
 import {
   collectForeignRequests,
+  groupNav,
   MODELS_INSTALLED,
   NO_MODELS_REASON,
+  opfsFiles,
+  row,
+  rowKeys,
   RUN_TIMEOUT_MS,
   runToReview,
+  saveAllZip,
+  SUMMARY,
+  withOpfsDirectoryPicker,
+  withoutDirectoryPicker,
 } from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
-import { jpegInfo, readStoredZip, type ZipEntry } from './fixtures/zip';
+import { jpegInfo, type ZipEntry } from './fixtures/zip';
 
 /**
  * prd 3.22.7.3: every entry is `<TripName>/<NN title>/NN.jpg` — the summary `00 Итоги поездки`
  * first, no `carousels/` or `originals/` level (prd 3.22.7.5: originals dropped).
  */
-function expectSaveLayout(entries: ReadonlyArray<ZipEntry>, root: string): void {
-  const folders: string[] = [];
-  for (const entry of entries) {
-    const [top, folder, file, ...rest] = entry.name.split('/');
-    expect({ top, rest }, entry.name).toEqual({ top: root, rest: [] });
-    expect(folder, entry.name).toMatch(/^\d{2} ./);
-    expect(file, entry.name).toMatch(/^\d{2}\.jpg$/);
-    if (folders.at(-1) !== folder) folders.push(folder ?? '');
+function expectSaveLayout(paths: ReadonlyArray<string>, root: string): void {
+  const seen: string[] = [];
+  for (const path of paths) {
+    const [top, folder, file, ...rest] = path.split('/');
+    expect({ top, rest }, path).toEqual({ top: root, rest: [] });
+    expect(folder, path).toMatch(/^\d{2} ./);
+    expect(file, path).toMatch(/^\d{2}\.jpg$/);
+    if (seen.at(-1) !== folder) seen.push(folder ?? '');
   }
-  expect(folders[0]).toBe('00 Итоги поездки');
-  expect(folders).toEqual([...folders].sort());
+  expect(seen[0]).toBe('00 Итоги поездки');
+  expect(seen).toEqual([...seen].sort());
+}
+
+/** prd 3.12, 3.22.3: 4:5 slides at the source width (≥ 1080), metadata stripped (no APP1). */
+function expectPlainSlides(entries: ReadonlyArray<ZipEntry>): void {
+  for (const entry of entries) {
+    const info = jpegInfo(entry.data);
+    expect({ name: entry.name, w: info.widthPx, h: info.heightPx }).toEqual({
+      name: entry.name,
+      w: 1080,
+      h: 1350,
+    });
+    expect(info.appMarkers, entry.name).not.toContain(0xe1);
+  }
 }
 
 test.describe('happy path', () => {
   test.skip(!MODELS_INSTALLED, NO_MODELS_REASON);
   test.describe.configure({ timeout: 2 * RUN_TIMEOUT_MS });
 
-  test('exports metadata-free 1080×1350 slides of every carousel when the trip is analyzed', async ({
+  test('saves metadata-free 1080×1350 slides of every carousel as a ZIP when the trip is analyzed', async ({
     page,
     context,
     baseURL,
   }) => {
     const foreign = collectForeignRequests(context, baseURL);
+    await withoutDirectoryPicker(page);
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
 
     await runToReview(page, trip.files);
 
-    // prd 3.6: two days in two cities → two chapters + the trip summary carousel.
+    // prd 3.6: two days in two cities → two chapters; prd 3.22.6.2: «Итоги поездки» first, then
+    // one day group per day, the first day group selected.
     await expect(page.getByTestId('review-chapters')).toHaveAttribute('data-count', '2');
-    await expect(page.getByTestId('summary-card')).toContainText('Итоги поездки');
-    await expect(page.getByTestId('chapter-card')).toHaveCount(2);
+    await expect(groupNav(page)).toHaveCount(3);
+    await expect(groupNav(page).first()).toHaveAttribute('data-key', SUMMARY);
+    await expect(groupNav(page).first()).toContainText('Итоги поездки');
+    await expect(groupNav(page).nth(1)).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId('review-stats')).toContainText(/\d+ файл\S* → \d+ лучш/);
+    await expect(page.getByTestId('review-stats')).toContainText('2 главы · 3 карусели');
+    await expect(page.getByTestId('trip-name')).not.toBeEmpty();
     await expect(page.getByTestId('error-blocking')).toHaveCount(0);
 
-    await page.getByTestId('save-all').click();
-    await expect(page.getByTestId('save-all-dialog')).toBeVisible();
-    const slides = Number(
-      await page.getByTestId('save-all-summary').getAttribute('data-slides'),
-    );
-    expect(slides).toBeGreaterThanOrEqual(9); // ≥ 3 carousels × ≥ 3 slides each (prd 3.16.5)
-    const downloading = page.waitForEvent('download');
-    await page.getByTestId('save-all-start').click();
-    const download = await downloading;
-    await expect(page.getByTestId('save-all-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
-    const zip = await readFile(await download.path());
+    const { root, entries, slides } = await saveAllZip(page);
 
-    // prd 3.12: slides 1080×1350 JPEG, metadata stripped (no APP1 = EXIF/XMP), ZIP store.
-    expect(download.suggestedFilename()).toMatch(/\.zip$/);
-    const root = download.suggestedFilename().replace(/\.zip$/, '');
-    const entries = readStoredZip(zip);
-    expectSaveLayout(entries, root);
+    expect(slides).toBeGreaterThanOrEqual(9); // ≥ 3 carousels × ≥ 3 slides each (prd 3.16.5)
+    await expect(page.getByTestId('trip-name')).toHaveText(root); // prd 3.22.7.4
+    expectSaveLayout(
+      entries.map((e) => e.name),
+      root,
+    );
     expect(entries).toHaveLength(slides);
-    for (const entry of entries) {
-      const info = jpegInfo(entry.data);
-      expect({ name: entry.name, w: info.widthPx, h: info.heightPx }).toEqual({
-        name: entry.name,
-        w: 1080,
-        h: 1350,
-      });
-      expect(info.appMarkers, entry.name).not.toContain(0xe1);
-    }
+    expectPlainSlides(entries);
     expect(foreign).toEqual([]);
+  });
+
+  test('writes the same layout into a picked folder when the folder picker exists', async ({
+    page,
+  }) => {
+    // prd 3.22.7.2: desktop Chromium → «Выбрать папку и сохранить»; prd 3.12.6: a new subfolder
+    await withOpfsDirectoryPicker(page, 'picked');
+    await page.goto('/');
+    const trip = await writeSyntheticTrip(page);
+    await runToReview(page, trip.files);
+    await page.getByTestId('save-all').click();
+    const slides = Number(await page.getByTestId('save-all-summary').getAttribute('data-slides'));
+    await expect(page.getByTestId('save-all-start')).toHaveAttribute('data-target', 'directory');
+    await expect(page.getByTestId('save-all-start')).toHaveText('Выбрать папку и сохранить');
+
+    await page.getByTestId('save-all-start').click();
+
+    await expect(page.getByTestId('save-all-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
+    const paths = await opfsFiles(page, 'picked');
+    const root = (await page.getByTestId('trip-name').textContent()) ?? '';
+    expect(paths).toHaveLength(slides);
+    expectSaveLayout(paths, root);
   });
 
   test('returns a photo from the excluded bin to its chapter when restored', async ({ page }) => {
@@ -119,12 +152,22 @@ test.describe('happy path', () => {
     await expect(dark).toHaveCount(0);
     await page.getByTestId('nav-back').click();
     await expect(page.getByTestId('screen-review')).toBeVisible();
-    const chapter = page.getByTestId('chapter-card').first();
-    await chapter.getByTestId('chapter-photos-toggle').click();
-    const ids = await chapter
-      .getByTestId('chapter-photos')
-      .locator('[data-item-id]')
-      .evaluateAll((els) => els.map((e) => e.getAttribute('data-item-id')));
-    expect(ids).toContainEqual(expect.stringMatching(new RegExp(`^${trip.dark}:`)));
+    // The restored photo is a kept photo of the day-1 chapter, not a slide (prd 3.11.3): the
+    // «Добавить фото» picker lists it under that chapter, not under «Исключённые».
+    const [key = ''] = await rowKeys(page);
+    expect(
+      await row(page, key)
+        .getByTestId('row-slide')
+        .evaluateAll((els) => els.map((e) => e.getAttribute('data-item-id'))),
+    ).not.toContainEqual(expect.stringMatching(new RegExp(`^${trip.dark}:`)));
+    await row(page, key).getByTestId('row-add').click();
+    const drawer = page.getByTestId('add-drawer');
+    await drawer.getByTestId('add-tab-all').click();
+    const restored = (kind: string) =>
+      drawer.locator(
+        `[data-testid="add-group"][data-kind="${kind}"] [data-testid="add-candidate"][data-item-id^="${trip.dark}:"]`,
+      );
+    await expect(restored('chapter')).toHaveCount(1);
+    await expect(restored('excluded')).toHaveCount(0);
   });
 });

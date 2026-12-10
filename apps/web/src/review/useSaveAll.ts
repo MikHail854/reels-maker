@@ -79,14 +79,23 @@ export type SaveAllInput = {
   /** Carousels to save in publication order (`saveCarouselJobs`). */
   readonly carousels: ReadonlyArray<CarouselJob>;
   readonly target: SaveAllTarget;
+  /**
+   * ZIP parts the save will build (`exportSummary`); > 1 shows «Часть 1 из {n}» from the first
+   * part on (prd 3.17.2). Default 1.
+   */
+  readonly zipParts?: number;
   readonly deps?: Partial<SaveAllDeps>;
 };
 
 /** What the dialog needs from {@link useSaveAll}. */
 export type SaveAll = {
   readonly phase: SaveAllPhase;
-  /** Starts saving under `tripName`; call it from the click (the folder picker needs it). */
-  readonly start: (tripName: string) => void;
+  /**
+   * Starts saving under `tripName`; call it from the click (the folder picker needs it).
+   * `onBegin` runs once the save really starts: at once for a ZIP, after the folder was picked
+   * for a folder (not when the picker is dismissed or the dialog closed meanwhile).
+   */
+  readonly start: (tripName: string, onBegin?: () => void) => void;
   /** Builds a ZIP part (the next one, or the stopped one again). */
   readonly runPart: (part: PendingPart) => void;
   /** Starts the download of a built part; call it from the click (user gesture). */
@@ -125,14 +134,22 @@ export function partsRemain(phase: OutcomePhase): boolean {
 
 /** Save-all run (see the module comment). */
 export function useSaveAll(input: SaveAllInput): SaveAll {
-  const { session, applied, carousels, target } = input;
+  const { session, applied, carousels, target, zipParts = 1 } = input;
   const d: SaveAllDeps = { ...DEFAULT_DEPS, ...input.deps };
   const trackResource = useApp((s) => s.trackResource);
   const setExporting = useApp((s) => s.setExporting);
   const [phase, setPhase] = useState<SaveAllPhase>({ kind: 'setup' });
   const controller = useRef<AbortController | null>(null);
 
-  useEffect(() => () => controller.current?.abort(), []);
+  /** False once the dialog closed: a folder picker resolving later starts nothing. */
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      controller.current?.abort();
+    };
+  }, []);
 
   // A built, not downloaded ZIP part is dropped when the dialog closes (prd 3.17.2).
   useEffect(() => {
@@ -177,23 +194,27 @@ export function useSaveAll(input: SaveAllInput): SaveAll {
         d
           .runJob({ session, applied, carousels, tripName, destination, ...job })
           .then((result): SaveAllPhase => ({ kind: 'done', result })),
-      null,
+      destination.kind === 'zip' && zipParts > 1 ? { index: 1, partCount: zipParts } : null,
       null,
     );
   };
 
-  const start = (tripName: string): void => {
+  const start = (tripName: string, onBegin?: () => void): void => {
     if (phase.kind === 'running') return;
     if (target === 'zip') {
+      onBegin?.();
       run(tripName, { kind: 'zip' });
       return;
     }
     // The picker needs the user gesture: called synchronously from the click (T15 note).
     d.pickDirectory().then(
       (directory) => {
+        if (!mounted.current) return;
+        onBegin?.();
         run(tripName, { kind: 'directory', directory });
       },
       (error: unknown) => {
+        if (!mounted.current) return;
         const next = failurePhase(error);
         setPhase(next.kind === 'cancelled' ? { kind: 'setup' } : next); // picker dismissed
       },
