@@ -4,7 +4,8 @@
  * follow; the «Формат» switch changes the preview aspect and the saved JPEG sizes (prd 3.22.3);
  * «Скопировать» puts the caption on the clipboard (prd 3.22.8); the trip settings popover with
  * «Применить», Esc and «Подобрать другие кадры» (prd 3.22.6.5); the phone layout at 360 px
- * (prd 3.22.6.9). Needs the shipped models (skipped without them).
+ * (prd 3.22.6.9); the strip drag and «×» + «Вернуть» (prd 3.22.13). Needs the shipped models
+ * (skipped without them).
  */
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
@@ -60,6 +61,13 @@ function sizesOf(entries: ReadonlyArray<{ readonly data: Buffer }>): string[] {
   ];
 }
 
+/** Item ids of the strip tiles of row `key`, in DOM order. */
+function tileIds(page: Page, key: string): Promise<string[]> {
+  return row(page, key)
+    .getByTestId('row-slide')
+    .evaluateAll((tiles) => tiles.map((el) => el.getAttribute('data-item-id') ?? ''));
+}
+
 /** Selects a segmented option by its visible label inside `scope`. */
 function option(scope: Locator | Page, name: string): Locator {
   return scope.getByRole('button', { name, exact: true });
@@ -109,6 +117,41 @@ test.describe('review', () => {
     await page.keyboard.press('Alt+ArrowDown');
     await expect.poll(() => rowKeys(page)).toEqual([first, second]);
     await expect(row(page, second).getByTestId('row-handle')).toBeFocused();
+  });
+
+  test('reorders the strip by drag and undoes a removal with «Вернуть»', async ({ page }) => {
+    // prd 3.22.13.5: drag the 3rd tile to the 1st place → new order, the new cover first;
+    // «×» then «Вернуть» → the strip is back as before
+    await page.goto('/');
+    const trip = await writeSyntheticTrip(page);
+    await runToReview(page, trip.files);
+    const [key = ''] = await rowKeys(page);
+    const tiles = row(page, key).getByTestId('row-slide');
+    const before = await tileIds(page, key);
+    expect(before.length).toBeGreaterThanOrEqual(3);
+    const [a = '', b = '', c = '', ...rest] = before;
+
+    const from = await centre(tiles.nth(2));
+    const to = await centre(tiles.nth(0));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x - 40, to.y, { steps: 12 });
+    await page.mouse.up();
+
+    await expect.poll(() => tileIds(page, key)).toEqual([c, a, b, ...rest]);
+    await expect(page.getByTestId('photo-viewer')).toHaveCount(0); // the drop opened nothing
+    await expect(tiles.first().getByTestId('slide-canvas')).toHaveAttribute('data-state', 'ready');
+    await expect.poll(() => storedOverrides(page)).toContain(`"coverId":"${c}"`);
+
+    const reordered = await tileIds(page, key);
+    await tiles.nth(1).hover();
+    await tiles.nth(1).getByTestId('row-slide-remove').click();
+    await expect.poll(() => tileIds(page, key)).toEqual(reordered.filter((_, i) => i !== 1));
+    await expect(page.getByRole('status').filter({ hasText: 'Кадр убран' })).toBeVisible();
+    await page.getByTestId('toast-action').click();
+
+    await expect.poll(() => tileIds(page, key)).toEqual(reordered);
+    await expect(page.getByTestId('toast-action')).toHaveCount(0);
   });
 
   test('changes the preview aspect and the saved JPEG sizes when the format changes', async ({
@@ -205,7 +248,7 @@ test.describe('review on a phone', () => {
   test.describe.configure({ timeout: 2 * RUN_TIMEOUT_MS });
   test.use({ viewport: { width: 360, height: 740 } });
 
-  test('shows chips, 96 px strips and the excluded bar without horizontal scroll at 360 px', async ({
+  test('shows chips, 128 px strips and the excluded bar without horizontal scroll at 360 px', async ({
     page,
   }) => {
     // prd 3.22.6.9
@@ -231,7 +274,7 @@ test.describe('review on a phone', () => {
     await chips.nth(1).click();
     const [key = ''] = await rowKeys(page);
     const tile = await row(page, key).getByTestId('row-slide').first().boundingBox();
-    expect(tile?.width).toBe(96);
+    expect(tile?.width).toBe(128); // prd 3.22.13.2
     await expect(row(page, key).getByTestId('row-save-icon')).toBeVisible();
     await expect(row(page, key).getByTestId('caption-copy')).toBeVisible();
     const excluded = page.getByTestId('nav-excluded-mobile');

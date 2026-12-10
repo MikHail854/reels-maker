@@ -56,6 +56,10 @@ type SlideThumbProps = {
    * so toggling never reloads either image.
    */
   readonly before?: boolean;
+  /** Id of a hint describing the button (e.g. how to reorder it, prd 3.22.13.4). */
+  readonly describedBy?: string;
+  /** `aria-keyshortcuts` of the button (e.g. Alt+←/→ in the strip, prd 3.22.13.4). */
+  readonly keyShortcuts?: string;
 };
 
 /** Loader of `slideKey` (a JSON slide) with `look` in `format`; null without a service. */
@@ -99,6 +103,8 @@ export function SlideThumb({
   testId = 'slide-open',
   canvasTestId = 'slide-canvas',
   before = false,
+  describedBy,
+  keyShortcuts,
 }: SlideThumbProps) {
   const [armed, setArmed] = useState(false);
   if (before && !armed) setArmed(true); // derived state: keep the identity canvas once created
@@ -111,6 +117,8 @@ export function SlideThumb({
       type="button"
       onClick={onOpen}
       aria-label={label}
+      aria-describedby={describedBy}
+      aria-keyshortcuts={keyShortcuts}
       className={TILE_BUTTON}
       data-testid={testId}
       data-before={before}

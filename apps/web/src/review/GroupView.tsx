@@ -21,7 +21,13 @@ import { clearSuspect, confirmSuspects, nextCaptionVariant, setCaptionText } fro
 import { FormatSelector } from './FormatSelector';
 import type { EntryModel, RowModel } from './layout';
 import { dropIndex, type ListGeometry, moved } from './reorder';
-import { type CarouselSaveDeps, useCarouselSave } from './useCarouselSave';
+import { type CarouselSaveDeps, type RowSaveState, useCarouselSave } from './useCarouselSave';
+import { useStripEdits } from './useStripEdits';
+
+/** The carousel is being saved: running or ready to share (prd 3.22.13.4: no strip edits). */
+function isSaving(state: RowSaveState): boolean {
+  return state.kind === 'running' || state.kind === 'ready';
+}
 
 /** Suspects of one chapter of the group (prd 3.11.6). */
 export type ChapterSuspects = { readonly chapterId: string; readonly ids: ReadonlyArray<string> };
@@ -281,6 +287,7 @@ function RowCaption({
  * (prd 3.11.6). Each row saves on its own (prd 3.22.7.1); the group owns the save, so leaving the
  * group (this view is keyed by it) stops a running save and releases slides prepared for sharing.
  * Every carousel, the summary and «Не сохраняется» ones included, has its caption row (prd 3.22.8).
+ * Strip tiles are removed («×» + «Вернуть») and reordered in place (prd 3.22.13.3–4).
  */
 export function GroupView(props: GroupViewProps) {
   const { entry, look, format, editingKey, onEdit } = props;
@@ -291,6 +298,7 @@ export function GroupView(props: GroupViewProps) {
   const toasts = useToastQueue();
   const { notice: saveNotice, clearNotice } = save;
   const { push: pushToast } = toasts;
+  const { editFor } = useStripEdits(toasts, (key) => isSaving(save.stateOf(key)));
   useEffect(() => {
     if (saveNotice === null) return;
     pushToast(saveNotice);
@@ -328,6 +336,9 @@ export function GroupView(props: GroupViewProps) {
         <ol ref={listRef} className="flex flex-col gap-7" data-testid="carousel-rows">
           {entry.rows.map((row, index) => {
             const shownIndex = order?.get(row.key);
+            const saveState = save.stateOf(row.key);
+            // prd 3.22.13.4: no strip edits while this carousel is being saved
+            const saving = isSaving(saveState);
             const dragState =
               drag === null || drag.key !== row.key
                 ? {}
@@ -346,8 +357,9 @@ export function GroupView(props: GroupViewProps) {
                 onEdit={() => {
                   onEdit(editingKey === row.key ? null : row.key);
                 }}
+                {...(saving ? {} : { stripEdit: editFor(row) })}
                 save={{
-                  state: save.stateOf(row.key),
+                  state: saveState,
                   blocked: save.busy,
                   onSave: () => {
                     save.start(row.key);
@@ -379,6 +391,10 @@ export function GroupView(props: GroupViewProps) {
       <Toast
         message={toasts.current?.text ?? null}
         {...(toasts.current === null ? {} : { messageId: toasts.current.id })}
+        {...(toasts.current?.durationMs === undefined
+          ? {}
+          : { durationMs: toasts.current.durationMs })}
+        {...(toasts.current?.action === undefined ? {} : { action: toasts.current.action })}
         onHide={toasts.hide}
       />
     </div>

@@ -1,18 +1,14 @@
-import { CAROUSEL_SIZE_MAX, type Look, type SlideFormat } from '@trip-pack/core';
+import type { Look, SlideFormat } from '@trip-pack/core';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useId } from 'react';
 
 import { errorIdText, errorText, t, tPlural } from '../app/i18n/ru';
-import { SlideThumb } from '../components/SlideThumb';
 import { Button } from '../components/ui/Button';
 import { IconButton } from '../components/ui/IconButton';
-import { DownloadIcon, GripIcon, PlusIcon } from '../components/ui/icons';
+import { DownloadIcon, GripIcon } from '../components/ui/icons';
 import { FOCUS_RING } from '../components/ui/styles';
 import type { RowModel } from './layout';
-import { tileAspect } from './tiles';
+import { Strip, type StripEdit } from './Strip';
 import type { RowSaveState } from './useCarouselSave';
-
-/** Tile column: 96 px on phones, 104 px from 1024 px (prd 3.22.6.4, 6.9). */
-const TILE = 'w-24 shrink-0 lg:w-[104px]';
 
 /** Pointer / keyboard handlers of the drag handle (prd 3.22.6.6). */
 export type HandleProps = {
@@ -43,6 +39,11 @@ type CarouselRowProps = {
   readonly save: RowSaveProps;
   readonly onOpenSlide: (index: number) => void;
   readonly onAdd: () => void;
+  /**
+   * Remove / reorder in the strip (prd 3.22.13.3–4); absent while the carousel is being saved
+   * (save running or ready to share).
+   */
+  readonly stripEdit?: StripEdit;
   /** Caption row slot (prd 3.22.8, T63). */
   readonly caption?: ReactNode;
 };
@@ -148,53 +149,6 @@ function SaveError({ state }: { state: RowSaveState }) {
   );
 }
 
-function Strip({
-  row,
-  look,
-  format,
-  onOpenSlide,
-  onAdd,
-}: Pick<CarouselRowProps, 'row' | 'look' | 'format' | 'onOpenSlide' | 'onAdd'>) {
-  const slides = row.carousel.slides;
-  return (
-    <ol
-      className="-mx-4 flex items-start gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:px-0"
-      aria-label={t('review.carousel', { n: slides.length })}
-      data-testid="row-strip"
-      data-count={slides.length}
-    >
-      {slides.map((slide, index) => (
-        <li key={slide.itemId} className={TILE} data-testid="row-slide" data-item-id={slide.itemId}>
-          <SlideThumb
-            slide={slide}
-            look={look}
-            format={format}
-            label={t('review.slide', { n: index + 1, total: slides.length })}
-            onOpen={() => {
-              onOpenSlide(index);
-            }}
-          />
-        </li>
-      ))}
-      {slides.length < CAROUSEL_SIZE_MAX && (
-        <li className={TILE}>
-          <button
-            type="button"
-            onClick={onAdd}
-            aria-label={t('review.add.open')}
-            title={t('review.add.open')}
-            style={{ aspectRatio: String(tileAspect(format)) }}
-            className={`flex w-full items-center justify-center rounded-ctl border border-dashed border-dash text-muted transition-colors hover:bg-sel hover:text-ink ${FOCUS_RING}`}
-            data-testid="row-add"
-          >
-            <PlusIcon />
-          </button>
-        </li>
-      )}
-    </ol>
-  );
-}
-
 /**
  * One carousel of the selected group (prd 3.22.6.4): drag handle (prd 3.22.6.6), publication number
  * (or «Не сохраняется», dimmed, prd 3.22.6.8), short title and the slide count, «Изменить» and
@@ -214,6 +168,7 @@ export function CarouselRow({
   save,
   onOpenSlide,
   onAdd,
+  stripEdit,
   caption,
 }: CarouselRowProps) {
   const titleId = useId();
@@ -292,7 +247,14 @@ export function CarouselRow({
         editor
       ) : (
         <div className={dim}>
-          <Strip row={row} look={look} format={format} onOpenSlide={onOpenSlide} onAdd={onAdd} />
+          <Strip
+            row={row}
+            look={look}
+            format={format}
+            onOpenSlide={onOpenSlide}
+            onAdd={onAdd}
+            edit={stripEdit ?? null}
+          />
         </div>
       )}
       {caption}

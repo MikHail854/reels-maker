@@ -1,6 +1,7 @@
 /**
  * Accessibility (prd 3.22.12, 3.22.1; T66): axe-core (WCAG 2.1 A/AA rules) finds no serious or
- * critical violation on Pick, Processing, Review in both themes, the trip settings popover in both
+ * critical violation on Pick, Processing, Review in both themes (also with a strip «×» shown,
+ * prd 3.22.13.5), the trip settings popover in both
  * themes, the carousel editor, the «Добавить фото» picker, the save-all dialog and Excluded.
  * Runs without the shipped models: the model requests fail, so the run completes degraded
  * (`E_MODEL_LOAD_FAILED` warning, prd §4) and the screens are the same.
@@ -8,7 +9,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 
-import { openEditor, pickFiles, rowKeys, RUN_TIMEOUT_MS, runToReview } from './fixtures/app';
+import { openEditor, pickFiles, row, rowKeys, RUN_TIMEOUT_MS, runToReview } from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -97,6 +98,12 @@ test.describe('accessibility (axe)', () => {
     for (const theme of ['light', 'dark'] as const) {
       await useTheme(page, theme);
       await expectAccessible(page, `review, ${theme}`);
+
+      // prd 3.22.13.5: the tile «×» buttons (shown on keyboard focus within the tile)
+      const remove = row(page, key).getByTestId('row-slide-remove').first();
+      await remove.focus();
+      await expect(remove).toHaveCSS('opacity', '1');
+      await expectAccessible(page, `review with «×», ${theme}`);
 
       await page.locator('[data-testid="trip-settings"]:visible').click();
       await expect(page.getByTestId('trip-settings-popover')).toBeVisible();

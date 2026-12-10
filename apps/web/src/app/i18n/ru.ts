@@ -358,6 +358,11 @@ export const ru = {
   'review.row.handleHint': 'Alt + ↑ или ↓ — переместить внутри дня',
   'review.row.moved': '«{title}»: место {n} из {total}',
   'review.row.moveRefused': 'Карусель можно переместить только внутри своего дня',
+  'review.strip.remove': 'Убрать кадр {n} из карусели', // prd 3.22.13.3
+  'review.strip.removed': 'Кадр убран',
+  'review.strip.undo': 'Вернуть',
+  'review.strip.moved': 'Кадр {n} из {k}', // prd 3.22.13.4
+  'review.strip.moveHint': 'Перетащите или нажмите Alt + ← или →, чтобы переставить кадр',
   'review.caption.label': 'Подпись к «{title}»', // prd 3.22.8.1
   'review.caption.other': 'Другой вариант',
   'review.caption.otherLabel': 'Другой вариант подписи к «{title}»',

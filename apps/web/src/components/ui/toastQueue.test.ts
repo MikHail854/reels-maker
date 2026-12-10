@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { pushToast, shiftToast, type ToastEntry } from './toastQueue';
+import { dropToast, pushToast, shiftToast, type ToastEntry } from './toastQueue';
 
 describe('pushToast', () => {
   it('queues a message behind the shown one when the texts differ', () => {
@@ -29,6 +29,52 @@ describe('pushToast', () => {
   });
 });
 
+describe('pushToast with a tag', () => {
+  const undo = { label: 'Вернуть', onClick: () => undefined };
+
+  // prd 3.22.13.3: a newer removal replaces the toast (only the last removal is undoable)
+  it('replaces the queued entry with the same tag in place when a tagged entry is pushed', () => {
+    const queue: ToastEntry[] = [
+      { id: 1, text: 'Кадр убран', tag: 'remove', action: undo, durationMs: 5000 },
+      { id: 2, text: 'Скопировано' },
+    ];
+
+    const next = pushToast(queue, 'Кадр убран', 3, {
+      tag: 'remove',
+      action: undo,
+      durationMs: 5000,
+    });
+
+    expect(next.map((e) => e.id)).toEqual([3, 2]);
+    expect(next[0]).toEqual({
+      id: 3,
+      text: 'Кадр убран',
+      tag: 'remove',
+      action: undo,
+      durationMs: 5000,
+    });
+  });
+
+  it('appends a tagged entry when no entry has its tag', () => {
+    const queue: ToastEntry[] = [{ id: 1, text: 'Скопировано' }];
+
+    const next = pushToast(queue, 'Кадр убран', 2, { tag: 'remove' });
+
+    expect(next).toEqual([
+      { id: 1, text: 'Скопировано' },
+      { id: 2, text: 'Кадр убран', tag: 'remove' },
+    ]);
+  });
+
+  it('appends an untagged entry when the last entry has the same text but a tag', () => {
+    const queue: ToastEntry[] = [{ id: 1, text: 'Кадр убран', tag: 'remove' }];
+
+    const next = pushToast(queue, 'Кадр убран', 2);
+
+    expect(next.map((e) => e.id)).toEqual([1, 2]);
+  });
+});
+
 describe('shiftToast', () => {
   it('shows the next message when the shown one hides', () => {
     const queue: ToastEntry[] = [
@@ -41,5 +87,23 @@ describe('shiftToast', () => {
 
   it('returns an empty queue when nothing is queued', () => {
     expect(shiftToast([])).toEqual([]);
+  });
+});
+
+describe('dropToast', () => {
+  // prd 3.22.13.3: the undo toast is dropped when its carousel starts saving
+  it('removes the tagged entry when it is shown', () => {
+    const queue: ToastEntry[] = [
+      { id: 1, text: 'Кадр убран', tag: 'remove' },
+      { id: 2, text: 'Скопировано' },
+    ];
+
+    expect(dropToast(queue, 'remove')).toEqual([{ id: 2, text: 'Скопировано' }]);
+  });
+
+  it('returns the same queue when no entry has the tag', () => {
+    const queue: ToastEntry[] = [{ id: 1, text: 'Скопировано' }];
+
+    expect(dropToast(queue, 'remove')).toBe(queue);
   });
 });

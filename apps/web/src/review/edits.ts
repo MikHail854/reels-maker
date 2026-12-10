@@ -216,6 +216,23 @@ export function removeSlide(
 }
 
 /**
+ * Undo of a strip removal (prd 3.22.13.3, «Вернуть»): puts back the override entry of carousel
+ * `key` exactly as `entry` (a snapshot taken before the removal; `undefined` = the carousel had no
+ * entry). Other carousels and the plan-wide fields are kept as they are now.
+ */
+export function restoreCarousel(
+  o: PlanOverrides,
+  key: CarouselKey,
+  entry: CarouselOverride | undefined,
+): PlanOverrides {
+  if (o.carousels[key] === entry) return o;
+  const carousels: Record<string, CarouselOverride> = { ...o.carousels };
+  if (entry === undefined) delete carousels[key];
+  else carousels[key] = entry;
+  return { ...o, carousels };
+}
+
+/**
  * Replaces slide `from` with alternate `to` (prd 3.11.2), keeping the slide position.
  * `restore` = `to` is an excluded near-duplicate (prd 3.7.5): it is also written to `restored`,
  * otherwise the applier ignores the replacement (prd 2.3).

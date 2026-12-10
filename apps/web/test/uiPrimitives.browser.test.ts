@@ -366,6 +366,101 @@ describe('Toast timer', () => {
   });
 });
 
+describe('Toast pause', () => {
+  // prd 3.22.13.3 (review M1): the timer pauses while the focus is inside the pill, then restarts
+  it('hides the toast a full 2 s after the focus leaves its action button', () => {
+    vi.useFakeTimers();
+    const onHide = vi.fn();
+    const onClick = vi.fn();
+    const el = render(
+      createElement(Toast, {
+        message: 'Кадр убран',
+        onHide,
+        action: { label: 'Вернуть', onClick },
+      }),
+    );
+    const action = el.querySelector<HTMLElement>('[data-testid="toast-action"]');
+    act(() => {
+      action?.focus();
+    });
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    const whileFocused = onHide.mock.calls.length;
+
+    act(() => {
+      action?.blur();
+    });
+    act(() => {
+      vi.advanceTimersByTime(1999);
+    });
+    const beforeEnd = onHide.mock.calls.length;
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+
+    expect([whileFocused, beforeEnd]).toEqual([0, 0]);
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses the timer while the pointer is over the pill', () => {
+    vi.useFakeTimers();
+    const onHide = vi.fn();
+    const el = render(createElement(Toast, { message: 'Сохранено', onHide }));
+    const pill = el.querySelector<HTMLElement>('[data-testid="toast"]');
+
+    act(() => {
+      pill?.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+
+    expect(pill?.dataset['paused']).toBe('true');
+    expect(onHide).not.toHaveBeenCalled();
+  });
+
+  it('runs the action and hides the toast when the action is clicked', () => {
+    const onHide = vi.fn();
+    const onClick = vi.fn();
+    const el = render(
+      createElement(Toast, {
+        message: 'Кадр убран',
+        onHide,
+        action: { label: 'Вернуть', onClick },
+      }),
+    );
+
+    act(() => {
+      el.querySelector<HTMLElement>('[data-testid="toast-action"]')?.click();
+    });
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+
+  // code review T71 (re-review M): the pause belongs to one message, not to the next queued one
+  it('does not keep the next message paused after the hovered one is replaced', () => {
+    vi.useFakeTimers();
+    const onHide = vi.fn();
+    render(createElement(Toast, { message: 'Кадр убран', messageId: 1, onHide }));
+    act(() => {
+      byTestId('toast').dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+    });
+
+    act(() => {
+      root?.render(createElement(Toast, { message: 'Сохранено', messageId: 2, onHide }));
+    });
+    const paused = byTestId('toast').dataset['paused'];
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+
+    expect(paused).toBe('false');
+    expect(onHide).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('AppHeader theme toggle', () => {
   afterEach(() => {
     document.documentElement.removeAttribute('data-theme');

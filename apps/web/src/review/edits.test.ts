@@ -26,6 +26,7 @@ import {
   nextCaptionVariant,
   removeSlide,
   replaceSlide,
+  restoreCarousel,
   setCarouselEnhance,
   setCaptionText,
   setCover,
@@ -161,6 +162,46 @@ describe('removeSlide', () => {
     expect(o.carousels[KEY]?.replaced).toBeUndefined();
     expect(o.carousels[KEY]?.removed).toEqual(['b']);
     expect(slidesOf(o)).toEqual(['a', 'c']);
+  });
+});
+
+describe('restoreCarousel', () => {
+  // prd 3.22.13.3: «Вернуть» restores the carousel's entry as it was before the removal
+  it('restores the slides and the entry when the snapshot is put back after a removal', () => {
+    const before = moveSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 2, 0);
+    const snapshot = before.carousels[KEY];
+    const removed = removeSlide(before, KEY, ['c', 'a', 'b'], 'a');
+
+    const o = restoreCarousel(removed, KEY, snapshot);
+
+    expect(o.carousels[KEY]).toEqual(snapshot);
+    expect(slidesOf(o)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('deletes the entry when the carousel had none before the removal', () => {
+    const removed = removeSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'b');
+
+    const o = restoreCarousel(removed, KEY, undefined);
+
+    expect(KEY in o.carousels).toBe(false);
+    expect(slidesOf(o)).toEqual(ORDER);
+  });
+
+  // prd 3.22.13.3: other carousels' edits made meanwhile are kept
+  it('keeps the edits of other carousels when it restores one carousel', () => {
+    const removed = removeSlide(EMPTY_PLAN_OVERRIDES, KEY, ORDER, 'b');
+    const meanwhile = setTitle(removed, 'chapter:other', 'Рим');
+
+    const o = restoreCarousel(meanwhile, KEY, undefined);
+
+    expect(o.carousels['chapter:other']).toEqual({ title: 'Рим' });
+    expect(KEY in o.carousels).toBe(false);
+  });
+
+  it('returns the same overrides when the entry is already the snapshot', () => {
+    const o = restoreCarousel(EMPTY_PLAN_OVERRIDES, KEY, undefined);
+
+    expect(o).toBe(EMPTY_PLAN_OVERRIDES);
   });
 });
 
