@@ -715,7 +715,10 @@ intuitive product. The design boards are the visual source of truth; this sectio
       4. **Direction: generated, human-like text instead of a phrase bank.** The bank stays as the offline fallback; an AI
          caption source is chosen after the spike of 3.23 (owner reads both and decides).
 
-### 3.23 Spike: AI captions, on-device vs cloud (MVP-1.8, owner decision 2026-12-10)
+### 3.23 Spike: AI captions, on-device vs cloud (MVP-1.8, owner decision 2026-12-10) — PARKED
+
+**Parked 2026-12-10 (owner):** no AI text for now; MVP-1.8 ships phrase-bank captions with the 3.22.8.7 fixes. Resume later
+from the partial spike in `git stash` (tasks.md T68).
 
 Goal: owner compares captions written by a small on-device LLM and by a cloud LLM on the same carousels of trips A, B, C
 and picks the source (or neither). Spike code only (`spikes/captions-ai/`, `tools/`); no app changes.

@@ -692,7 +692,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Notes:** owner gate 2026-12-10 → prd 3.22.8.7 + 3.23: no clock time, no repeats in a trip, food needs more evidence (→ T67); captions should be generated, human-like text, maybe AI → spike T68 (on-device vs cloud). Reusable loader `apps/web/src/pipeline/captions.ts` for T63; private samples in `fixtures/private/eval/captions-review.md`.
 
 ## Task 67: core — caption fixes from the owner gate
-**Status:** TODO
+**Status:** DONE (code + test review APPROVED iter 1; eval re-run on A, B, C pending — owner fixtures)
 **Depends on:** Task 59
 **Files:**
 - EDIT: `packages/core/src/captions/{slots,generate,scene,context}.ts`, `constants.ts` — drop `{time}`; `captionsForPlan()` (no repeated default within a plan, publication order); `food` argmax share ≥ 0.6
@@ -702,7 +702,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.8.7.1–3 tested (no `{time}` anywhere; no repeated default when candidates remain; deterministic; food threshold boundary); eval re-run shows distinct defaults and lower food share.
 
 ## Task 68: spike — AI captions, on-device vs cloud
-**Status:** IN_PROGRESS
+**Status:** PARKED (owner 2026-12-10: no AI text for now, return later). Partial spike saved in `git stash` «wip T68 AI captions spike (parked 2026-12-10)» (spikes/captions-ai, tools/captions-ai, workspace + lockfile entries); restore with `git stash list` → `git stash apply stash@{n}`.
 **Depends on:** Task 59
 **Files:**
 - NEW: `spikes/captions-ai/` (WebGPU page: transformers.js or WebLLM + a permissive small instruct model), `tools/captions-ai/` (Node script: Claude API, key from env), shared prompt + facts extraction from the T59 dump
@@ -715,11 +715,11 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Depends on:** Task 61, Task 67
 **Files:**
 - NEW: `apps/web/src/review/CaptionField.tsx`; EDIT: `review/edits.ts` (caption builders), `pipeline/services.ts` (bank + scene matrix load, reuse `pipeline/captions.ts`)
-**Notes:** keep the caption source behind one function (`captionsForPlan` today) so the AI source chosen in T68 plugs in later. From T58 — SceneModel from `loadScenesAsset()` as `{ labels: a.sceneLabels, embeddings: CAPTION_SCENE_LABELS.map(l => a.sceneEmbeddings[l]), logitScale: a.logitScale }`; `captionContext({plan (applied), key, items, fallbackOffsetMin, sceneModel})` memoized per plan; `captionFor(ctx, bank, override.caption)`; import caption types by name from one package (core and assets both export `CaptionBank` etc.). From T59 review — `loadScenesAsset` rejection stays memoized: decide whether to retry a transient chunk-load failure. Add `pipeline/captions.test.ts` (T59 test review): sceneModelOf row order + logitScale; loadCaptionAssets — scenes rejected → sceneModel null, bank rejected → rejects (vi.mock @trip-pack/assets); carouselCaptionContext unknown key → null.
+**Notes:** keep the caption source behind one function (`captionsForPlan` today) so the AI source chosen in T68 plugs in later. From T58 — SceneModel from `loadScenesAsset()` as `{ labels: a.sceneLabels, embeddings: CAPTION_SCENE_LABELS.map(l => a.sceneEmbeddings[l]), logitScale: a.logitScale }`; `captionContext({plan (applied), key, items, fallbackOffsetMin, sceneModel})` memoized per plan; `captionFor(ctx, bank, override.caption)`; import caption types by name from one package (core and assets both export `CaptionBank` etc.). From T59 review — `loadScenesAsset` rejection stays memoized: decide whether to retry a transient chunk-load failure. From T67 code review (MEDIUM) — build captions with `captionsForPlan`/`planCaptionText`/`planCaptionVariant` (not `captionFor`, which ignores the plan default and would bring back repeats): remove or `@deprecated` `captionFor`, delete or repurpose unused `pipeline/captions.ts:carouselCaptionContext` + fix its JSDoc; LOW — `plan.ts:69` dead `templateId === null` check, `DebugSceneDetail` JSDoc says rounded. Add `pipeline/captions.test.ts` (T59 test review): sceneModelOf row order + logitScale; loadCaptionAssets — scenes rejected → sceneModel null, bank rejected → rejects (vi.mock @trip-pack/assets); carouselCaptionContext unknown key → null.
 **Done when:** prd 3.22.8.1 (edit debounce, clear, other variant, copy + toast); unit tests for builders.
 
 ## Task 64: web — save dialog + per-carousel save
-**Status:** IN_PROGRESS
+**Status:** DONE (code review APPROVED iter 1 + savable fix; test review APPROVED iter 2)
 **Depends on:** Task 60, Task 61
 **Files:**
 - DELETE: `apps/web/src/screens/Export.tsx`, `components/ExportDialog.tsx`; NEW: `review/SaveAllDialog.tsx`, `review/useCarouselSave.ts`, `review/tripName.ts`
@@ -733,6 +733,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 - EDIT: `apps/web/e2e/*.spec.ts` — prd 3.22.12 scenarios; add `@axe-core/playwright` (dev)
 - EDIT: `docs/roadmap.md`, `.claude/CLAUDE.md`, prd 2.4/3.11/3.12 cross-refs
 **Notes:** from T61 reviews — e2e with real pointer drag of carousel rows; mobile 360 px (6.9: GroupChips selected state, 96 px strips, bottom bar «Исключено · {n}», no horizontal overflow); Sidebar stats, selected-group highlight, «Итоги поездки» first; export core `placeName`/`hasPlaceName` and use it in `apps/web/src/review/layout.ts` `hasPlace` instead of the duplicated rule. From T58/T60 reviews (LOW) — styleRules emoji regex counts ©®™‼ without VS16; caption zod max counts UTF-16 units; disable «Сохранить все» (T64) when no carousels (empty trip folder otherwise); ZIP progress per part → show «часть k». From T62 — axe check of the trip settings popover in both themes; e2e opening the popover with Apply and «Подобрать другие кадры»; replace «Пересобрать» in docs/perf.md and pipeline/rebuild.ts comments. From T62 test review (optional) — store test that «Подобрать другие кадры» keeps non-empty overrides in the resulting session; reshuffle browser test also changes the look.
+From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 selectors (`summary-card`, `chapter-card`, `chapter-photos*`, `add-tab-*`, `slide-canvas-before`, `viewer-action-enhance`) → rewrite; desktop Chromium has `showDirectoryPicker`, so ZIP checks need `addInitScript(() => delete window.showDirectoryPicker)` or test the folder path; owner phone check of per-carousel share sheet. From T64 code review (LOW) — `useCarouselSave`/`useSaveAll`: ignore a folder-picker result after unmount (`mounted` ref); `SaveAllDialog` Esc/close during a folder save aborts silently — block close while running or toast the partial-folder note (3.12.3); persist the typed trip name only after the picker resolves.
 **Done when:** lint/typecheck/test/e2e green; dead code removed (knip/grep for originals, Export screen); owner eye-check gate.
 
 ---
@@ -803,9 +804,9 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 | 61 | web: Review redesign | MVP-1.8 | 37 | DONE | 100% |
 | 62 | web: Pick + trip settings | MVP-1.8 | 38 | DONE | 100% |
 | 59 | eval: captions on trips A, B, C | MVP-1.8 | 38 | DONE | 100% |
-| 67 | core: caption fixes (owner gate) | MVP-1.8 | 39 | TODO | 0% |
-| 68 | spike: AI captions, on-device vs cloud | MVP-1.8 | 39 | IN_PROGRESS | 50% |
+| 67 | core: caption fixes (owner gate) | MVP-1.8 | 39 | DONE | 100% |
+| 68 | spike: AI captions, on-device vs cloud | MVP-1.8 | — | PARKED | 0% |
 | 63 | web: caption row | MVP-1.8 | 40 | TODO | 0% |
-| 64 | web: save dialog + per-carousel save | MVP-1.8 | 39 | IN_PROGRESS | 50% |
+| 64 | web: save dialog + per-carousel save | MVP-1.8 | 39 | DONE | 100% |
 | 66 | cleanup, E2E, axe, docs | MVP-1.8 | 41 | TODO | 0% |
 | | **TOTAL** | | | | **86%** |
