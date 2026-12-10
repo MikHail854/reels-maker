@@ -1,9 +1,10 @@
 /**
- * Where a save goes, by capability (prd 3.22.7.1–3.22.7.2) — feature detection only, never the
- * user agent (planning MVP-1.8):
- * - one carousel: a coarse pointer **and** Web Share with files → share (two steps); else a picked
- *   folder when `showDirectoryPicker` exists; else a ZIP download;
- * - all carousels: a picked folder when `showDirectoryPicker` exists, else ZIP (parts).
+ * Where a save goes, by capability (prd 3.24.2) — feature detection only, never the user agent
+ * (planning MVP-1.8):
+ * - one carousel: a coarse pointer **and** Web Share with files → share (two steps); otherwise
+ *   always a ZIP handed to the browser download (prd 3.24.2.1);
+ * - all carousels: chosen by the clicked button — «Скачать архив» (ZIP) everywhere, «Сохранить в
+ *   папку…» only where `showDirectoryPicker` exists (prd 3.24.2.3).
  */
 import { SLIDE_MIME_TYPE, supportsDirectoryExport } from '@trip-pack/export-web';
 
@@ -13,25 +14,22 @@ export type SaveCapabilities = {
   readonly coarsePointer: boolean;
   /** `navigator.canShare({ files })` accepts JPEG slide files. */
   readonly shareFiles: boolean;
-  /** `showDirectoryPicker` exists (desktop Chromium). */
+  /** `showDirectoryPicker` exists (desktop Chromium): «Сохранить в папку…» is offered. */
   readonly directory: boolean;
 };
 
-/** Target of a per-carousel «Сохранить» (prd 3.22.7.1). */
-export type CarouselSaveTarget = 'share' | 'directory' | 'zip';
+/** Target of a per-carousel «Сохранить» (prd 3.24.2.4). */
+export type CarouselSaveTarget = 'share' | 'zip';
 
-/** Target of «Сохранить все» (prd 3.22.7.2). */
+/** Target of «Сохранить все»: the clicked button (prd 3.24.2.3–3.24.2.4). */
 export type SaveAllTarget = 'directory' | 'zip';
 
-/** Per-carousel target (prd 3.22.7.1): share on touch devices that share files, else folder, else ZIP. */
+/**
+ * Per-carousel target (prd 3.24.2.1): share on touch devices that share files, else always a ZIP
+ * download (the folder picker is not used for one carousel).
+ */
 export function carouselSaveTarget(caps: SaveCapabilities): CarouselSaveTarget {
-  if (caps.coarsePointer && caps.shareFiles) return 'share';
-  return caps.directory ? 'directory' : 'zip';
-}
-
-/** Save-all target (prd 3.22.7.2): a folder when it can be picked, else ZIP (also on mobile). */
-export function saveAllTarget(caps: Pick<SaveCapabilities, 'directory'>): SaveAllTarget {
-  return caps.directory ? 'directory' : 'zip';
+  return caps.coarsePointer && caps.shareFiles ? 'share' : 'zip';
 }
 
 /** The slice of `navigator` used for sharing files. */

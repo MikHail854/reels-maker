@@ -4,41 +4,30 @@ import {
   canShareFiles,
   carouselSaveTarget,
   readSaveCapabilities,
-  saveAllTarget,
   type ShareNavigator,
 } from './saveTarget';
 
 const CAPS = { coarsePointer: false, shareFiles: false, directory: false };
 
 describe('carouselSaveTarget', () => {
-  // prd 3.22.7.1: coarse pointer and Web Share with files → two-step share
+  // prd 3.24.2.1: coarse pointer and Web Share with files → two-step share
   it('shares when the pointer is coarse and files can be shared', () => {
     expect(
       carouselSaveTarget({ ...CAPS, coarsePointer: true, shareFiles: true, directory: true }),
     ).toBe('share');
   });
 
-  it('picks a folder when files cannot be shared and the directory picker exists', () => {
-    expect(carouselSaveTarget({ ...CAPS, coarsePointer: true, directory: true })).toBe('directory');
+  // prd 3.24.2.1: otherwise always a ZIP, the folder picker is not used for one carousel
+  it('downloads a ZIP when the directory picker exists and files cannot be shared', () => {
+    expect(carouselSaveTarget({ ...CAPS, coarsePointer: true, directory: true })).toBe('zip');
   });
 
-  it('picks a folder when the pointer is fine even if files can be shared', () => {
-    expect(carouselSaveTarget({ ...CAPS, shareFiles: true, directory: true })).toBe('directory');
+  it('downloads a ZIP when the pointer is fine even if files can be shared', () => {
+    expect(carouselSaveTarget({ ...CAPS, shareFiles: true, directory: true })).toBe('zip');
   });
 
   it('downloads a ZIP when neither share nor the directory picker is available', () => {
-    expect(carouselSaveTarget({ ...CAPS, coarsePointer: true })).toBe('zip');
-  });
-});
-
-describe('saveAllTarget', () => {
-  // prd 3.22.7.2: «Выбрать папку и сохранить» with showDirectoryPicker, else «Скачать архив»
-  it('picks a folder when the directory picker exists', () => {
-    expect(saveAllTarget({ directory: true })).toBe('directory');
-  });
-
-  it('downloads a ZIP when the directory picker is missing', () => {
-    expect(saveAllTarget({ directory: false })).toBe('zip');
+    expect(carouselSaveTarget(CAPS)).toBe('zip');
   });
 });
 

@@ -20,7 +20,6 @@ import {
   saveAllZip,
   slideIds,
   storedOverrides,
-  withoutDirectoryPicker,
 } from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
 import { FEATURES } from '../src/app/features';
@@ -128,7 +127,6 @@ test.describe('review edits', () => {
     page,
   }) => {
     // prd 3.19.3–5: picker tabs, add (kept / other chapter / restore), remove an added slide, save
-    await withoutDirectoryPicker(page);
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
     await runToReview(page, trip.files);

@@ -86,8 +86,8 @@ export function storedOverrides(page: Page): Promise<string> {
 export const SUMMARY = 'summary';
 
 /**
- * Desktop Chromium has `showDirectoryPicker`, so «Сохранить все» and «Сохранить» would pick a
- * folder (prd 3.22.7.1–7.2); without it they download a ZIP. Call before `page.goto`.
+ * Removes `showDirectoryPicker` (a browser without the folder API): «Сохранить все» then offers
+ * only «Скачать архив» (prd 3.24.2.3). Call before `page.goto`.
  */
 export async function withoutDirectoryPicker(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -167,8 +167,8 @@ export function slideIds(editor: Locator): Promise<string[]> {
 export type SavedZip = { readonly root: string; readonly entries: ReadonlyArray<ZipEntry> };
 
 /**
- * «Сохранить все» → «Скачать архив» (needs {@link withoutDirectoryPicker}) and the downloaded
- * single-part ZIP, read back. Returns the slide count of the dialog summary too.
+ * «Сохранить все» → «Скачать архив» (the primary action everywhere, prd 3.24.2.3) and the
+ * downloaded single-part ZIP, read back. Returns the slide count of the dialog summary too.
  */
 export async function saveAllZip(page: Page): Promise<SavedZip & { readonly slides: number }> {
   await page.getByTestId('save-all').click();

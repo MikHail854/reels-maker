@@ -173,7 +173,7 @@ test.describe('performance (prd §5)', () => {
   }, testInfo) => {
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
-    await withoutDirectoryPicker(page); // prd 3.22.7.2: the save-all ZIP (no native folder dialog)
+    await withoutDirectoryPicker(page); // no native folder dialog in the run
     await page.goto('/');
     const env = await page.evaluate(() => {
       const gl = document.createElement('canvas').getContext('webgl2');

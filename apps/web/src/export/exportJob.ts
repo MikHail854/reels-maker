@@ -1,5 +1,5 @@
 /**
- * Save runs of the app (prd 3.22.7): one carousel (`runCarouselSaveJob`, prd 3.22.7.1) or all of
+ * Save runs of the app (prd 3.22.7): one carousel (`runCarouselSaveJob`, prd 3.24.2.1) or all of
  * them (`runExportJob`, prd 3.22.7.2–3.22.7.3, prd 3.22.7.5). Both build the sources and the
  * HEIC-capable decoder from the session, call export-web for the chosen target behind the app
  * error boundary (`runExport`) and always release the decoder's workers after each run (also on
@@ -14,7 +14,6 @@ import {
   type CarouselJob,
   type ExportProgress,
   type RenderInputs,
-  exportCarouselToDirectory,
   exportCarouselToZip,
   exportOneCarousel,
   exportSourcesFrom,
@@ -240,10 +239,10 @@ export function runExportJob(input: ExportJobInput): Promise<ExportJobResult> {
 }
 
 /**
- * Target of a per-carousel save (prd 3.22.7.1): slide files to share (step 2 is
- * `navigator.share` from a fresh click), a new sub-folder of a picked directory, or a ZIP.
+ * Target of a per-carousel save (prd 3.24.2.1): slide files to share (step 2 is
+ * `navigator.share` from a fresh click) or a ZIP for the browser download.
  */
-export type CarouselSaveDestination = { readonly kind: 'share' } | ExportDestination;
+export type CarouselSaveDestination = { readonly kind: 'share' } | { readonly kind: 'zip' };
 
 /** Inputs of {@link runCarouselSaveJob}. */
 export type CarouselSaveInput = RunInputs & {
@@ -257,18 +256,24 @@ export type CarouselSaveInput = RunInputs & {
 export type CarouselSaveResult =
   /** Rendered `01.jpg`… held for `navigator.share({ files })`; drop the array to release them. */
   | { readonly kind: 'files'; readonly files: ReadonlyArray<File> }
-  | { readonly kind: 'directory'; readonly folderName: string; readonly fileCount: number }
-  /** `<NN title>.zip`; its download has started. */
-  | { readonly kind: 'zip'; readonly fileName: string; readonly fileCount: number };
+  /**
+   * `<NN title>.zip`, not downloaded yet: the caller starts the download and keeps the blob for
+   * «Скачать снова» (prd 3.24.2.2); drop it to release it.
+   */
+  | {
+      readonly kind: 'zip';
+      readonly blob: Blob;
+      readonly fileName: string;
+      readonly fileCount: number;
+    };
 
 /**
- * Saves one carousel (prd 3.22.7.1): renders its slides (3.17.1 sizes, the plan's format) into
- * JPEG files for sharing, into a new `<NN title>` sub-folder of the picked directory (prd 3.12.6:
- * ` (2)` on collision, nothing overwritten), or into `<NN title>.zip` whose download starts at
- * once. Source files are only read (prd 3.12.5).
+ * Saves one carousel (prd 3.22.7.1, prd 3.24.2.1): renders its slides (3.17.1 sizes, the plan's
+ * format) into JPEG files for sharing, or into `<NN title>.zip` (stored, `NN.jpg` in slide order)
+ * for the browser download. Source files are only read (prd 3.12.5).
  *
- * @throws AppError `E_CANCELLED` (signal; directory: `details.folderName` once the folder exists),
- *   `E_EXPORT_FAILED` (`details.reason`), `E_OUT_OF_MEMORY`, `E_INTERNAL` (logged once with an id)
+ * @throws AppError `E_CANCELLED` (signal), `E_EXPORT_FAILED` (`details.reason`),
+ *   `E_OUT_OF_MEMORY`, `E_INTERNAL` (logged once with an id)
  */
 export function runCarouselSaveJob(input: CarouselSaveInput): Promise<CarouselSaveResult> {
   const { destination, job, trackResource } = input;
@@ -277,15 +282,7 @@ export function runCarouselSaveJob(input: CarouselSaveInput): Promise<CarouselSa
     if (destination.kind === 'share') {
       return { kind: 'files', files: await exportOneCarousel(options) };
     }
-    if (destination.kind === 'directory') {
-      const result = await exportCarouselToDirectory({
-        ...options,
-        directory: destination.directory,
-      });
-      return { kind: 'directory', folderName: result.folderName, fileCount: result.fileCount };
-    }
     const zip = await exportCarouselToZip(options);
-    downloadBlobTracked(zip.blob, zip.fileName, trackResource);
-    return { kind: 'zip', fileName: zip.fileName, fileCount: zip.fileCount };
+    return { kind: 'zip', blob: zip.blob, fileName: zip.fileName, fileCount: zip.fileCount };
   });
 }

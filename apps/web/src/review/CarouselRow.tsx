@@ -5,6 +5,7 @@ import { errorIdText, errorText, t, tPlural } from '../app/i18n/ru';
 import { Button } from '../components/ui/Button';
 import { IconButton } from '../components/ui/IconButton';
 import { DownloadIcon, GripIcon } from '../components/ui/icons';
+import { ProgressBar } from '../components/ui/ProgressBar';
 import { FOCUS_RING } from '../components/ui/styles';
 import type { RowModel } from './layout';
 import { Strip, type StripEdit } from './Strip';
@@ -35,7 +36,7 @@ type CarouselRowProps = {
   readonly editor: ReactNode;
   readonly editing: boolean;
   readonly onEdit: () => void;
-  /** Per-carousel «Сохранить» (prd 3.22.7.1). */
+  /** Per-carousel «Сохранить» (prd 3.22.7.1, prd 3.24.2). */
   readonly save: RowSaveProps;
   readonly onOpenSlide: (index: number) => void;
   readonly onAdd: () => void;
@@ -56,13 +57,61 @@ export type RowSaveProps = {
   readonly onSave: () => void;
   /** Share step 2 «Сохранить в Фото» (a fresh click calls `navigator.share`). */
   readonly onShare: () => void;
+  /** «Скачать снова» of the held ZIP (prd 3.24.2.2). */
+  readonly onAgain: () => void;
   readonly onCancel: () => void;
 };
 
+type RunningState = Extract<RowSaveState, { kind: 'running' }>;
+
+/** Slides rendered / total of a running save (before the first count: 0 of the row's slides). */
+function counts(state: RunningState, row: RowModel): { i: number; k: number } {
+  return { i: state.progress?.done ?? 0, k: state.progress?.total ?? row.carousel.slides.length };
+}
+
 /**
- * «Сохранить» (text button from 1024 px, icon on phones); while saving «Готовим {i}/{k}» and
- * «Отменить»; once the slides are ready to share, «Сохранить в Фото» (prd 3.22.7.1). A carousel
- * excluded from saving has no number and cannot be saved (prd 3.22.6.8).
+ * Progress text (prd 3.24.3.1): «Скачивание… {i} из {k}» for a download («Скачивание…» before the
+ * first count), «Готовим {i} из {k}» for the share path («Готовим…»).
+ */
+function progressLabel(state: RunningState, row: RowModel): string {
+  const zip = state.target === 'zip';
+  if (state.progress === null) return t(zip ? 'save.downloading' : 'save.preparing');
+  return t(zip ? 'save.row.downloading' : 'save.row.preparing', counts(state, row));
+}
+
+/** Header text of a running save; phones show «{i}/{k}» next to the icon for a download. */
+function RunningText({ state, row }: { state: RunningState; row: RowModel }) {
+  const { i, k } = counts(state, row);
+  const full = (
+    <span
+      className={`px-1 text-[13px] text-soft tabular-nums ${state.target === 'zip' ? 'max-lg:hidden' : ''}`}
+      data-testid="row-save-progress"
+      data-target={state.target}
+      data-done={i}
+      data-total={k}
+    >
+      {progressLabel(state, row)}
+    </span>
+  );
+  if (state.target !== 'zip') return full;
+  return (
+    <>
+      {full}
+      <span
+        className="inline-flex items-center gap-1 px-1 text-[13px] text-soft tabular-nums lg:hidden"
+        data-testid="row-save-progress-short"
+      >
+        <DownloadIcon />
+        {t('save.row.count', { i, k })}
+      </span>
+    </>
+  );
+}
+
+/**
+ * «Сохранить» (text button from 1024 px, icon on phones); while saving the progress text
+ * (prd 3.24.3.1) and «Отменить»; once the slides are ready to share, «Сохранить в Фото»
+ * (prd 3.22.7.1). A carousel excluded from saving has no number and cannot be saved (prd 3.22.6.8).
  */
 function SaveControls({
   row,
@@ -75,18 +124,9 @@ function SaveControls({
 }) {
   const { state } = save;
   if (state.kind === 'running') {
-    const total = state.progress?.total ?? row.carousel.slides.length;
     return (
       <>
-        <span
-          className="px-1 text-[13px] text-soft tabular-nums"
-          aria-live="polite"
-          data-testid="row-save-progress"
-          data-done={state.progress?.done ?? 0}
-          data-total={total}
-        >
-          {t('save.row.preparing', { i: state.progress?.done ?? 0, k: total })}
-        </span>
+        <RunningText state={state} row={row} />
         <Button size="sm" variant="ghost" onClick={save.onCancel} data-testid="row-save-cancel">
           {t('save.cancel')}
         </Button>
@@ -128,6 +168,53 @@ function SaveControls({
         className="lg:hidden"
         data-testid="row-save-icon"
       />
+    </>
+  );
+}
+
+/**
+ * Under the header (prd 3.24.3.1, 3.24.2.2): the 4 px progress bar while saving, «Скачать снова»
+ * while the downloaded ZIP is held; plus a polite announcement of the start only (the per-slide
+ * counts are not announced, prd 3.24.3.3).
+ */
+function SaveStatus({
+  row,
+  titleId,
+  save,
+}: {
+  row: RowModel;
+  titleId: string;
+  save: RowSaveProps;
+}) {
+  const { state } = save;
+  const running = state.kind === 'running' ? state : null;
+  const zip = running?.target === 'zip';
+  return (
+    <>
+      <span className="sr-only" aria-live="polite" data-testid="row-save-announce">
+        {running === null ? '' : t(zip ? 'save.downloading' : 'save.preparing')}
+      </span>
+      {running !== null && (
+        <ProgressBar
+          value={counts(running, row).i}
+          max={counts(running, row).k}
+          label={t(zip ? 'save.downloadLabel' : 'save.progressLabel')}
+          className="-mt-2"
+          testId="row-save-bar"
+        />
+      )}
+      {state.kind === 'downloaded' && (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={save.onAgain}
+          aria-describedby={titleId}
+          className="-mt-2 self-start underline underline-offset-2"
+          data-testid="row-save-again"
+        >
+          {t('save.row.again')}
+        </Button>
+      )}
     </>
   );
 }
@@ -242,6 +329,7 @@ export function CarouselRow({
           <SaveControls row={row} titleId={titleId} save={save} />
         </div>
       </div>
+      <SaveStatus row={row} titleId={titleId} save={save} />
       <SaveError state={save.state} />
       {editing ? (
         editor

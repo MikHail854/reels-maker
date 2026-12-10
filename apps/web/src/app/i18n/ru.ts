@@ -245,22 +245,25 @@ export const ru = {
   'save.all.name': 'Название поездки', // prd 3.22.7.4
   'save.all.nameHint': 'Так будет называться папка или архив',
   'save.all.format': 'Формат слайдов', // prd 3.22.7.2
+  // prd 3.24.2.3: the ZIP wording
   'save.all.note':
-    'Внутри будет по папке на каждую карусель: «{first}», «{next} …». Слайды пронумерованы в порядке публикации.',
-  'save.all.noteOne':
-    'Внутри будет папка «{first}». Слайды пронумерованы в порядке публикации.',
-  'save.all.parts': 'Архив больше 1 ГБ, он скачается частями: ≈ {n}', // prd 3.22.7.5
+    'В архиве будет по папке на каждую карусель: «{first}», «{next} …». Слайды пронумерованы в порядке публикации.',
+  'save.all.noteOne': 'В архиве будет папка «{first}». Слайды пронумерованы в порядке публикации.',
+  'save.all.parts': 'Архив больше 1 ГБ, «Скачать архив» скачает его частями: ≈ {n}', // prd 3.22.7.5
   'save.all.skipped': 'Не сохраняются (вы исключили): {n}',
   'save.all.nothing': 'Нечего сохранять',
   'save.all.privacy':
     'Всё сохраняется только на этом устройстве. В слайдах нет метаданных и геолокации.',
-  'save.all.directory': 'Выбрать папку и сохранить', // prd 3.22.7.2
-  'save.all.zip': 'Скачать архив', // prd 3.22.7.2
+  'save.all.zip': 'Скачать архив', // prd 3.24.2.3
+  'save.all.folder': 'Сохранить в папку…', // prd 3.24.2.3
   'save.all.dismiss': 'Отмена',
   'save.preparing': 'Готовим…',
   'save.progressLabel': 'Ход сохранения',
+  'save.downloadLabel': 'Ход скачивания', // prd 3.24.3.1
+  'save.downloading': 'Скачивание…', // prd 3.24.3.1
   'save.progress': 'Сохранено {done} из {total}',
-  'save.progress.part': 'Часть {k} из {n}: сохранено {done} из {total}',
+  'save.progress.zip': 'Скачивание: {done} из {total}', // prd 3.24.3.2
+  'save.progress.zipPart': 'Часть {k} из {n}: скачивание {done} из {total}', // prd 3.24.3.2
   'save.cancel': 'Отменить',
   'save.done': 'Готово',
   'save.done.zip': 'Архив «{name}» скачивается, файлов: {n}',
@@ -277,11 +280,13 @@ export const ru = {
   'save.again': 'Сохранить ещё раз',
   'save.retry': 'Попробовать снова',
   'save.close': 'Закрыть',
-  'save.row.preparing': 'Готовим {i}/{k}', // prd 3.22.7.1
+  'save.row.downloading': 'Скачивание… {i} из {k}', // prd 3.24.3.1
+  'save.row.count': '{i}/{k}', // prd 3.24.3.1: phones
+  'save.row.preparing': 'Готовим {i} из {k}', // prd 3.24.3.1: share path
   'save.row.share': 'Сохранить в Фото', // prd 3.22.7.1
+  'save.row.again': 'Скачать снова', // prd 3.24.2.2
   'save.row.done.share': 'Готово',
-  'save.row.done.directory': 'Сохранено в папку «{name}»',
-  'save.row.done.zip': 'Архив «{name}» скачивается',
+  'save.row.done.zip': 'Архив «{name}» скачан — он в загрузках браузера', // prd 3.24.2.2
 
   // --- About (T20c, prd 3.10, licences) ---
   'about.purpose':

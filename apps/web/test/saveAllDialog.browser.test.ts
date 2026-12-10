@@ -1,6 +1,7 @@
 /**
- * «Сохранить все» dialog (prd 3.22.7.2–3.22.7.5): summary line, trip name (prd 3.22.7.4), the
- * primary action by capability, the run with the trip name and the carousels in publication
+ * «Сохранить все» dialog (prd 3.22.7.2–3.22.7.5, prd 3.24.2.3): summary line, trip name
+ * (prd 3.22.7.4), the primary «Скачать архив» and the secondary «Сохранить в папку…» only with the
+ * folder API, the run with the trip name and the carousels in publication
  * order, and the split-ZIP part flow of prd 3.17.2. The save itself is replaced (`deps.runJob`).
  */
 import {
@@ -23,6 +24,7 @@ import type {
   PreparedZipPart,
 } from '../src/export/exportJob';
 import type { TripSession } from '../src/pipeline/session';
+import { SaveAllButton } from '../src/review/SaveAllButton';
 import { SaveAllDialog } from '../src/review/SaveAllDialog';
 import { progressText } from '../src/review/saveAllText';
 import { type SaveAllDeps, useSaveAll } from '../src/review/useSaveAll';
@@ -158,29 +160,32 @@ describe('SaveAllDialog setup', () => {
     expect((q('save-all-name') as HTMLInputElement).value).toBe('Анталья с друзьями');
   });
 
-  // prd 3.22.7.2: primary action by capability
-  it('offers «Выбрать папку и сохранить» when a folder can be picked', () => {
+  // prd 3.24.2.3: «Скачать архив» is primary everywhere, «Сохранить в папку…» only with the API
+  it('offers «Сохранить в папку…» besides «Скачать архив» when a folder can be picked', () => {
     seed();
 
     mount({ directory: true });
 
-    expect(q('save-all-start')?.textContent).toBe(t('save.all.directory'));
+    expect(q('save-all-start')?.textContent).toBe(t('save.all.zip'));
+    expect(q('save-all-folder')?.textContent).toBe(t('save.all.folder'));
   });
 
-  it('offers «Скачать архив» when no folder can be picked', () => {
+  it('offers only «Скачать архив» when no folder can be picked', () => {
     seed();
 
     mount({ directory: false });
 
     expect(q('save-all-start')?.textContent).toBe(t('save.all.zip'));
+    expect(q('save-all-folder')).toBeNull();
   });
 
-  // prd 3.22.7.3: the layout note names the first folders
-  it('names the first folders in the layout note', () => {
+  // prd 3.22.7.3, prd 3.24.2.3: the layout note names the first folders in the ZIP wording
+  it('names the first folders of the archive in the layout note', () => {
     seed();
 
-    mount({ directory: false });
+    mount({ directory: true });
 
+    expect(document.body.textContent).toContain('В архиве будет по папке на каждую карусель');
     expect(document.body.textContent).toContain('«00 Итоги поездки»');
   });
 
@@ -198,9 +203,10 @@ describe('SaveAllDialog setup', () => {
       ['summary', 'a', 'b'],
     );
 
-    mount({ directory: false });
+    mount({ directory: true });
 
     expect((q('save-all-start') as HTMLButtonElement).disabled).toBe(true);
+    expect((q('save-all-folder') as HTMLButtonElement).disabled).toBe(true);
     expect(q('save-all-nothing')?.textContent).toBe(t('save.all.nothing'));
   });
 });
@@ -251,7 +257,7 @@ describe('SaveAllDialog run', () => {
     expect(update !== undefined && 'tripName' in update(EMPTY_PLAN_OVERRIDES)).toBe(false);
   });
 
-  it('writes into the picked folder when a folder can be picked', async () => {
+  it('writes into the picked folder when «Сохранить в папку…» is clicked', async () => {
     seed();
     const directory = { name: 'Downloads' } as FileSystemDirectoryHandle;
     const picked = Promise.resolve(directory);
@@ -261,7 +267,7 @@ describe('SaveAllDialog run', () => {
     );
     mount({ runJob, pickDirectory: () => picked, directory: true });
 
-    click('save-all-start');
+    click('save-all-folder');
     await act(async () => {
       await picked;
     });
@@ -272,6 +278,23 @@ describe('SaveAllDialog run', () => {
     );
   });
 
+  // prd 3.24.2.3: the save-all target is chosen by the clicked button
+  it('downloads a ZIP when «Скачать архив» is clicked even if a folder can be picked', async () => {
+    seed();
+    const pickDirectory = vi.fn<() => Promise<FileSystemDirectoryHandle>>();
+    const result = Promise.resolve(zipResult(1, 1, null));
+    const runJob = vi.fn<(input: ExportJobInput) => Promise<ExportJobResult>>(() => result);
+    mount({ runJob, pickDirectory, directory: true });
+
+    click('save-all-start');
+    await act(async () => {
+      await result;
+    });
+
+    expect(runJob.mock.calls[0]?.[0].destination).toEqual({ kind: 'zip' });
+    expect(pickDirectory).not.toHaveBeenCalled();
+  });
+
   it('returns to the setup when the folder picker is dismissed', async () => {
     seed();
     const dismissed = rejected<FileSystemDirectoryHandle>(
@@ -280,7 +303,7 @@ describe('SaveAllDialog run', () => {
     const runJob = vi.fn<(input: ExportJobInput) => Promise<ExportJobResult>>();
     mount({ runJob, pickDirectory: () => dismissed, directory: true });
 
-    click('save-all-start');
+    click('save-all-folder');
     await act(async () => {
       await dismissed.catch(() => undefined);
     });
@@ -298,7 +321,7 @@ describe('SaveAllDialog run', () => {
     mount({ pickDirectory: () => dismissed, directory: true });
     typeName('Анталья');
 
-    click('save-all-start');
+    click('save-all-folder');
     await act(async () => {
       await dismissed.catch(() => undefined);
     });
@@ -314,7 +337,7 @@ describe('SaveAllDialog run', () => {
     });
     const runJob = vi.fn<(input: ExportJobInput) => Promise<ExportJobResult>>();
     mount({ runJob, pickDirectory: () => picked, directory: true });
-    click('save-all-start');
+    click('save-all-folder');
     act(() => {
       root?.unmount();
     });
@@ -511,7 +534,6 @@ function SaveAllProbe({ runJob, zipParts }: { runJob: SaveAllDeps['runJob']; zip
     session: state.session as TripSession,
     applied: state.applied as AppliedPlan,
     carousels: [],
-    target: 'zip',
     zipParts,
     deps: { runJob },
   });
@@ -521,7 +543,7 @@ function SaveAllProbe({ runJob, zipParts }: { runJob: SaveAllDeps['runJob']; zip
     createElement('button', {
       'data-testid': 'probe-start',
       onClick: () => {
-        save.start('Trip');
+        save.start('Trip', 'zip');
       },
     }),
     createElement(
@@ -556,7 +578,109 @@ describe('SaveAllDialog ZIP part progress', () => {
     });
 
     expect(q('probe-progress')?.textContent).toBe(
-      t('save.progress.part', { k: 1, n: 3, done: 2, total: 40 }),
+      t('save.progress.zipPart', { k: 1, n: 3, done: 2, total: 40 }),
     );
+  });
+});
+
+describe('SaveAllDialog progress', () => {
+  // prd 3.24.3.2: the ZIP flow says «Скачивание: {done} из {total}» under the shared bar
+  it('shows the download count and the bar when the ZIP is built', () => {
+    seed();
+    let report: ((p: { done: number; total: number }) => void) | undefined;
+    const runJob = vi.fn<(input: ExportJobInput) => Promise<ExportJobResult>>((input) => {
+      report = input.onProgress;
+      return new Promise(() => undefined);
+    });
+    mount({ runJob, directory: false });
+    click('save-all-start');
+
+    act(() => {
+      report?.({ done: 2, total: 7 });
+    });
+
+    expect(q('save-all-progress-text')?.textContent).toBe(
+      t('save.progress.zip', { done: 2, total: 7 }),
+    );
+    const bar = q('save-all-progress')?.querySelector('[role="progressbar"]');
+    expect(bar?.getAttribute('aria-valuenow')).toBe('2');
+    expect(bar?.getAttribute('aria-label')).toBe(t('save.downloadLabel'));
+  });
+
+  // prd 3.24.3.3: one always-mounted live region announces the start only
+  it('announces «Скачивание…» in the live region when the ZIP save starts', () => {
+    seed();
+    const { runJob } = abortableJob();
+    mount({ runJob, directory: false });
+    const announce = q('save-all-announce');
+    expect(announce?.textContent).toBe('');
+
+    click('save-all-start');
+
+    expect(q('save-all-announce')).toBe(announce);
+    expect(announce?.getAttribute('aria-live')).toBe('polite');
+    expect(announce?.textContent).toBe(t('save.downloading'));
+    expect(q('save-all-progress-text')?.closest('[aria-live]')).toBeNull();
+  });
+});
+
+describe('SaveAllButton', () => {
+  function mountButton(): HTMLButtonElement {
+    const el = document.createElement('div');
+    document.body.append(el);
+    host = el;
+    const r = createRoot(el);
+    root = r;
+    act(() => {
+      r.render(createElement(SaveAllButton, { className: '', testId: 'save-all' }));
+    });
+    return q('save-all') as HTMLButtonElement;
+  }
+
+  // prd 3.24.3.3: a small spinner and disabled while any save runs
+  it('shows a spinner and is disabled when a save runs', () => {
+    seed();
+    const button = mountButton();
+
+    act(() => {
+      appStore.getState().setExporting(true);
+    });
+    click('save-all');
+
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(q('save-all-spinner')).not.toBeNull();
+    expect(q('save-all-dialog')).toBeNull();
+  });
+
+  // prd 3.24.3.3 + focus return of the dialog: the trigger of the open dialog stays focusable
+  it('returns focus to «Сохранить все» when the dialog is closed while a save runs', async () => {
+    seed();
+    const button = mountButton();
+    act(() => {
+      button.focus();
+      button.click();
+    });
+    await vi.waitFor(() => {
+      if (q('save-all-dismiss') === null) throw new Error('dialog not loaded');
+    });
+    act(() => {
+      appStore.getState().setExporting(true); // the exporting flag of a running save
+    });
+
+    click('save-all-dismiss');
+
+    expect(q('save-all-dialog')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('is enabled without a spinner when no save runs', () => {
+    seed();
+
+    const button = mountButton();
+
+    expect(button.disabled).toBe(false);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(q('save-all-spinner')).toBeNull();
   });
 });

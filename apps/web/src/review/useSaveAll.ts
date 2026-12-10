@@ -1,7 +1,8 @@
 /**
- * Run state of «Сохранить все» (prd 3.22.7.2–3.22.7.5): setup → running (progress, cancel) →
- * done / cancelled / failed. A ZIP whose estimate exceeds 1 GiB is split into parts at carousel
- * boundaries and saved with the on-demand flow of prd 3.17.2: part 1 downloads at once; each next
+ * Run state of «Сохранить все» (prd 3.22.7.2–3.22.7.5, prd 3.24.2.3): setup → running (progress,
+ * cancel) → done / cancelled / failed. The target is the clicked button: «Скачать архив» (ZIP) or
+ * «Сохранить в папку…» (folder picker). A ZIP whose estimate exceeds 1 GiB is split into parts
+ * at carousel boundaries and saved with the on-demand flow of prd 3.17.2: part 1 downloads at once; each next
  * part is built by «Подготовить часть {k}» and downloaded by «Скачать часть {k}» (a fresh click —
  * a build outlasts the first click's user activation). Closing the dialog (unmount) stops a
  * running save and drops a built, not downloaded part.
@@ -39,6 +40,8 @@ export type SaveAllPhase =
   | { readonly kind: 'setup' }
   | {
       readonly kind: 'running';
+      /** ZIP download or folder: picks the progress wording (prd 3.24.3.2). */
+      readonly target: SaveAllTarget;
       readonly progress: ExportProgress | null;
       readonly part: RunningPart;
     }
@@ -78,7 +81,6 @@ export type SaveAllInput = {
   readonly applied: AppliedPlan;
   /** Carousels to save in publication order (`saveCarouselJobs`). */
   readonly carousels: ReadonlyArray<CarouselJob>;
-  readonly target: SaveAllTarget;
   /**
    * ZIP parts the save will build (`exportSummary`); > 1 shows «Часть 1 из {n}» from the first
    * part on (prd 3.17.2). Default 1.
@@ -91,11 +93,12 @@ export type SaveAllInput = {
 export type SaveAll = {
   readonly phase: SaveAllPhase;
   /**
-   * Starts saving under `tripName`; call it from the click (the folder picker needs it).
-   * `onBegin` runs once the save really starts: at once for a ZIP, after the folder was picked
-   * for a folder (not when the picker is dismissed or the dialog closed meanwhile).
+   * Starts saving under `tripName` to `target` (the clicked button, prd 3.24.2.3); call it from
+   * the click (the folder picker needs it). `onBegin` runs once the save really starts: at once
+   * for a ZIP, after the folder was picked for a folder (not when the picker is dismissed or the
+   * dialog closed meanwhile).
    */
-  readonly start: (tripName: string, onBegin?: () => void) => void;
+  readonly start: (tripName: string, target: SaveAllTarget, onBegin?: () => void) => void;
   /** Builds a ZIP part (the next one, or the stopped one again). */
   readonly runPart: (part: PendingPart) => void;
   /** Starts the download of a built part; call it from the click (user gesture). */
@@ -134,7 +137,7 @@ export function partsRemain(phase: OutcomePhase): boolean {
 
 /** Save-all run (see the module comment). */
 export function useSaveAll(input: SaveAllInput): SaveAll {
-  const { session, applied, carousels, target, zipParts = 1 } = input;
+  const { session, applied, carousels, zipParts = 1 } = input;
   const d: SaveAllDeps = { ...DEFAULT_DEPS, ...input.deps };
   const trackResource = useApp((s) => s.trackResource);
   const setExporting = useApp((s) => s.setExporting);
@@ -163,17 +166,18 @@ export function useSaveAll(input: SaveAllInput): SaveAll {
   /** Runs one job (a whole save, or one ZIP part = `resume` on failure). */
   const launch = (
     work: (job: NextPartInput) => Promise<SaveAllPhase>,
+    target: SaveAllTarget,
     part: RunningPart,
     resume: PendingPart | null,
   ): void => {
     const own = new AbortController();
     controller.current = own;
     setExporting(true);
-    setPhase({ kind: 'running', progress: null, part });
+    setPhase({ kind: 'running', target, progress: null, part });
     work({
       signal: own.signal,
       onProgress: (progress) => {
-        if (!own.signal.aborted) setPhase({ kind: 'running', progress, part });
+        if (!own.signal.aborted) setPhase({ kind: 'running', target, progress, part });
       },
       trackResource,
     })
@@ -194,12 +198,13 @@ export function useSaveAll(input: SaveAllInput): SaveAll {
         d
           .runJob({ session, applied, carousels, tripName, destination, ...job })
           .then((result): SaveAllPhase => ({ kind: 'done', result })),
+      destination.kind,
       destination.kind === 'zip' && zipParts > 1 ? { index: 1, partCount: zipParts } : null,
       null,
     );
   };
 
-  const start = (tripName: string, onBegin?: () => void): void => {
+  const start = (tripName: string, target: SaveAllTarget, onBegin?: () => void): void => {
     if (phase.kind === 'running') return;
     if (target === 'zip') {
       onBegin?.();
@@ -227,6 +232,7 @@ export function useSaveAll(input: SaveAllInput): SaveAll {
     runPart: (pending) => {
       launch(
         (job) => pending.run(job).then((prepared): SaveAllPhase => ({ kind: 'ready', prepared })),
+        'zip',
         { index: pending.index, partCount: pending.partCount },
         pending,
       );

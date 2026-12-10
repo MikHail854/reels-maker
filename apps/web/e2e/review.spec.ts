@@ -20,7 +20,6 @@ import {
   runToReview,
   saveAllZip,
   storedOverrides,
-  withoutDirectoryPicker,
 } from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
 import { jpegInfo } from './fixtures/zip';
@@ -80,7 +79,6 @@ test.describe('review', () => {
   test('reorders carousels of a day by pointer drag and renumbers the saved folders', async ({
     page,
   }) => {
-    await withoutDirectoryPicker(page);
     await page.goto('/');
     // Day 1 in two cities → two carousels in the first day group.
     const trip = await writeSyntheticTrip(page, { secondPlaceOnDay1: true });
@@ -159,7 +157,6 @@ test.describe('review', () => {
   }) => {
     // prd 3.22.3: 4:5 → 1080×1350 at the source width (800 px → min 1080), 1:1 → 1080×1080,
     // «Без обрезки» → the photo's own aspect (800×600 → 1080×810)
-    await withoutDirectoryPicker(page);
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
     await runToReview(page, trip.files);

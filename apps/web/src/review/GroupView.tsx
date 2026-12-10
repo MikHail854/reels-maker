@@ -365,6 +365,7 @@ export function GroupView(props: GroupViewProps) {
                     save.start(row.key);
                   },
                   onShare: save.share,
+                  onAgain: save.downloadAgain,
                   onCancel: save.cancel,
                 }}
                 onOpenSlide={(i) => {

@@ -6,6 +6,7 @@ import { useApp } from '../app/store';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
+import { ProgressBar } from '../components/ui/ProgressBar';
 import { Segmented } from '../components/ui/Segmented';
 import { FOCUS_RING } from '../components/ui/styles';
 import type { ExportJobResult } from '../export/exportJob';
@@ -14,7 +15,7 @@ import { saveCarouselJobs } from '../pipeline/exportWiring';
 import type { TripSession } from '../pipeline/session';
 import { FORMAT_OPTIONS } from './formatOptions';
 import { progressText, summaryLine } from './saveAllText';
-import { readSaveCapabilities, type SaveAllTarget, saveAllTarget } from './saveTarget';
+import { readSaveCapabilities, type SaveAllTarget } from './saveTarget';
 import { useDefaultTripName, useTripName } from './useReviewData';
 import { withTripName } from './tripName';
 import {
@@ -29,7 +30,7 @@ import {
 
 const INPUT = `h-10 rounded-ctl border border-btn-line bg-btn px-3 text-sm text-ink ${FOCUS_RING}`;
 
-/** The layout note with the first folder names (prd 3.22.7.2). */
+/** The layout note with the first folder names, ZIP wording (prd 3.22.7.2, prd 3.24.2.3). */
 function layoutNote(folders: ReadonlyArray<{ folder: string; number: string }>): string | null {
   const [first, second] = folders;
   if (first === undefined) return null;
@@ -118,10 +119,14 @@ function SetupBody({ summary, note, name, onName }: SetupProps) {
   );
 }
 
+/**
+ * Progress of a running save (prd 3.24.3.2): the shared bar and the count; the per-slide count is
+ * not a live region (the start is announced by {@link SaveAllContent}, prd 3.24.3.3).
+ */
 function ProgressBody({ phase }: { phase: Extract<SaveAllPhase, { kind: 'running' }> }) {
   const total = phase.progress?.total ?? 0;
   const done = phase.progress?.done ?? 0;
-  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  const zip = phase.target === 'zip';
   return (
     <div
       className="flex flex-col gap-3"
@@ -130,21 +135,15 @@ function ProgressBody({ phase }: { phase: Extract<SaveAllPhase, { kind: 'running
       data-total={total}
       data-part={phase.part?.index ?? 1}
       data-parts={phase.part?.partCount ?? 1}
+      data-target={phase.target}
     >
-      <div
-        role="progressbar"
-        aria-label={t('save.progressLabel')}
-        aria-valuemin={0}
-        aria-valuemax={total}
-        aria-valuenow={done}
-        className="h-1.5 w-full overflow-hidden rounded-full bg-seg-dialog"
-      >
-        <div
-          className="h-full bg-primary transition-[width]"
-          style={{ width: `${String(pct)}%` }}
-        />
-      </div>
-      <p className="text-sm" aria-live="polite">
+      <ProgressBar
+        value={done}
+        max={total}
+        label={t(zip ? 'save.downloadLabel' : 'save.progressLabel')}
+        tone="dialog"
+      />
+      <p className="text-sm" data-testid="save-all-progress-text">
         {progressText(phase)}
       </p>
     </div>
@@ -277,13 +276,14 @@ function PartButton({ phase, save }: { phase: OutcomePhase; save: SaveAll }) {
 
 type FooterProps = {
   readonly save: SaveAll;
-  readonly target: SaveAllTarget;
+  /** `showDirectoryPicker` exists: «Сохранить в папку…» is offered (prd 3.24.2.3). */
+  readonly directory: boolean;
   readonly canStart: boolean;
-  readonly onStart: () => void;
+  readonly onStart: (target: SaveAllTarget) => void;
   readonly onClose: () => void;
 };
 
-function Footer({ save, target, canStart, onStart, onClose }: FooterProps) {
+function Footer({ save, directory, canStart, onStart, onClose }: FooterProps) {
   const { phase } = save;
   if (phase.kind === 'setup') {
     return (
@@ -291,14 +291,29 @@ function Footer({ save, target, canStart, onStart, onClose }: FooterProps) {
         <Button onClick={onClose} data-testid="save-all-dismiss">
           {t('save.all.dismiss')}
         </Button>
+        {directory && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onStart('directory');
+            }}
+            disabled={!canStart}
+            data-testid="save-all-folder"
+            data-target="directory"
+          >
+            {t('save.all.folder')}
+          </Button>
+        )}
         <Button
           variant="primary"
-          onClick={onStart}
+          onClick={() => {
+            onStart('zip');
+          }}
           disabled={!canStart}
           data-testid="save-all-start"
-          data-target={target}
+          data-target="zip"
         >
-          {t(target === 'directory' ? 'save.all.directory' : 'save.all.zip')}
+          {t('save.all.zip')}
         </Button>
       </>
     );
@@ -349,28 +364,26 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
   const defaultName = useDefaultTripName();
   const shownName = useTripName();
   const [name, setName] = useState<string | null>(null);
-  const [target] = useState<SaveAllTarget>(() =>
-    saveAllTarget({ directory: deps?.directory ?? readSaveCapabilities().directory }),
-  );
+  const [directory] = useState<boolean>(() => deps?.directory ?? readSaveCapabilities().directory);
   const jobs = useMemo(() => saveCarouselJobs(session, applied.plan), [session, applied]);
+  // prd 3.24.2.3: the primary action is the ZIP, so the summary counts its parts
   const summary = useMemo(
-    () => exportSummary(jobs, applied.skipCarousels.length, { target }),
-    [jobs, applied, target],
+    () => exportSummary(jobs, applied.skipCarousels.length, { target: 'zip' }),
+    [jobs, applied],
   );
   const save = useSaveAll({
     session,
     applied,
     carousels: jobs,
-    target,
     zipParts: summary.zipParts,
     ...(deps === undefined ? {} : { deps }),
   });
   const typed = name ?? shownName;
   const { phase } = save;
 
-  const onStart = (): void => {
+  const onStart = (target: SaveAllTarget): void => {
     const tripName = typed.trim() === '' ? defaultName : typed.trim();
-    save.start(tripName, () => {
+    save.start(tripName, target, () => {
       // prd 3.22.7.4: persisted once the save starts (not when the folder picker is dismissed)
       setOverrides((o) => withTripName(o, typed, defaultName));
     });
@@ -389,7 +402,7 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
       footer={
         <Footer
           save={save}
-          target={target}
+          directory={directory}
           canStart={summary.files > 0}
           onStart={onStart}
           onClose={onClose}
@@ -400,6 +413,12 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
         {phase.kind === 'setup' && (
           <SetupBody summary={summary} note={layoutNote(jobs)} name={typed} onName={setName} />
         )}
+        {/* prd 3.24.3.3: always mounted, so the start text is announced when it appears */}
+        <span className="sr-only" aria-live="polite" data-testid="save-all-announce">
+          {phase.kind === 'running'
+            ? t(phase.target === 'zip' ? 'save.downloading' : 'save.preparing')
+            : ''}
+        </span>
         {phase.kind === 'running' && <ProgressBody phase={phase} />}
         {phase.kind !== 'setup' && phase.kind !== 'running' && <OutcomeBody phase={phase} />}
         {phase.kind !== 'setup' && phase.kind !== 'running' && partsRemain(phase) && (
@@ -415,9 +434,9 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
 /**
  * «Сохранить все» dialog (prd 3.22.7.2): «{c} каруселей · {s} слайдов · ≈ {MB} МБ», the editable
  * trip name (prd 3.22.7.4, kept in the overrides when saving), the slide format (prd 3.22.3), the
- * layout note and privacy line; «Отмена» and «Выбрать папку и сохранить» when a folder can be
- * picked, else «Скачать архив». Then progress with cancel and the outcome; a ZIP over 1 GiB is
- * saved in parts at carousel boundaries (prd 3.22.7.5, flow of prd 3.17.2). Closing the dialog
+ * layout note (ZIP wording) and privacy line; «Отмена», the primary «Скачать архив» and, when
+ * `showDirectoryPicker` exists, the secondary «Сохранить в папку…» (prd 3.24.2.3). Then progress
+ * with cancel and the outcome; a ZIP over 1 GiB is saved in parts at carousel boundaries (prd 3.22.7.5, flow of prd 3.17.2). Closing the dialog
  * stops a running save. Mounted only while open (lazy chunk with export-web).
  */
 export function SaveAllDialog(props: SaveAllDialogProps) {

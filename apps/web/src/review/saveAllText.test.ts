@@ -28,28 +28,52 @@ describe('summaryLine', () => {
 });
 
 describe('progressText', () => {
-  it('shows «Готовим…» before the first count', () => {
-    expect(progressText({ kind: 'running', progress: null, part: null })).toBe('Готовим…');
+  // prd 3.24.3.2
+  it('shows «Скачивание…» before the first count when the save is a ZIP', () => {
+    expect(progressText({ kind: 'running', target: 'zip', progress: null, part: null })).toBe(
+      'Скачивание…',
+    );
   });
 
-  it('shows done of total when the save is one part', () => {
+  it('shows «Готовим…» before the first count when the save goes to a folder', () => {
+    expect(progressText({ kind: 'running', target: 'directory', progress: null, part: null })).toBe(
+      'Готовим…',
+    );
+  });
+
+  // prd 3.24.3.2: ZIP wording
+  it('shows the download count when the ZIP is one part', () => {
     const text = progressText({
       kind: 'running',
+      target: 'zip',
       progress: { done: 3, total: 20 },
       part: { index: 1, partCount: 1 },
     });
 
-    expect(text).toBe('Сохранено 3 из 20');
+    expect(text).toBe('Скачивание: 3 из 20');
   });
 
-  // prd 3.17.2: «Часть {k} из {n}» for a split ZIP
+  // prd 3.24.3.2, prd 3.17.2: «Часть {k} из {n}» for a split ZIP
   it('names the part when the ZIP has several parts', () => {
     const text = progressText({
       kind: 'running',
+      target: 'zip',
       progress: { done: 3, total: 20 },
       part: { index: 2, partCount: 3 },
     });
 
-    expect(text).toBe('Часть 2 из 3: сохранено 3 из 20');
+    expect(text).toBe('Часть 2 из 3: скачивание 3 из 20');
+  });
+
+  // prd 3.24.3.2: the folder flow keeps «Сохранено {done} из {total}»
+  it('shows the saved count when the save goes to a folder', () => {
+    const text = progressText({
+      kind: 'running',
+      target: 'directory',
+      progress: { done: 3, total: 20 },
+      part: null,
+    });
+
+    expect(text).toBe('Сохранено 3 из 20');
   });
 });

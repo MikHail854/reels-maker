@@ -2,14 +2,18 @@
  * Happy path (T21, T66): pick a synthetic trip → processing → review (the sidebar: trip name,
  * stats, «Итоги поездки» first, the day groups) → «Сохранить все» as a ZIP → parse the download:
  * one 1080×1350 JPEG per slide, no EXIF/APP1 (prd 3.12), laid out as `<TripName>/<NN title>/NN.jpg`
- * with no originals (prd 3.22.7.3, 3.22.7.5), and no request leaves the origin. The same save into
- * a picked folder (desktop Chromium, prd 3.22.7.2) through an origin-private folder. Also the
- * excluded bin + restore (prd 3.11.3, 3.22.9).
+ * with no originals (prd 3.22.7.3, 3.22.7.5), and no request leaves the origin; «Сохранить в
+ * папку…» only with the folder API (prd 3.24.2.3). The same save into a picked folder (desktop
+ * Chromium) through an origin-private folder. One carousel «Сохранить» → a browser download
+ * `<NN title>.zip` with the progress bar while it renders and «Скачать снова» after (prd 3.24.2–3.24.3).
+ * Also the excluded bin + restore (prd 3.11.3, 3.22.9).
  *
  * Needs the shipped models (git-ignored); skipped without them — the degraded path is covered by
  * errors.spec.ts.
  */
-import { expect, test } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+
+import { expect, type Page, test } from '@playwright/test';
 
 import {
   collectForeignRequests,
@@ -27,7 +31,20 @@ import {
   withoutDirectoryPicker,
 } from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
-import { jpegInfo, type ZipEntry } from './fixtures/zip';
+import { jpegInfo, readStoredZip, type ZipEntry } from './fixtures/zip';
+
+/** Whether the origin-private folder `name` was created (the folder picker was used). */
+function opfsFolderExists(page: Page, name: string): Promise<boolean> {
+  return page.evaluate(async (folder) => {
+    const root = await navigator.storage.getDirectory();
+    try {
+      await root.getDirectoryHandle(folder);
+      return true;
+    } catch {
+      return false;
+    }
+  }, name);
+}
 
 /**
  * prd 3.22.7.3: every entry is `<TripName>/<NN title>/NN.jpg` — the summary `00 Итоги поездки`
@@ -87,6 +104,11 @@ test.describe('happy path', () => {
     await expect(page.getByTestId('trip-name')).not.toBeEmpty();
     await expect(page.getByTestId('error-blocking')).toHaveCount(0);
 
+    // prd 3.24.2.3: without the folder API only «Скачать архив» is offered
+    await page.getByTestId('save-all').click();
+    await expect(page.getByTestId('save-all-start')).toHaveText('Скачать архив');
+    await expect(page.getByTestId('save-all-folder')).toHaveCount(0);
+    await page.getByTestId('save-all-dismiss').click();
     const { root, entries, slides } = await saveAllZip(page);
 
     expect(slides).toBeGreaterThanOrEqual(9); // ≥ 3 carousels × ≥ 3 slides each (prd 3.16.5)
@@ -103,23 +125,71 @@ test.describe('happy path', () => {
   test('writes the same layout into a picked folder when the folder picker exists', async ({
     page,
   }) => {
-    // prd 3.22.7.2: desktop Chromium → «Выбрать папку и сохранить»; prd 3.12.6: a new subfolder
+    // prd 3.24.2.3: with the folder API the secondary «Сохранить в папку…» keeps the folder flow
+    // of prd 3.22.7.2–7.3; prd 3.12.6: a new subfolder
     await withOpfsDirectoryPicker(page, 'picked');
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
     await runToReview(page, trip.files);
     await page.getByTestId('save-all').click();
     const slides = Number(await page.getByTestId('save-all-summary').getAttribute('data-slides'));
-    await expect(page.getByTestId('save-all-start')).toHaveAttribute('data-target', 'directory');
-    await expect(page.getByTestId('save-all-start')).toHaveText('Выбрать папку и сохранить');
+    await expect(page.getByTestId('save-all-start')).toHaveText('Скачать архив');
+    await expect(page.getByTestId('save-all-folder')).toHaveText('Сохранить в папку…');
 
-    await page.getByTestId('save-all-start').click();
+    await page.getByTestId('save-all-folder').click();
 
     await expect(page.getByTestId('save-all-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
     const paths = await opfsFiles(page, 'picked');
     const root = (await page.getByTestId('trip-name').textContent()) ?? '';
     expect(paths).toHaveLength(slides);
     expectSaveLayout(paths, root);
+  });
+
+  test('downloads one carousel as `<NN title>.zip` when the folder picker exists', async ({
+    page,
+  }) => {
+    // prd 3.24.2.1: desktop Chromium with showDirectoryPicker → still a ZIP browser download
+    await withOpfsDirectoryPicker(page, 'unused');
+    await page.goto('/');
+    const trip = await writeSyntheticTrip(page);
+    await runToReview(page, trip.files);
+    expect(await page.evaluate(() => 'showDirectoryPicker' in window)).toBe(true);
+    const [key = ''] = await rowKeys(page);
+    const number = (await row(page, key).getAttribute('data-number')) ?? '';
+    const slideCount = await row(page, key).getByTestId('row-slide').count();
+    // prd 3.24.3.1: the 4 px bar shows while the slides render (recorded, the run may be short)
+    await page.evaluate((rowKey) => {
+      const seen = { bar: false };
+      (window as Window & { __rowBar?: typeof seen }).__rowBar = seen;
+      new MutationObserver(() => {
+        const bar = document.querySelector(
+          `[data-testid="carousel-row"][data-key="${rowKey}"] [data-testid="row-save-bar"]`,
+        );
+        if (bar !== null && bar.getAttribute('role') === 'progressbar') seen.bar = true;
+      }).observe(document.body, { childList: true, subtree: true });
+    }, key);
+
+    const downloading = page.waitForEvent('download');
+    await row(page, key).getByTestId('row-save').click();
+    const download = await downloading;
+
+    expect(download.suggestedFilename()).toMatch(new RegExp(`^${number} .+\\.zip$`));
+    const root = download.suggestedFilename().replace(/\.zip$/, '');
+    const entries = readStoredZip(await readFile(await download.path()));
+    expect(entries.map((e) => e.name)).toEqual(
+      Array.from({ length: slideCount }, (_, i) => `${root}/${String(i + 1).padStart(2, '0')}.jpg`),
+    );
+    expectPlainSlides(entries);
+    expect(
+      await page.evaluate(() => (window as Window & { __rowBar?: { bar: boolean } }).__rowBar?.bar),
+    ).toBe(true);
+    // prd 3.24.2.2: «Скачать снова» for 60 s and the toast
+    await expect(row(page, key).getByTestId('row-save-again')).toBeVisible();
+    await expect(
+      page.getByText(`Архив «${root}.zip» скачан — он в загрузках браузера`),
+    ).toBeVisible();
+    await expect(page.getByTestId('save-all')).toBeEnabled();
+    expect(await opfsFolderExists(page, 'unused')).toBe(false);
   });
 
   test('returns a photo from the excluded bin to its chapter when restored', async ({ page }) => {

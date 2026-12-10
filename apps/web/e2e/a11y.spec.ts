@@ -2,7 +2,8 @@
  * Accessibility (prd 3.22.12, 3.22.1; T66): axe-core (WCAG 2.1 A/AA rules) finds no serious or
  * critical violation on Pick, Processing, Review in both themes (also with a strip «×» shown,
  * prd 3.22.13.5), the trip settings popover in both
- * themes, the carousel editor, the «Добавить фото» picker, the save-all dialog and Excluded.
+ * themes, the carousel editor, the «Добавить фото» picker, the save-all dialog, a row after its
+ * download («Скачать снова», prd 3.24.2.2) and Excluded.
  * Runs without the shipped models: the model requests fail, so the run completes degraded
  * (`E_MODEL_LOAD_FAILED` warning, prd §4) and the screens are the same.
  */
@@ -123,6 +124,13 @@ test.describe('accessibility (axe)', () => {
       await expect(page.getByTestId('save-all-dialog')).toBeVisible();
       await expectAccessible(page, `save-all dialog, ${theme}`);
       await page.getByTestId('save-all-dismiss').click();
+
+      // prd 3.24.2.2: the row after a per-carousel download («Скачать снова»)
+      const downloading = page.waitForEvent('download');
+      await row(page, key).getByTestId('row-save').click();
+      await (await downloading).delete();
+      await expect(row(page, key).getByTestId('row-save-again')).toBeVisible();
+      await expectAccessible(page, `review after a carousel download, ${theme}`);
 
       await page.getByTestId('nav-excluded').click();
       await expect(page.getByTestId('screen-excluded')).toBeVisible();
