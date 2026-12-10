@@ -4,7 +4,7 @@
  * through the folder input), never written. Measures:
  * - full analysis: «Начать» → review (cold cache, fresh browser context);
  * - re-open: reload → pick the same folder → review (analysis cache, prd 3.9.1);
- * - rebuild: «Пересобрать» click → plan rendered (prd 3.9.4);
+ * - rebuild: «Подобрать другие кадры» click → plan rendered (prd 3.9.4, 3.22.6.5);
  * - export: ZIP of the carousels (carousel size 10) → «Готово», normalized per slide;
  * - memory: peak of `performance.measureUserAgentSpecificMemory()` (page + workers, needs
  *   cross-origin isolation), peak main-thread JS heap (CDP `Performance.getMetrics`) and peak
@@ -143,8 +143,13 @@ async function pickFolderAndRun(page: Page): Promise<number> {
   return Date.now() - started;
 }
 
-/** Click → handler (synchronous rebuild) → the next frame after React commits. */
-function rebuildMs(page: Page): Promise<number> {
+/**
+ * Click → handler (synchronous rebuild) → the next frame after React commits. The button lives in
+ * the trip settings popover (prd 3.22.6.5), opened first (not timed).
+ */
+async function rebuildMs(page: Page): Promise<number> {
+  await page.locator('[data-testid="trip-settings"]:visible').first().click();
+  await expect(page.getByTestId('rebuild')).toBeVisible();
   return page.evaluate(async () => {
     const button = document.querySelector<HTMLButtonElement>('[data-testid="rebuild"]');
     if (!button) throw new Error('rebuild button not found');

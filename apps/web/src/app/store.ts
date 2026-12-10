@@ -151,8 +151,11 @@ export type AppActions = {
   cancel: () => void;
   /** prd 3.9.4: rebuild without re-analysis; `reingest` starts a new run (same files). */
   changeSettings: (change: SettingsChange) => SettingsOutcome;
-  /** "Пересобрать" (prd 3.11.4): new seed, overrides kept. */
-  rebuildNewSeed: () => SettingsOutcome;
+  /**
+   * «Подобрать другие кадры» (prd 3.22.6.5, the former «Пересобрать» of 3.11.4): new seed,
+   * overrides kept; `change` (the popover's edited values) is applied in the same rebuild.
+   */
+  rebuildNewSeed: (change?: SettingsChange) => SettingsOutcome;
   /** Applies an overrides edit (prd 2.3) and saves it in the background (prd 3.9.2). */
   setOverrides: (updater: (current: PlanOverrides) => PlanOverrides) => void;
   /** Resolves when every queued overrides save has finished. */
@@ -436,7 +439,7 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
         set({ ...NO_RUN, screen: 'pick', previousScreen: null });
       },
       changeSettings,
-      rebuildNewSeed: () => changeSettings({ seed: d.randomSeed() }),
+      rebuildNewSeed: (change = {}) => changeSettings({ ...change, seed: d.randomSeed() }),
       setOverrides,
       whenOverridesSaved: () => saving ?? Promise.resolve(),
       dismissWarning: (key) => {

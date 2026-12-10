@@ -29,4 +29,18 @@ describe('popoverPosition', () => {
 
     expect(popoverPosition(anchor, PANEL, VIEWPORT, 'start').top).toBe(392);
   });
+
+  it('pins the panel 8 px above the viewport bottom when it fits on neither side', () => {
+    const anchor = { top: 200, bottom: 240, left: 20, right: 120 };
+    const tall = { width: 200, height: 600 };
+
+    expect(popoverPosition(anchor, tall, VIEWPORT, 'start').top).toBe(192);
+  });
+
+  it('keeps the top edge 8 px inside when the panel is taller than the viewport', () => {
+    const anchor = { top: 200, bottom: 240, left: 20, right: 120 };
+    const huge = { width: 200, height: 900 };
+
+    expect(popoverPosition(anchor, huge, VIEWPORT, 'start').top).toBe(8);
+  });
 });

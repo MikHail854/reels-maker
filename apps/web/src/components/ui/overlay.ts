@@ -23,7 +23,10 @@ export function escapeOrTrap(
 
 export type PopoverPosition = { readonly top: number; readonly left: number };
 
-/** Panel position under (or above, if it does not fit) the anchor, kept inside the viewport. */
+/**
+ * Panel position under the anchor, above it when it does not fit below, else pinned inside the
+ * viewport (8 px from the bottom, top edge never above 8 px); kept inside horizontally.
+ */
 export function popoverPosition(
   anchor: Pick<DOMRect, 'top' | 'bottom' | 'left' | 'right'>,
   panel: { readonly width: number; readonly height: number },
@@ -34,6 +37,9 @@ export function popoverPosition(
   const left = Math.max(GAP_PX, Math.min(wanted, viewport.width - panel.width - GAP_PX));
   const below = anchor.bottom + GAP_PX;
   const above = anchor.top - GAP_PX - panel.height;
-  const top = below + panel.height > viewport.height && above >= GAP_PX ? above : below;
+  const fitsBelow = below + panel.height <= viewport.height - GAP_PX;
+  // Fits neither side: pinned to the viewport bottom (top edge kept visible), never overflowing.
+  const pinned = Math.max(GAP_PX, viewport.height - panel.height - GAP_PX);
+  const top = fitsBelow ? below : above >= GAP_PX ? above : pinned;
   return { top, left };
 }

@@ -553,6 +553,21 @@ describe('changeSettings', () => {
 
     expect(rebuild).toHaveBeenCalledWith(store.getState().session, { seed: 102 });
   });
+
+  it('applies the edited values with the new seed in one rebuild when they are passed', async () => {
+    // prd 3.22.6.5: «Подобрать другие кадры» with the popover's edits (overrides kept)
+    const rebuild = vi.fn((session: TripSession): RebuildResult => ({ kind: 'rebuilt', session }));
+    const { store } = await reviewedStore({ rebuild });
+
+    store.getState().rebuildNewSeed({ carouselSize: 7, look: 'film' });
+
+    expect(rebuild).toHaveBeenCalledTimes(1);
+    expect(rebuild).toHaveBeenCalledWith(store.getState().session, {
+      carouselSize: 7,
+      look: 'film',
+      seed: 102,
+    });
+  });
 });
 
 describe('setOverrides', () => {

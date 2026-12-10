@@ -12,8 +12,6 @@ import { modelKindOf } from '../errorKinds';
 
 export const ru = {
   'app.title': 'Trip Pack',
-  'app.tagline':
-    'Загрузи всю поездку — получи готовый контент. Всё обрабатывается в браузере, файлы никуда не уходят.',
   'app.nav.back': 'Назад',
   'app.nav.about': 'О программе',
   'app.restart': 'Начать заново',
@@ -78,16 +76,18 @@ export const ru = {
   'pick.limits': 'До 3000 фото и видео: jpg, heic, png, webp, mp4, mov',
 
   // --- Settings (prd 2.1, 3.11.4) ---
-  'settings.title': 'Настройки',
   'settings.dateFrom': 'С даты',
   'settings.dateTo': 'По дату',
   'settings.dateHint': 'Пусто — все даты',
   'settings.advanced': 'Дополнительно', // prd 3.21
   'settings.advancedHint': 'Нужно, если выбрали всю галерею телефона', // prd 3.21
   'settings.carouselSize': 'Фото в карусели',
-  'settings.carouselSizeOption': 'до {n} фото', // prd 3.16.5: carouselSize is a maximum
+  'settings.carouselSizeValue': 'до {n}', // prd 3.22.6.5 (3.16.5: carouselSize is a maximum)
+  'settings.carouselSizeHint':
+    'Для всех каруселей поездки. У отдельной карусели фото можно добавить или убрать вручную.', // prd 3.22.6.5
+  'settings.advancedDates': 'Дополнительно: даты поездки', // prd 3.22.6.5
   'settings.look': 'Цвет',
-  'settings.rebuild': 'Пересобрать',
+  'settings.reshuffle': 'Подобрать другие кадры', // prd 3.22.6.5 (the former «Пересобрать»)
   'settings.apply': 'Применить',
   'settings.invalid.dateRange': 'Дата начала позже даты конца',
   'settings.invalid.carouselSize': 'Размер карусели — от 3 до 20 фото',

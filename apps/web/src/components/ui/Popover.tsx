@@ -47,10 +47,14 @@ function PopoverPanel({
       );
     };
     place();
+    // Content size changes (e.g. an expanded section) re-place the panel.
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+    if (ref.current !== null) observer?.observe(ref.current);
     window.addEventListener('resize', place);
     // Capture: scrolling any ancestor of the anchor moves it.
     window.addEventListener('scroll', place, true);
     return () => {
+      observer?.disconnect();
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };

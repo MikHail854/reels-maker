@@ -1,3 +1,4 @@
+import tailwindcss from '@tailwindcss/vite';
 import { playwright } from '@vitest/browser-playwright';
 import { defineProject } from 'vitest/config';
 
@@ -7,6 +8,8 @@ import { defineProject } from 'vitest/config';
  * runs both.
  */
 export default defineProject({
+  // Layout tests (e.g. popover placement) import src/index.css; Tailwind builds it as in the app.
+  plugins: [tailwindcss()],
   optimizeDeps: {
     include: [
       '@trip-pack/core > zod',
