@@ -721,6 +721,38 @@ intuitive product. The design boards are the visual source of truth; this sectio
       4. **Direction: generated, human-like text instead of a phrase bank.** The bank stays as the offline fallback; an AI
          caption source is chosen after the spike of 3.23 (owner reads both and decides).
 
+### 3.22.13 Owner eye-check fixes: tile size, strip reorder, remove on the tile (MVP-1.8, owner 2026-12-10)
+Owner findings: photos in the carousel strip are small and distorted; frames must be reorderable by drag right in the strip;
+a frame must be removable from its thumbnail. Supersedes the tile sizes of 3.22.6.4 / 6.9.
+1. **Distortion (bug).** `useLazyCanvas` transfers the bitmap into a `bitmaprenderer` canvas whose intrinsic size stays
+   the default 300×150, so the slide is stretched to 2:1 and then cropped by `object-fit`. Before
+   `transferFromImageBitmap(bitmap)` the canvas gets `width = bitmap.width`, `height = bitmap.height`. Every tile shows
+   the slide at its own aspect, pixel-identical in proportions to the exported JPEG (no stretch, no extra crop).
+2. **Tile size.** Strip tiles (and the dashed «Добавить фото» tile): **160 px** wide from 1024 px, **128 px** below.
+   `original` tiles: height clamped to **120–214 px** at 160 px wide (same ratios as before). Preview render width stays
+   360 px (≥ 2× of 160 px). The editor («Изменить») keeps its own size.
+3. **Remove on the tile.** Each strip tile has a «×» button in its top-right corner (visible 24 px circle on a dark
+   translucent backdrop; hit area ≥ 32 px; always visible on coarse pointers, on fine pointers shown on hover and on
+   keyboard focus within the tile). Label «Убрать кадр {n} из карусели». Hidden when the carousel has 1 slide
+   (`removeSlide` refuses). Click → `removeSlide` immediately (the photo becomes an alternate, as in the editor); a toast
+   «Кадр убран» with the action button «Вернуть» stays **5 s**. «Вернуть» restores that carousel's override entry exactly as
+   it was before the removal (other carousels' edits made meanwhile are kept). A newer removal replaces the toast (only the
+   last removal is undoable). Focus after removal: the next tile's open button (else the previous; else «Добавить фото»).
+4. **Reorder by drag in the strip.** Pointer events, no DnD library (as 3.22.6.6):
+   - mouse/pen: drag starts after the pointer moves ≥ 6 px with the button down on a tile (a click without movement still
+     opens the viewer); touch: drag starts after a **400 ms** press without moving > 8 px (so a horizontal swipe still scrolls
+     the strip); `navigator.vibrate?.(10)` on start where available.
+   - While dragging: the tile follows the pointer horizontally (dimmed source), the other tiles shift to preview the drop
+     slot; the strip auto-scrolls when the pointer is within 40 px of its left/right edge. Esc / pointercancel / lost
+     capture → cancel (no change). Drop → `moveSlide(from, to)`; dropping at index 0 makes the photo the cover (2.3).
+   - The «Добавить фото» tile and the × button are not drag sources or targets.
+   - Keyboard: on a focused tile Alt+←/→ moves it by one; a polite live region announces «Кадр {n} из {k}» after a move;
+     the open button keeps focus.
+   - Not available while the row is in «Изменить» (the editor has its own controls) or while the carousel is being saved.
+5. **Done when:** no stretched tiles at any format (browser test asserts canvas width/height = bitmap size); e2e: drag the 3rd
+   tile to the 1st place → order changes and the new cover is shown; × then «Вернуть» → the strip is back as before; axe
+   passes on Review with the × buttons in both themes.
+
 ### 3.23 Spike: AI captions, on-device vs cloud (MVP-1.8, owner decision 2026-12-10) — PARKED
 
 **Parked 2026-12-10 (owner):** no AI text for now; MVP-1.8 ships phrase-bank captions with the 3.22.8.7 fixes. Resume later

@@ -736,6 +736,31 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 selectors (`summary-card`, `chapter-card`, `chapter-photos*`, `add-tab-*`, `slide-canvas-before`, `viewer-action-enhance`) → rewrite; desktop Chromium has `showDirectoryPicker`, so ZIP checks need `addInitScript(() => delete window.showDirectoryPicker)` or test the folder path; owner phone check of per-carousel share sheet. From T64 code review (LOW) — `useCarouselSave`/`useSaveAll`: ignore a folder-picker result after unmount (`mounted` ref); `SaveAllDialog` Esc/close during a folder save aborts silently — block close while running or toast the partial-folder note (3.12.3); persist the typed trip name only after the picker resolves. From T63 — caption and save notices share one Toast (closing «Скопировано» drops a pending save notice) → small toast queue; repeated copy does not restart the toast timer; optional retry of a failed caption-asset load (assets memo); test that a bank load failure gives no caption rows and no crash (services/useReviewData).
 **Done when:** lint/typecheck/test/e2e green; dead code removed (knip/grep for originals, Export screen); owner eye-check gate.
 
+## Task 70: web — strip tiles: no distortion, 160 px
+**Status:** DONE (code review APPROVED iter 1; test review APPROVED iter 1)
+**Depends on:** Task 66 (owner eye-check 2026-12-10)
+**Files:**
+- EDIT: `apps/web/src/review/useLazyCanvas.ts` — set canvas `width`/`height` to the bitmap size before `transferFromImageBitmap`
+- EDIT: `apps/web/src/review/tiles.ts` — `TILE_WIDTH_PX` 160, original height range 120–214 (+ docs)
+- EDIT: `apps/web/src/review/CarouselRow.tsx` — `TILE` = 128 px phones / 160 px from 1024 px
+- EDIT: tests of `tiles.ts`, `useLazyCanvas` (browser), e2e selectors that assume 104/96 px if any
+**Done when:** prd 3.22.13.1–2; a browser test asserts the tile canvas has the bitmap's width/height; tiles are 160/128 px;
+lint/typecheck/test green.
+
+## Task 71: web — strip reorder by drag + remove with «Вернуть»
+**Status:** DONE (code review APPROVED iter 2 + toast pause reset fix; test review APPROVED iter 1; owner eye-check incl. real touch drag)
+**Depends on:** Task 70
+**Files:**
+- NEW: `apps/web/src/review/stripDrop.ts` (+ test) — pure drop-index math
+- NEW: `apps/web/src/review/useStripDrag.ts` — pointer/touch/keyboard drag of strip tiles
+- EDIT: `apps/web/src/review/CarouselRow.tsx` — × button, drag wiring, live region
+- EDIT: `apps/web/src/review/edits.ts` (+ test) — `restoreCarousel`
+- EDIT: `apps/web/src/components/ui/Toast.tsx` — optional action button
+- EDIT: `apps/web/src/screens/Review.tsx` — remove/undo toast, move handler
+- EDIT: `apps/web/src/app/i18n/ru.ts` — strings of 3.22.13
+- EDIT: `apps/web/e2e/review.spec.ts`, `a11y.spec.ts` — drag 3rd → 1st, × + «Вернуть», axe with × buttons
+**Done when:** prd 3.22.13.3–5; lint/typecheck/test/e2e green; owner eye-check.
+
 ## Task 69: web — MVP-1.8 polish follow-ups
 **Status:** TODO
 **Depends on:** Task 66 (+ owner eye-check findings)
@@ -746,6 +771,7 @@ From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 sele
 - EDIT: `apps/web/src/review/useCarouselSave.ts` — leaving a group during a per-carousel folder save: notice that written files stay (3.12.3)
 - EDIT: `packages/core` — skip timing tests under coverage so `coverage` can join CI
 - EDIT: comment lines > 100 chars (`review/edits.ts:383`, `screens/Review.tsx:233`, `pipeline/rebuild.ts:4`); optional grapheme-safe caption cut (`Intl.Segmenter`)
+From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the row is saving (GroupView `isSaving`); «×» invisible on fine pointer without hover (pen laptops); real-device check of touch long-press drag.
 **Done when:** axe passes on the added screens in both themes; drawers match the design in dark; core coverage script exits 0; plus fixes from the owner eye-check.
 
 ---
@@ -821,5 +847,7 @@ From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 sele
 | 63 | web: caption row | MVP-1.8 | 40 | DONE | 100% |
 | 64 | web: save dialog + per-carousel save | MVP-1.8 | 39 | DONE | 100% |
 | 66 | cleanup, E2E, axe, docs | MVP-1.8 | 41 | DONE | 100% |
-| 69 | web: MVP-1.8 polish follow-ups | MVP-1.8 | 42 | TODO | 0% |
-| | **TOTAL** | | | | **86%** |
+| 69 | web: MVP-1.8 polish follow-ups | MVP-1.8 | 44 | TODO | 0% |
+| 70 | web: strip tiles, no distortion, 160 px | MVP-1.8 | 42 | DONE | 100% |
+| 71 | web: strip reorder + remove with undo | MVP-1.8 | 43 | DONE | 100% |
+| | **TOTAL** | | | | **87%** |

@@ -14,11 +14,12 @@ window.REPORT_DATA = {
   lastUpdated: "2026-12-10",
   userActions: [
     {
-      title: "Проверьте новый дизайн глазами (15–20 минут)",
+      title: "Проверьте ленту кадров и новый дизайн (15–20 минут)",
       details: [
         "npx -y pnpm@10.34.9 dev → http://localhost:5173 → выберите любую поездку из fixtures/private/trip.",
         "Компьютер: тёмная/светлая тема, смена формата, перетаскивание каруселей внутри дня, подписи («Другой вариант», «Скопировать»), «Сохранить все» в папку.",
         "Телефон (та же сеть, адрес покажет pnpm dev --host): «Сохранить» у карусели → «Сохранить в Фото» → системное окно «Поделиться».",
+        "Лента карусели: кадры крупнее и без искажений; перетащите кадр (на телефоне — удержать 0,4 с), уберите крестиком и нажмите «Вернуть».",
         "Скажите «ок» или что поправить."
       ]
     },
@@ -279,7 +280,7 @@ window.REPORT_DATA = {
         { title: "Экраны", taskIds: [65, 61, 62, 63, 64], milestone: true, note: "Обработка, главный экран, настройки, подписи, «Сохранить»." },
         { title: "Ваша проверка подписей", taskIds: [59], gate: true, note: "Вы прочитали примеры: убрать время и повторы, подписи должен писать ИИ." },
         { title: "Подписи: исправления", taskIds: [67, 68], note: "Без времени и повторов. Проба ИИ-текста отложена — вернёмся позже." },
-        { title: "Уборка и ваша финальная проверка", taskIds: [66, 69], gate: true, milestone: true, note: "Автотесты, доступность; вы смотрите на компьютере и телефоне." }
+        { title: "Уборка и ваша финальная проверка", taskIds: [66, 70, 71, 69], gate: true, milestone: true, note: "Автотесты, доступность; вы смотрите на компьютере и телефоне." }
       ],
       tasks: [
         { id: 53, name: "core: slide format", title: "Формат слайдов", what: "Карусели можно делать в 4:5, 3:4, 1:1 или без обрезки — один формат на всю поездку.", status: "done", progress: 100, notes: "Wave 35. prd 3.22.3. Code/test review APPROVED iter 1.", updatedAt: "2026-12-09T16:00:00" },
@@ -298,7 +299,9 @@ window.REPORT_DATA = {
         { id: 63, name: "web: caption row", title: "Поле подписи", what: "Под каруселью — подпись, которую можно поправить, скопировать или заменить другим вариантом.", status: "done", progress: 100, notes: "Wave 40. Code review APPROVED iter 1 (+ clipboard/a11y/toast fixes), test review APPROVED iter 1. prd 3.22.8.1.", updatedAt: "2026-12-10T19:20:00" },
         { id: 64, name: "web: save dialog + per-carousel save", title: "«Сохранить» и «Сохранить все»", what: "Одна карусель — в папку, архивом или на телефоне сразу в «Фото»; все карусели — в выбранную папку или одним архивом.", status: "done", progress: 100, notes: "Wave 39. Code review APPROVED iter 1 (+ savable key fix), test review APPROVED iter 2. Owner phone check of the share sheet in T66. prd 3.22.7.", updatedAt: "2026-12-10T18:00:00" },
         { id: 66, name: "cleanup, E2E, axe, docs", title: "Уборка и финальная проверка", what: "Удаляется ненужный код, автотесты проходят весь путь, проверка доступности; вы смотрите всё на компьютере и телефоне.", status: "done", progress: 100, waitingForUser: true, now: "Код готов и проверен; ждёт вашей проверки глазами на компьютере и телефоне.", notes: "Wave 41. e2e 26 pass/4 skip, axe both themes. Code review APPROVED iter 1, test review APPROVED iter 1. Owner eye-check gate open.", updatedAt: "2026-12-10T21:00:00" },
-        { id: 69, name: "web: MVP-1.8 polish follow-ups", title: "Мелкие доделки дизайна", what: "Панели «Добавить фото» и «Альтернативы» в новом стиле (тёмная тема), проверка доступности просмотра фото, мелочи из проверок.", status: "todo", progress: 0, notes: "Planned from T66 reviews; slot after the owner eye-check.", updatedAt: "2026-12-10T21:00:00" }
+        { id: 69, name: "web: MVP-1.8 polish follow-ups", title: "Мелкие доделки дизайна", what: "Панели «Добавить фото» и «Альтернативы» в новом стиле (тёмная тема), проверка доступности просмотра фото, мелочи из проверок.", status: "todo", progress: 0, notes: "Planned from T66 reviews; slot after the owner eye-check.", updatedAt: "2026-12-10T21:00:00" },
+        { id: 70, name: "web: strip tiles, no distortion, 160 px", title: "Крупные и неискажённые кадры", what: "Кадры в ленте карусели показаны в правильных пропорциях и крупнее: 160 px на компьютере, 128 px на телефоне.", status: "done", progress: 100, notes: "Owner eye-check 2026-12-10; prd 3.22.13.1–2. Bug: bitmaprenderer canvas kept 300x150. Wave 42; reviews APPROVED iter 1.", updatedAt: "2026-12-10T22:00:00" },
+        { id: 71, name: "web: strip reorder + remove with undo", title: "Перетаскивание и удаление кадров", what: "Порядок кадров меняется перетаскиванием прямо в ленте, крестик на кадре убирает его из карусели (с кнопкой «Вернуть»).", status: "done", progress: 100, notes: "Owner eye-check 2026-12-10; prd 3.22.13.3–5. Wave 43; code review APPROVED iter 2, test review APPROVED iter 1.", updatedAt: "2026-12-10T22:00:00" }
       ]
     }
   ]

@@ -441,3 +441,17 @@ API and `showDirectoryPicker` are feature-detected, never UA-sniffed.
 | 39 | T64 web: save dialog + per-carousel save ∥ T67 core: caption fixes (owner gate 3.22.8.7) ∥ T68 spike: AI captions on-device vs cloud (3.23) → **owner gate (caption source)** |
 | 40 | T63 web: caption row (caption source behind one function; AI integration = follow-up task after the T68 gate) |
 | 41 | T66 cleanup, E2E, axe, docs → **owner gate (eye-check desktop + phone)** |
+| 42 | T70 web: tile fix + size (prd 3.22.13.1–2) |
+| 43 | T71 web: strip reorder + remove with undo (prd 3.22.13.3–4) → **owner gate (eye-check again)** |
+
+- **Owner eye-check fixes (T70, T71, prd 3.22.13):** root cause of the distortion is the `bitmaprenderer` canvas keeping its
+  default 300×150 size in `review/useLazyCanvas.ts` (ExcludedThumb already sets the size; PhotoViewer sizes by style). Tile
+  constants live in `review/tiles.ts` (`TILE_WIDTH_PX` 160, phone 128, original 120–214) and the `TILE` class of
+  `review/CarouselRow.tsx`. Strip drag = a new hook `review/useStripDrag.ts` (pointer state machine: idle → pressed →
+  dragging; mouse threshold 6 px, touch long-press 400 ms / 8 px slop; preview order via CSS `order` like the row drag; edge
+  auto-scroll via rAF) and a pure helper `review/stripDrop.ts` (`dropIndex(pointerX, tileRects)`) unit-tested. Remove = ×
+  in `SlideThumb` tile wrapper of the strip; undo = snapshot of `overrides.carousels[key]` before `removeSlide`, restored by
+  a new `edits.ts` `restoreCarousel(o, key, entry | undefined)`. `components/ui/Toast.tsx` gets an optional
+  `action: { label, onClick }` (pointer-events on the pill only) and `durationMs` 5000 for this toast. T70 → T71 sequential
+  (same files). T69 polish stays separate.
+
