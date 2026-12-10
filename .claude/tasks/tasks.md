@@ -692,7 +692,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Notes:** owner gate 2026-12-10 → prd 3.22.8.7 + 3.23: no clock time, no repeats in a trip, food needs more evidence (→ T67); captions should be generated, human-like text, maybe AI → spike T68 (on-device vs cloud). Reusable loader `apps/web/src/pipeline/captions.ts` for T63; private samples in `fixtures/private/eval/captions-review.md`.
 
 ## Task 67: core — caption fixes from the owner gate
-**Status:** DONE (code + test review APPROVED iter 1; eval re-run on A, B, C pending — owner fixtures)
+**Status:** DONE (code + test review APPROVED iter 1; eval re-run 2026-12-10: all defaults distinct on A/B/C, food 9→5 and 6→3; docs/eval.md)
 **Depends on:** Task 59
 **Files:**
 - EDIT: `packages/core/src/captions/{slots,generate,scene,context}.ts`, `constants.ts` — drop `{time}`; `captionsForPlan()` (no repeated default within a plan, publication order); `food` argmax share ≥ 0.6
@@ -711,7 +711,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.23: all carousels of A, B, C captioned by both sources (3 variants), style rules checked, download size / load / per-caption time and cloud cost recorded; owner gate: choose the source.
 
 ## Task 63: web — caption row
-**Status:** TODO
+**Status:** DONE (code review APPROVED iter 1 + 3 small fixes; test review APPROVED iter 1)
 **Depends on:** Task 61, Task 67
 **Files:**
 - NEW: `apps/web/src/review/CaptionField.tsx`; EDIT: `review/edits.ts` (caption builders), `pipeline/services.ts` (bank + scene matrix load, reuse `pipeline/captions.ts`)
@@ -733,7 +733,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 - EDIT: `apps/web/e2e/*.spec.ts` — prd 3.22.12 scenarios; add `@axe-core/playwright` (dev)
 - EDIT: `docs/roadmap.md`, `.claude/CLAUDE.md`, prd 2.4/3.11/3.12 cross-refs
 **Notes:** from T61 reviews — e2e with real pointer drag of carousel rows; mobile 360 px (6.9: GroupChips selected state, 96 px strips, bottom bar «Исключено · {n}», no horizontal overflow); Sidebar stats, selected-group highlight, «Итоги поездки» first; export core `placeName`/`hasPlaceName` and use it in `apps/web/src/review/layout.ts` `hasPlace` instead of the duplicated rule. From T58/T60 reviews (LOW) — styleRules emoji regex counts ©®™‼ without VS16; caption zod max counts UTF-16 units; disable «Сохранить все» (T64) when no carousels (empty trip folder otherwise); ZIP progress per part → show «часть k». From T62 — axe check of the trip settings popover in both themes; e2e opening the popover with Apply and «Подобрать другие кадры»; replace «Пересобрать» in docs/perf.md and pipeline/rebuild.ts comments. From T62 test review (optional) — store test that «Подобрать другие кадры» keeps non-empty overrides in the resulting session; reshuffle browser test also changes the look.
-From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 selectors (`summary-card`, `chapter-card`, `chapter-photos*`, `add-tab-*`, `slide-canvas-before`, `viewer-action-enhance`) → rewrite; desktop Chromium has `showDirectoryPicker`, so ZIP checks need `addInitScript(() => delete window.showDirectoryPicker)` or test the folder path; owner phone check of per-carousel share sheet. From T64 code review (LOW) — `useCarouselSave`/`useSaveAll`: ignore a folder-picker result after unmount (`mounted` ref); `SaveAllDialog` Esc/close during a folder save aborts silently — block close while running or toast the partial-folder note (3.12.3); persist the typed trip name only after the picker resolves.
+From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 selectors (`summary-card`, `chapter-card`, `chapter-photos*`, `add-tab-*`, `slide-canvas-before`, `viewer-action-enhance`) → rewrite; desktop Chromium has `showDirectoryPicker`, so ZIP checks need `addInitScript(() => delete window.showDirectoryPicker)` or test the folder path; owner phone check of per-carousel share sheet. From T64 code review (LOW) — `useCarouselSave`/`useSaveAll`: ignore a folder-picker result after unmount (`mounted` ref); `SaveAllDialog` Esc/close during a folder save aborts silently — block close while running or toast the partial-folder note (3.12.3); persist the typed trip name only after the picker resolves. From T63 — caption and save notices share one Toast (closing «Скопировано» drops a pending save notice) → small toast queue; repeated copy does not restart the toast timer; optional retry of a failed caption-asset load (assets memo); test that a bank load failure gives no caption rows and no crash (services/useReviewData).
 **Done when:** lint/typecheck/test/e2e green; dead code removed (knip/grep for originals, Export screen); owner eye-check gate.
 
 ---
@@ -806,7 +806,7 @@ From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 sele
 | 59 | eval: captions on trips A, B, C | MVP-1.8 | 38 | DONE | 100% |
 | 67 | core: caption fixes (owner gate) | MVP-1.8 | 39 | DONE | 100% |
 | 68 | spike: AI captions, on-device vs cloud | MVP-1.8 | — | PARKED | 0% |
-| 63 | web: caption row | MVP-1.8 | 40 | TODO | 0% |
+| 63 | web: caption row | MVP-1.8 | 40 | DONE | 100% |
 | 64 | web: save dialog + per-carousel save | MVP-1.8 | 39 | DONE | 100% |
 | 66 | cleanup, E2E, axe, docs | MVP-1.8 | 41 | TODO | 0% |
 | | **TOTAL** | | | | **86%** |
