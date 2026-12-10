@@ -170,3 +170,55 @@ Trip B = 329 photos / 97 videos (6 days), trip C = 415 photos / 148 videos (5 da
 Trip A scene recall rose with the extra carousels (carousel 0.20 → 0.44, summary 0.04 → 0.12) — more carousels hold more photos, the
 selection itself did not change. Every chapter with ≥ 6 candidates has a carousel on all three trips.
 
+
+## Captions (prd 3.22.8)
+
+The same eval run also dumps the generated post captions (owner gate on the phrase bank
+`packages/assets/captions/ru.json`, prd 3.22.8.6). In debug mode `window.__tripPackCaptions()`
+(async; loads the bank and the scene matrix `ml/scenes.json` on first call) returns one entry per
+carousel of the effective plan, summary first: `key`, `kind`, `scene` (used for generation),
+`sceneDetail` = `{ best, mean, argmaxShare, slides }` (the raw zero-shot winner before the
+thresholds of prd 3.22.8.4 — shows why a carousel fell back to `any`), `place`, `people` (prd
+3.22.8.2 condition) + `faceSlides`, `coverHour`, `tripDays`, `tierSizes` (valid candidates per tier,
+prd 3.22.8.5) and `variants` 0–2 = `{ text, templateId (null = fallback), violations }`.
+
+The spec writes next to `EVAL_OUT`: `<name>.captions.json` (the dump) and `<name>.captions.md`
+(a table for the owner: carousel, scene, place, people, cover hour, v0/v1/v2 with template ids), and
+adds `captions` to the result: carousels per scene, `people`, `withPlace`, `fallbackV0`,
+`distinctTemplatesV0`, `styleViolations`. Place names are personal data: the dump stays in
+`fixtures/private/`. Owner material from all trips: `fixtures/private/eval/captions-review.md`
+(tables + template usage + bank coverage per scene/dayPart).
+
+```
+EVAL_TRIP_DIR="fixtures/private/trip/<trip>" EVAL_GOLDEN=fixtures/private/eval/<trip>/posted_matches.json EVAL_OUT=fixtures/private/eval/<trip>/t59.json npx playwright test apps/web/e2e/eval.spec.ts
+```
+
+Sample table format (texts from the bank; the real tables with places are private):
+
+| Carousel | Scene (raw best, mean, share) | Place | People | Hour | v0 | v1 | v2 |
+|---|---|---|---|---|---|---|---|
+| chapter | sea (sea, 0.82, 1.0) | ‹place› | yes (2) | 6 | Утро у моря. Тихо, свежо, и весь день ещё впереди 🌊 [sea-09] | ‹place›, 6 утра. Море, песок и никаких планов на ближайший час 🐚 [sea-02] | Соль на коже, песок везде, море до самого горизонта 🌊 [sea-03] |
+
+T59 run (2026-12-10, bank v1 = 110 templates, GPU, Chromium; A 2.6 min incl. build, B 1.3 min, C 1.4 min):
+
+| Trip | Carousels | Scenes | People | Fallback (v0) | Style violations (v0–v2) | Distinct v0 templates | `{time}` read as a day count |
+|---|---|---|---|---|---|---|---|
+| A | 23 | food 9, sea 6, street 2, mountains 2, any 2, night 1, nature 1 | 12 | 0 | 0 | 14 of 23 | 2 |
+| B | 10 | food 6, any 3, night 1 | 6 | 0 | 0 | 7 of 10 | 0 |
+| C | 11 | street 5, any 5, food 1 | 7 | 0 | 0 | 7 of 11 | 3 |
+
+Findings for the owner gate:
+- **Repetition across carousels.** Tier 0 (exact scene + exact dayPart) holds one template per
+  scene/dayPart pair (e.g. `food/evening` = `food-08` only), so every carousel with that pair gets
+  the same v0: `food-08` 5× on trip A and 4× on trip B, `street-08` 4× on trip C. 53 of 110
+  templates never appear in v0–v2 on the three trips.
+- **`{time}` 12–16 h reads as a trip length**: «‹place›, 3 дня.» (3 pm) looks like «3 days»
+  (`street-01`, `mountains-01`; 5 captions over A and C).
+- **`food` is over-detected**: trip B summary (no food slide by subject kind) → `food` (mean
+  0.45, share 0.5); chapters with 1 food slide of 5–10 → `food` (B). 16 of 44 carousels are `food`.
+  `night` needs the cover hour in 19–5: a trip C chapter with `night` 0.64 / 0.7 and an 18 h cover
+  → `any`.
+- Odd phrases worth a look: `food-04` («Сначала фото, потом еда. Здесь это правило далось с
+  трудом»), `street-05` («…даже ожидание зелёного света выглядит интересно»), `food-07` (dry
+  description). Non-Russian geo names (e.g. a Latin district name on a transit day) pass into
+  `{place}` as is.

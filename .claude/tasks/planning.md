@@ -110,7 +110,7 @@ reels-maker/
    ├─ app/       App.tsx · store.ts · i18n/ru.ts
    ├─ pipeline/  runTrip.ts (ingest → analysis → plan, progress, cancel, resume) · rebuild.ts
    ├─ screens/   Unsupported · Pick · Processing · Review · Excluded · Export · About (attributions)
-   └─ components/ ChapterCard · CarouselEditor · SlideThumb · AlternatesDrawer · LookPicker · ProgressStages · ErrorBanner
+   └─ components/ ChapterCard · CarouselEditor · SlideThumb · AlternatesDrawer · DateRangeSection · ProgressStages · ErrorBanner
 ```
 Video rendering (`render-web` video compositor, exporter, preview) and `audio-web` are added in MVP-2.
 
@@ -381,7 +381,7 @@ Owner decisions 2026-12-08: enhance on by default; on/off per trip / carousel / 
 - **Web (T50):** `review/edits.ts` builders `setEnhanceTrip/Strength/Carousel/Item` (with clearing rules 3.20.5); Review
   toolbar switch + slider; `ChapterCard`/`CarouselEditor` switch + hold «До/после» (renders with identity, not persisted);
   slide actions + viewer source "slides" use `renderAdjusted`; i18n.
-- **Date range (T51):** `TripSettingsForm.tsx` — `<details>` «Дополнительно» (open when a range is set) + hint. Independent.
+- **Date range (T51):** `DateRangeSection.tsx` (was `TripSettingsForm.tsx`, T62) — `<details>` «Дополнительно» (open when a range is set) + hint. Independent.
 - **Eval (T52):** debug-mode before/after contact sheets (identity vs on) per carousel + metrics of prd 3.20.8 in
   `eval.spec.ts` dump; `docs/eval.md` rows; perf re-run in `docs/perf.md`; owner gate, constants tuned.
 - Rejected: ML enhancement (Zero-DCE/HDRNet class) for now — heavier, less predictable, needs a model licence check; can
@@ -421,12 +421,13 @@ API and `showDirectoryPicker` are feature-detected, never UA-sniffed.
   new layout `<Trip>/<NN title>/NN.jpg` driven by a `jobs` list built from `publicationOrder()`; `exportCarousel(job)`
   returns `File[]` for share; parts at carousel boundaries only.
 - **Web screens:** T61 Review (layout, sidebar groups, format segmented, carousel rows, drag within group via pointer events +
-  keyboard — no DnD library; mobile layout), T62 Pick + settings popover (reuse `TripSettingsForm` logic, new view),
+  keyboard — no DnD library; mobile layout), T62 Pick + settings popover (`review/TripSettingsPopover.tsx` draft + `components/DateRangeSection.tsx`; `TripSettingsForm`/`LookPicker` removed),
   T63 caption row, T64 save (dialog replaces `screens/Export.tsx`, per-carousel save + share two-step, trip name default
   `review/tripName.ts`), T65 Processing + Excluded restyle (ETA in `app/progress.ts`), T66 cleanup + E2E + axe
   (`@axe-core/playwright`, MPL-2.0 — dev only) + docs.
 - **i18n file is shared** by all web tasks → web tasks run sequentially (one agent at a time edits `ru.ts`, `store.ts`).
-- Rejected: an LLM for captions (offline + privacy + "not AI-sounding" rule; roadmap Phase 3.2 keeps the LLM idea);
+- Owner gate T59 (2026-12-10): generated human-like captions wanted → spike T68 compares an on-device WebGPU LLM (permissive runtime + model licence) and a cloud LLM (Claude API, facts only, opt-in in product); the phrase bank stays as the offline fallback.
+- Rejected:
   a DnD library (small need, a11y handled by keyboard moves); Google Fonts CDN (privacy, COEP); persisting per-carousel
   format (one format per trip keeps carousels consistent).
 
@@ -436,6 +437,6 @@ API and `showDirectoryPicker` are feature-detected, never UA-sniffed.
 | 36 | T54 core: groups + publication order ∥ T57 render/export: format sizes ∥ T65 web: Processing + Excluded |
 | 37 | T58 core: captions ∥ T60 export-web: save layout, no originals ∥ T61 web: Review redesign |
 | 38 | T62 web: Pick + trip settings ∥ T59 eval: captions on trips A, B, C → **owner gate (phrase bank)** |
-| 39 | T63 web: caption row |
-| 40 | T64 web: save dialog + per-carousel save |
+| 39 | T64 web: save dialog + per-carousel save ∥ T67 core: caption fixes (owner gate 3.22.8.7) ∥ T68 spike: AI captions on-device vs cloud (3.23) → **owner gate (caption source)** |
+| 40 | T63 web: caption row (caption source behind one function; AI integration = follow-up task after the T68 gate) |
 | 41 | T66 cleanup, E2E, axe, docs → **owner gate (eye-check desktop + phone)** |

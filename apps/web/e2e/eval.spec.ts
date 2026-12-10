@@ -6,7 +6,8 @@
  * per-carousel checks (prd 3.16.1). Records only — no assertions on scores.
  * Writes the result to `EVAL_OUT` (default `test-results/eval.json`) and prints a short table;
  * the full debug report goes next to it as `<EVAL_OUT without .json>.rows.json` (prd 3.15.1,
- * offline calibration).
+ * offline calibration), the caption dump (prd 3.22.8, owner gate on the phrase bank) as
+ * `.captions.json` plus a readable `.captions.md`.
  * The output contains file names: keep it in `fixtures/private/` (never committed). See
  * `docs/eval.md`.
  *
@@ -25,15 +26,19 @@ import {
   type SubjectKind,
 } from '@trip-pack/core';
 
-import type { DebugReport, DebugTarget } from '../src/debug/debugMode';
+import type { DebugCaption, DebugReport, DebugTarget } from '../src/debug/debugMode';
 
 const TRIP_DIR = process.env['EVAL_TRIP_DIR'] ?? '';
 const GOLDEN = process.env['EVAL_GOLDEN'] ?? '';
 const OUT = process.env['EVAL_OUT'] ?? 'test-results/eval.json';
-/** Full debug report dump (prd 3.15.1): `.json` → `.rows.json`, else `.rows.json` appended. */
-const ROWS_OUT = OUT.endsWith('.json')
-  ? `${OUT.slice(0, -'.json'.length)}.rows.json`
-  : `${OUT}.rows.json`;
+/** `EVAL_OUT` with `.json` replaced by (or, without it, followed by) `suffix`. */
+const outWith = (suffix: string): string =>
+  OUT.endsWith('.json') ? `${OUT.slice(0, -'.json'.length)}${suffix}` : `${OUT}${suffix}`;
+/** Full debug report dump (prd 3.15.1). */
+const ROWS_OUT = outWith('.rows.json');
+/** Caption dump per carousel (prd 3.22.8) and its owner-readable table. */
+const CAPTIONS_OUT = outWith('.captions.json');
+const CAPTIONS_MD_OUT = outWith('.captions.md');
 
 // Same GPU setup as perf.spec.ts (headless Chromium otherwise falls back to SwiftShader).
 const GPU_ARGS = ['--enable-gpu', ...(process.platform === 'win32' ? ['--use-angle=d3d11'] : [])];
@@ -252,6 +257,49 @@ function evaluate(report: DebugReport, golden: ReadonlyArray<GoldenSlide>) {
   };
 }
 
+/**
+ * Caption summary (prd 3.22.8): carousels per generation scene, fallback captions among variant 0,
+ * variants breaking a style rule (prd 3.22.8.2; expected 0), distinct templates among variant 0.
+ */
+function captionStats(captions: ReadonlyArray<DebugCaption>) {
+  const perScene: Record<string, number> = {};
+  for (const c of captions) perScene[c.scene] = (perScene[c.scene] ?? 0) + 1;
+  const first = captions.map((c) => c.variants[0]).filter((v) => v !== undefined);
+  return {
+    carousels: captions.length,
+    perScene,
+    people: captions.filter((c) => c.people).length,
+    withPlace: captions.filter((c) => c.place !== null).length,
+    fallbackV0: first.filter((v) => v.templateId === null).length,
+    distinctTemplatesV0: new Set(first.map((v) => v.templateId)).size,
+    styleViolations: captions.flatMap((c) =>
+      c.variants
+        .filter((v) => v.violations.length > 0)
+        .map((v) => ({ key: c.key, variant: v.variant, violations: v.violations })),
+    ),
+  };
+}
+
+const mdCell = (text: string): string => text.replaceAll('|', '\\|').replaceAll('\n', ' ');
+
+/** Owner-readable caption table (Markdown); holds place names — private output only. */
+function captionsMarkdown(captions: ReadonlyArray<DebugCaption>): string {
+  const head =
+    '| Carousel | Scene (raw best, mean, share) | Place | People | Hour | v0 | v1 | v2 |\n' +
+    '|---|---|---|---|---|---|---|---|\n';
+  const rows = captions.map((c) => {
+    const d = c.sceneDetail;
+    const scene =
+      d === null ? c.scene : `${c.scene} (${d.best}, ${String(d.mean)}, ${String(d.argmaxShare)})`;
+    const variants = [0, 1, 2].map((i) => {
+      const v = c.variants[i];
+      return v === undefined ? '' : mdCell(`${v.text} [${v.templateId ?? 'fallback'}]`);
+    });
+    return `| ${mdCell(c.key)} | ${scene} | ${mdCell(c.place ?? '—')} | ${c.people ? 'yes' : 'no'} (${String(c.faceSlides)}) | ${String(c.coverHour)} | ${variants.join(' | ')} |`;
+  });
+  return `${head}${rows.join('\n')}\n`;
+}
+
 test.describe('selection eval (prd 3.14.3)', () => {
   test.skip(TRIP_DIR === '' || GOLDEN === '', 'opt-in: set EVAL_TRIP_DIR and EVAL_GOLDEN');
   test.describe.configure({ timeout: 3 * 60 * 60_000 });
@@ -267,10 +315,15 @@ test.describe('selection eval (prd 3.14.3)', () => {
     const report = await page.evaluate(() => (window as DebugTarget).__tripPackDebug?.() ?? null);
     expect(report, 'window.__tripPackDebug() in debug mode').not.toBeNull();
     if (report === null) return;
+    const captions = await page.evaluate(
+      async () => (await (window as DebugTarget).__tripPackCaptions?.()) ?? null,
+    );
+    expect(captions, 'window.__tripPackCaptions() in debug mode').not.toBeNull();
     const result = {
       settings: report.settings,
       warnings: report.warnings,
       ...evaluate(report, golden),
+      captions: captionStats(captions ?? []), // prd 3.22.8
     };
 
     // prd 3.16.3: face identity vectors are biometric — never in a dump (rows carry no features).
@@ -279,6 +332,8 @@ test.describe('selection eval (prd 3.14.3)', () => {
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, JSON.stringify(result, null, 2));
     writeFileSync(ROWS_OUT, dump);
+    writeFileSync(CAPTIONS_OUT, JSON.stringify(captions, null, 2));
+    writeFileSync(CAPTIONS_MD_OUT, captionsMarkdown(captions ?? []));
     console.log(
       `golden ${String(result.goldenCount)} · summaryRecall ${String(result.summaryRecall)} · ` +
         `carouselRecall ${String(result.carouselRecall)} · keptRecall ${String(result.keptRecall)} · ` +
@@ -308,6 +363,7 @@ test.describe('selection eval (prd 3.14.3)', () => {
         strangerSlides,
       })),
     );
-    console.log(`written to ${OUT} and ${ROWS_OUT}`);
+    console.log(`captions ${JSON.stringify(result.captions)}`);
+    console.log(`written to ${OUT}, ${ROWS_OUT}, ${CAPTIONS_OUT} and ${CAPTIONS_MD_OUT}`);
   });
 });

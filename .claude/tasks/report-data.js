@@ -14,6 +14,13 @@ window.REPORT_DATA = {
   lastUpdated: "2026-12-09",
   userActions: [
     {
+      title: "Ключ для облачного ИИ в пробе подписей (2 минуты)",
+      details: [
+        "Для сравнения нужен ваш ключ Claude API: console.anthropic.com → API Keys. Проба на трёх поездках стоит меньше доллара.",
+        "Перед запуском пробы задайте его в терминале: $env:ANTHROPIC_API_KEY = '...' (в репозиторий не попадает). В облако уходят только факты — город, дата, сцена, есть ли люди; фото не уходят."
+      ]
+    },
+    {
       title: "Попробуйте «Добавить фото» (2 минуты)",
       details: [
         "В любой карусели — кнопка «Добавить фото»: вкладка «Запасные» или «Все фото поездки» (включая исключённые). До 20 слайдов.",
@@ -268,7 +275,8 @@ window.REPORT_DATA = {
         { title: "Основа", taskIds: [53, 55, 56], note: "Формат слайдов, сборник фраз, новый стиль и тёмная тема." },
         { title: "Данные для экранов", taskIds: [54, 57, 58, 60], note: "Дни и порядок публикации, размеры слайдов, подписи, сохранение без оригиналов." },
         { title: "Экраны", taskIds: [65, 61, 62, 63, 64], milestone: true, note: "Обработка, главный экран, настройки, подписи, «Сохранить»." },
-        { title: "Ваша проверка подписей", taskIds: [59], gate: true, note: "Вы читаете примеры подписей на трёх поездках и правите фразы." },
+        { title: "Ваша проверка подписей", taskIds: [59], gate: true, note: "Вы прочитали примеры: убрать время и повторы, подписи должен писать ИИ." },
+        { title: "Подписи от ИИ: проба", taskIds: [67, 68], gate: true, note: "Исправления подписей; сравнение ИИ в браузере и облачного ИИ — вы выбираете." },
         { title: "Уборка и ваша финальная проверка", taskIds: [66], gate: true, milestone: true, note: "Автотесты, доступность; вы смотрите на компьютере и телефоне." }
       ],
       tasks: [
@@ -281,10 +289,12 @@ window.REPORT_DATA = {
         { id: 58, name: "core: captions", title: "Черновик подписи к посту", what: "Для каждой карусели — короткая живая подпись с 1–2 эмодзи из реальных данных: место, время, сцена. Кнопка «Другой вариант».", status: "done", progress: 100, notes: "Wave 37. prd 3.22. Code review APPROVED (iter 1, tripDays perf fix), test review APPROVED (iter 1).", updatedAt: "2026-12-10T12:10:00" },
         { id: 60, name: "export-web: save layout, no originals", title: "Сохранение каруселей", what: "Сохраняются только карусели: по папке на карусель с номером публикации. Выгрузка оригиналов убрана — они у вас и так есть.", status: "done", progress: 100, notes: "Wave 37. prd 3.22. Code review APPROVED (iter 1, tripDays perf fix), test review APPROVED (iter 1).", updatedAt: "2026-12-10T12:10:00" },
         { id: 61, name: "web: Review redesign", title: "Новый главный экран", what: "Дни слева, карусели справа полосками слайдов, «Изменить» и «Сохранить» у каждой; версия для телефона.", status: "done", progress: 100, notes: "Wave 37. prd 3.22. Code review APPROVED (iter 2: focus guard, CSS-order drag, handle a11y), test review APPROVED (iter 2: groupView browser test).", updatedAt: "2026-12-10T13:00:00" },
-        { id: 62, name: "web: Pick + trip settings", title: "Выбор файлов и настройки поездки", what: "Простой первый экран; размер карусели, цвет и даты — в «Настройках поездки», с кнопкой «Подобрать другие кадры».", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
-        { id: 59, name: "eval: captions on trips A, B, C", title: "Подписи на ваших поездках", what: "Примеры подписей для каждой карусели трёх поездок — вы читаете и правите сборник фраз.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 62, name: "web: Pick + trip settings", title: "Выбор файлов и настройки поездки", what: "Простой первый экран; размер карусели, цвет и даты — в «Настройках поездки», с кнопкой «Подобрать другие кадры».", status: "done", progress: 100, notes: "Wave 38. prd 3.22. Code review APPROVED (iter 2: popover viewport placement, stale validation), test review APPROVED (iter 1).", updatedAt: "2026-12-10T14:45:00" },
+        { id: 59, name: "eval: captions on trips A, B, C", title: "Подписи на ваших поездках", what: "Примеры подписей для каждой карусели трёх поездок — вы читаете и правите сборник фраз.", status: "done", progress: 100, notes: "Wave 38. prd 3.22. Eval run A/B/C: 0 style violations, 0 fallbacks; repeats, {time} ambiguity, food over-detected 16/44. Owner gate 2026-12-10: no time, no repeats, AI-generated text wanted -> T67, T68. Code review APPROVED (iter 1), test review APPROVED (iter 2).", updatedAt: "2026-12-10T15:30:00" },
+        { id: 67, name: "core: caption fixes (owner gate)", title: "Подписи: без времени и без повторов", what: "В подписях больше нет часов («в 3 дня»), в одной поездке подписи не повторяются, «еда» определяется только когда её действительно много.", status: "todo", progress: 0, notes: "Planned. prd 3.22.8.7.", updatedAt: "2026-12-10T14:30:00" },
+        { id: 68, name: "spike: AI captions, on-device vs cloud", title: "Проба: подписи пишет ИИ", what: "Те же карусели трёх поездок подписывают ИИ в браузере и облачный ИИ; вы читаете вслепую и выбираете.", status: "in_progress", progress: 50, notes: "Wave 39. Planned. prd 3.23.", updatedAt: "2026-12-10T14:50:00" },
         { id: 63, name: "web: caption row", title: "Поле подписи", what: "Под каруселью — подпись, которую можно поправить, скопировать или заменить другим вариантом.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
-        { id: 64, name: "web: save dialog + per-carousel save", title: "«Сохранить» и «Сохранить все»", what: "Одна карусель — в папку, архивом или на телефоне сразу в «Фото»; все карусели — в выбранную папку или одним архивом.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" },
+        { id: 64, name: "web: save dialog + per-carousel save", title: "«Сохранить» и «Сохранить все»", what: "Одна карусель — в папку, архивом или на телефоне сразу в «Фото»; все карусели — в выбранную папку или одним архивом.", status: "in_progress", progress: 50, notes: "Wave 39. Planned. prd 3.22.", updatedAt: "2026-12-10T14:50:00" },
         { id: 66, name: "cleanup, E2E, axe, docs", title: "Уборка и финальная проверка", what: "Удаляется ненужный код, автотесты проходят весь путь, проверка доступности; вы смотрите всё на компьютере и телефоне.", status: "todo", progress: 0, notes: "Planned. prd 3.22.", updatedAt: "2026-12-09T12:00:00" }
       ]
     }

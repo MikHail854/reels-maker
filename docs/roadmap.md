@@ -75,7 +75,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 - Limitation: the user picks the fragment manually on the platform; we show the exact timing and a short guide per platform.
 
 ### 3.2 AI extras
-- Captions per carousel/reel with a small LLM (on-device if feasible, otherwise backend). MVP-1.8 ships offline caption drafts from a hand-written phrase bank, no hashtags (owner decision 2026-12-09).
+- Captions per carousel/reel with a small LLM (on-device if feasible, otherwise backend). MVP-1.8 ships offline caption drafts from a hand-written phrase bank, no hashtags (owner decision 2026-12-09). Owner gate 2026-12-10: generated human-like text wanted → MVP-1.8 spike T68 compares on-device vs cloud (prd 3.23); integration follows the owner choice.
 - Stories format (9:16) from chapters; map/route slide for the trip.
 - Saliency-based crop when there are no faces.
 - Keep the original audio of clips with speech (VAD), ducking music under speech; auto subtitles (Whisper tiny/base).

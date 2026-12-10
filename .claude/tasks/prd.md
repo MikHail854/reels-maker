@@ -704,6 +704,36 @@ intuitive product. The design boards are the visual source of truth; this sectio
       skipped. No candidate → fallback «📍 {place}, {date}» or «📷 {date}» (exempt from the 40-char minimum; other
       rules hold). Tiers: exact scene + exact dayPart, exact scene, exact dayPart, both `any`; hash = FNV-1a 32 of `key + seed` (T58).
    6. Offline only; no network, no LLM. The phrase bank text is an owner gate (sample captions on trips A, B, C).
+   7. **Owner gate result (T59, 2026-12-10)** — supersedes the matching parts of 8.3 and 8.5:
+      1. **No clock time in captions.** The `{time}` slot is removed from the bank, `slots.ts` and the docs; templates that
+         used it are rewritten or dropped. `{dayPart}` stays only as a selection tag and as a word inside hand-written text.
+      2. **No repeats within a trip.** `captionsForPlan(plan, …)` walks carousels in publication order (6.6, summary first)
+         and gives each its variant-0 caption, skipping any template already chosen as the default of an earlier
+         carousel of the same plan (next candidate in the cycle of 8.5); when every candidate is used, reuse is allowed.
+         `variant v > 0` continues the same cycle from that default. Deterministic for a given plan + seed.
+      3. **`food` scene needs stronger evidence:** argmax share ≥ 0.6 (other scenes keep 0.4); calibrated on the T59 dump.
+      4. **Direction: generated, human-like text instead of a phrase bank.** The bank stays as the offline fallback; an AI
+         caption source is chosen after the spike of 3.23 (owner reads both and decides).
+
+### 3.23 Spike: AI captions, on-device vs cloud (MVP-1.8, owner decision 2026-12-10)
+
+Goal: owner compares captions written by a small on-device LLM and by a cloud LLM on the same carousels of trips A, B, C
+and picks the source (or neither). Spike code only (`spikes/captions-ai/`, `tools/`); no app changes.
+1. **Input = facts only, never pixels:** per carousel `{ kind, title (short title 6.7), place, date («14 мая»), dayPart,
+   tripDays (summary), scene (8.4), people (8.2), subjects: top subject kinds with counts, slideCount }`, taken from the T59
+   debug dump. No clock time, no coordinates, no file names.
+2. **Prompt (Russian, one per carousel):** 1–2 short sentences, first person but «мы» only when `people`, plain spoken
+   Russian, 1–2 emoji, no hashtags, no questions, no clichés (8.2 banned list given verbatim), mention only the given facts;
+   3 variants per carousel; captions of one trip generated with the earlier ones in context so they do not repeat.
+3. **On-device:** a WebGPU model through a permissive-licence runtime (transformers.js or WebLLM, Apache-2.0) and a model
+   with a permissive licence (Apache-2.0/MIT; check the exact model card — e.g. Qwen2.5-1.5B-Instruct, Qwen3-1.7B/4B);
+   record download size, cold load time, time per caption on this PC, and whether it runs on a phone-class GPU budget.
+4. **Cloud:** Claude API (current Sonnet / Haiku model) from a Node script in `tools/captions-ai/`, owner's API key from the
+   environment (`ANTHROPIC_API_KEY`, never committed); record cost per trip. Only the facts of 3.23.1 for the owner's own
+   trips are sent. In the product this would be opt-in, off by default, with a consent dialog (decided after the spike).
+5. **Output (private, `fixtures/private/eval/captions-ai/`):** a blind side-by-side table per carousel: bank v0 / on-device /
+   cloud in shuffled columns (key in a separate file), style-rule check result (8.2) per caption, timings and cost summary.
+   Owner gate: choose the source; then a follow-up task integrates it (download/consent UI, fallback to the bank).
 9. **Excluded screen (restyle of 3.11.3).** Header with «← К поездке», theme toggle, «Сохранить все»; sidebar
    «Исключённые», «{n} фото не попали в подборку. Ваши файлы не удаляются.», reasons with counts (existing groups); main =
    reason title, hint «Возвращённое фото попадёт в свою главу, но не в карусель автоматически», grid of thumbnails with

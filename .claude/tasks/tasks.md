@@ -675,7 +675,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.6.1–6.4, 6.6–6.10 (format selector, drag + Alt+arrows within group, numbers, mobile at 360 px).
 
 ## Task 62: web — Pick + trip settings popover
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 61
 **Files:**
 - EDIT: `apps/web/src/screens/Pick.tsx`, `components/TripSettingsForm.tsx` → `review/TripSettingsPopover.tsx`
@@ -683,23 +683,43 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.4 and 3.22.6.5 (Apply/discard, «Подобрать другие кадры» keeps overrides).
 
 ## Task 59: eval — captions on trips A, B, C
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 58
 **Files:**
 - EDIT: `apps/web/e2e/eval.spec.ts` / debug dump — caption + 2 variants + scene per carousel
 - EDIT: `docs/eval.md` — sample table for the owner
 **Done when:** samples recorded; owner gate on the phrase bank; fixes applied to `ru.json`.
+**Notes:** owner gate 2026-12-10 → prd 3.22.8.7 + 3.23: no clock time, no repeats in a trip, food needs more evidence (→ T67); captions should be generated, human-like text, maybe AI → spike T68 (on-device vs cloud). Reusable loader `apps/web/src/pipeline/captions.ts` for T63; private samples in `fixtures/private/eval/captions-review.md`.
+
+## Task 67: core — caption fixes from the owner gate
+**Status:** TODO
+**Depends on:** Task 59
+**Files:**
+- EDIT: `packages/core/src/captions/{slots,generate,scene,context}.ts`, `constants.ts` — drop `{time}`; `captionsForPlan()` (no repeated default within a plan, publication order); `food` argmax share ≥ 0.6
+- EDIT: `packages/assets/captions/ru.json` + bank test — remove/rewrite `{time}` templates, keep 3.22.8.3 counts
+- EDIT: `apps/web/src/debug/debugMode.ts` — dump via `captionsForPlan`; re-run eval on A, B, C and update `docs/eval.md` summary
+**Notes:** from T59 review — export `carouselSceneDetail(embeddings, model) → { best, mean, argmaxShare, slides } | null` from `captions/scene.ts`, use it in `carouselScene` and in `debugMode.ts` `sceneDetail` (no duplicated logic); `debugCaption` should take only `key` (slides from the resolved carousel).
+**Done when:** prd 3.22.8.7.1–3 tested (no `{time}` anywhere; no repeated default when candidates remain; deterministic; food threshold boundary); eval re-run shows distinct defaults and lower food share.
+
+## Task 68: spike — AI captions, on-device vs cloud
+**Status:** IN_PROGRESS
+**Depends on:** Task 59
+**Files:**
+- NEW: `spikes/captions-ai/` (WebGPU page: transformers.js or WebLLM + a permissive small instruct model), `tools/captions-ai/` (Node script: Claude API, key from env), shared prompt + facts extraction from the T59 dump
+- NEW (private): `fixtures/private/eval/captions-ai/` — blind comparison table, key file, timings, cost
+- EDIT: `docs/eval.md` / `spikes/README` — results without personal data
+**Done when:** prd 3.23: all carousels of A, B, C captioned by both sources (3 variants), style rules checked, download size / load / per-caption time and cloud cost recorded; owner gate: choose the source.
 
 ## Task 63: web — caption row
 **Status:** TODO
-**Depends on:** Task 58, Task 61
+**Depends on:** Task 61, Task 67
 **Files:**
-- NEW: `apps/web/src/review/CaptionField.tsx`; EDIT: `review/edits.ts` (caption builders), `pipeline/services.ts` (bank + scene matrix load)
-**Notes:** from T58 — SceneModel from `loadScenesAsset()` as `{ labels: a.sceneLabels, embeddings: CAPTION_SCENE_LABELS.map(l => a.sceneEmbeddings[l]), logitScale: a.logitScale }`; `captionContext({plan (applied), key, items, fallbackOffsetMin, sceneModel})` memoized per plan; `captionFor(ctx, bank, override.caption)`; import caption types by name from one package (core and assets both export `CaptionBank` etc.).
+- NEW: `apps/web/src/review/CaptionField.tsx`; EDIT: `review/edits.ts` (caption builders), `pipeline/services.ts` (bank + scene matrix load, reuse `pipeline/captions.ts`)
+**Notes:** keep the caption source behind one function (`captionsForPlan` today) so the AI source chosen in T68 plugs in later. From T58 — SceneModel from `loadScenesAsset()` as `{ labels: a.sceneLabels, embeddings: CAPTION_SCENE_LABELS.map(l => a.sceneEmbeddings[l]), logitScale: a.logitScale }`; `captionContext({plan (applied), key, items, fallbackOffsetMin, sceneModel})` memoized per plan; `captionFor(ctx, bank, override.caption)`; import caption types by name from one package (core and assets both export `CaptionBank` etc.). From T59 review — `loadScenesAsset` rejection stays memoized: decide whether to retry a transient chunk-load failure. Add `pipeline/captions.test.ts` (T59 test review): sceneModelOf row order + logitScale; loadCaptionAssets — scenes rejected → sceneModel null, bank rejected → rejects (vi.mock @trip-pack/assets); carouselCaptionContext unknown key → null.
 **Done when:** prd 3.22.8.1 (edit debounce, clear, other variant, copy + toast); unit tests for builders.
 
 ## Task 64: web — save dialog + per-carousel save
-**Status:** TODO
+**Status:** IN_PROGRESS
 **Depends on:** Task 60, Task 61
 **Files:**
 - DELETE: `apps/web/src/screens/Export.tsx`, `components/ExportDialog.tsx`; NEW: `review/SaveAllDialog.tsx`, `review/useCarouselSave.ts`, `review/tripName.ts`
@@ -712,7 +732,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Files:**
 - EDIT: `apps/web/e2e/*.spec.ts` — prd 3.22.12 scenarios; add `@axe-core/playwright` (dev)
 - EDIT: `docs/roadmap.md`, `.claude/CLAUDE.md`, prd 2.4/3.11/3.12 cross-refs
-**Notes:** from T61 reviews — e2e with real pointer drag of carousel rows; mobile 360 px (6.9: GroupChips selected state, 96 px strips, bottom bar «Исключено · {n}», no horizontal overflow); Sidebar stats, selected-group highlight, «Итоги поездки» first; export core `placeName`/`hasPlaceName` and use it in `apps/web/src/review/layout.ts` `hasPlace` instead of the duplicated rule. From T58/T60 reviews (LOW) — styleRules emoji regex counts ©®™‼ without VS16; caption zod max counts UTF-16 units; disable «Сохранить все» (T64) when no carousels (empty trip folder otherwise); ZIP progress per part → show «часть k».
+**Notes:** from T61 reviews — e2e with real pointer drag of carousel rows; mobile 360 px (6.9: GroupChips selected state, 96 px strips, bottom bar «Исключено · {n}», no horizontal overflow); Sidebar stats, selected-group highlight, «Итоги поездки» first; export core `placeName`/`hasPlaceName` and use it in `apps/web/src/review/layout.ts` `hasPlace` instead of the duplicated rule. From T58/T60 reviews (LOW) — styleRules emoji regex counts ©®™‼ without VS16; caption zod max counts UTF-16 units; disable «Сохранить все» (T64) when no carousels (empty trip folder otherwise); ZIP progress per part → show «часть k». From T62 — axe check of the trip settings popover in both themes; e2e opening the popover with Apply and «Подобрать другие кадры»; replace «Пересобрать» in docs/perf.md and pipeline/rebuild.ts comments. From T62 test review (optional) — store test that «Подобрать другие кадры» keeps non-empty overrides in the resulting session; reshuffle browser test also changes the look.
 **Done when:** lint/typecheck/test/e2e green; dead code removed (knip/grep for originals, Export screen); owner eye-check gate.
 
 ---
@@ -781,9 +801,11 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 | 58 | core: captions | MVP-1.8 | 37 | DONE | 100% |
 | 60 | export-web: save layout, no originals | MVP-1.8 | 37 | DONE | 100% |
 | 61 | web: Review redesign | MVP-1.8 | 37 | DONE | 100% |
-| 62 | web: Pick + trip settings | MVP-1.8 | 38 | TODO | 0% |
-| 59 | eval: captions on trips A, B, C | MVP-1.8 | 38 | TODO | 0% |
-| 63 | web: caption row | MVP-1.8 | 39 | TODO | 0% |
-| 64 | web: save dialog + per-carousel save | MVP-1.8 | 40 | TODO | 0% |
+| 62 | web: Pick + trip settings | MVP-1.8 | 38 | DONE | 100% |
+| 59 | eval: captions on trips A, B, C | MVP-1.8 | 38 | DONE | 100% |
+| 67 | core: caption fixes (owner gate) | MVP-1.8 | 39 | TODO | 0% |
+| 68 | spike: AI captions, on-device vs cloud | MVP-1.8 | 39 | IN_PROGRESS | 50% |
+| 63 | web: caption row | MVP-1.8 | 40 | TODO | 0% |
+| 64 | web: save dialog + per-carousel save | MVP-1.8 | 39 | IN_PROGRESS | 50% |
 | 66 | cleanup, E2E, axe, docs | MVP-1.8 | 41 | TODO | 0% |
 | | **TOTAL** | | | | **86%** |
