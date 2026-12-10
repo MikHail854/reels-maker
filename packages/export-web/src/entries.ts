@@ -1,6 +1,6 @@
 /**
  * One output file: `path` = segments relative to the `<TripName>` folder
- * (e.g. `['carousels', '01_Рим', '01.jpg']`); `data` = JPEG blob or the original `File` (streamed,
+ * (e.g. `['01 Рим', '01.jpg']`); `data` = JPEG blob (streamed,
  * never read whole).
  */
 export type ExportEntry = {

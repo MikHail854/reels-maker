@@ -1,114 +1,94 @@
 import { describe, expect, it } from 'vitest';
 
-import { SLIDE_BYTES_ESTIMATE, ZIP_PART_MAX_BYTES } from '../src/constants';
-import { estimateZipParts, partEnd, splitZipParts, zipPartFileName } from '../src/zipParts';
+import { SLIDE_ESTIMATE_BYTES, ZIP_PART_MAX_BYTES } from '../src/constants';
+import { partEnd, planZipParts, splitZipParts, zipPartFileName } from '../src/zipParts';
+import { jobsOf, makePlan } from './helpers';
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
 
-describe('ZIP_PART_MAX_BYTES', () => {
-  it('is 1 GiB of file data per part', () => {
-    // prd 3.17.2
-    expect([ZIP_PART_MAX_BYTES, SLIDE_BYTES_ESTIMATE]).toEqual([GIB, 3 * MIB]);
+describe('ZIP part constants', () => {
+  it('is 1 GiB of file data per part and 1.5 MiB per estimated slide', () => {
+    // prd 3.22.7.5 (1 GiB), prd 3.22.7.2 (s × 1.5 MiB)
+    expect([ZIP_PART_MAX_BYTES, SLIDE_ESTIMATE_BYTES]).toEqual([GIB, 1.5 * MIB]);
   });
 });
 
 describe('partEnd', () => {
-  it('takes every original when they fit into the part', () => {
-    // prd 3.17.2: greedy
-    const end = partEnd([10, 20, 30], 0, { files: 0, bytes: 0 }, 100);
+  it('takes every carousel when they fit into the part', () => {
+    // prd 3.22.7.5: greedy
+    const end = partEnd([10, 20, 30], 0, 100);
 
     expect(end).toBe(3);
   });
 
-  it('keeps an original in the part when the part reaches the limit exactly', () => {
-    // prd 3.17.2: closed only when partBytes + size > limit
-    const end = partEnd([40, 60, 1], 0, { files: 0, bytes: 0 }, 100);
+  it('keeps a carousel in the part when the part reaches the limit exactly', () => {
+    // prd 3.22.7.5: closed only when partBytes + size > limit
+    const end = partEnd([40, 60, 1], 0, 100);
 
     expect(end).toBe(2);
   });
 
-  it('closes the part before an original that would exceed the limit', () => {
-    // prd 3.17.2: the next part starts with that file
-    const end = partEnd([60, 41, 10], 0, { files: 0, bytes: 0 }, 100);
+  it('closes the part before a carousel that would exceed the limit', () => {
+    // prd 3.22.7.5: never split inside a carousel — the next part starts with it
+    const end = partEnd([60, 41, 10], 0, 100);
 
     expect(end).toBe(1);
   });
 
-  it('puts an original larger than the limit into an empty part alone', () => {
-    // prd 3.17.2: a single file larger than the limit gets a part of its own
-    const end = partEnd([250, 10], 0, { files: 0, bytes: 0 }, 100);
+  it('puts a carousel larger than the limit into an empty part alone', () => {
+    // prd 3.22.7.5: a single carousel larger than the limit gets its own part
+    const end = partEnd([250, 10], 0, 100);
 
     expect(end).toBe(1);
   });
 
-  it('starts at the given original when building a later part', () => {
-    const end = partEnd([90, 50, 50, 50], 1, { files: 0, bytes: 0 }, 100);
+  it('starts at the given carousel when building a later part', () => {
+    const end = partEnd([90, 50, 50, 50], 1, 100);
 
     expect(end).toBe(3);
-  });
-
-  it('closes part 1 before the first original when the slides leave no room', () => {
-    // prd 3.17.2: slides make part 1 non-empty; carousels are never split from part 1
-    const end = partEnd([30], 0, { files: 5, bytes: 80 }, 100);
-
-    expect(end).toBe(0);
   });
 });
 
 describe('splitZipParts', () => {
-  it('returns one empty part 1 when there are no originals', () => {
-    // prd 3.17.2: carousels only → one part
-    const ranges = splitZipParts([], { files: 3, bytes: 9 * MIB });
+  it('returns one empty part when there is nothing to save', () => {
+    const ranges = splitZipParts([], 100);
 
     expect(ranges).toEqual([{ start: 0, end: 0 }]);
   });
 
-  it('splits the originals greedily into consecutive parts after the slides', () => {
-    // prd 3.17.2: slides, then originals in plan order
-    const ranges = splitZipParts([30, 40, 30, 200, 50, 50], { files: 2, bytes: 20 }, 100);
+  it('splits the carousels greedily into consecutive parts', () => {
+    // prd 3.22.7.5: at carousel boundaries, in publication order
+    const ranges = splitZipParts([30, 40, 30, 200, 50, 50], 100);
 
     expect(ranges).toEqual([
-      { start: 0, end: 2 },
-      { start: 2, end: 3 },
+      { start: 0, end: 3 },
       { start: 3, end: 4 },
       { start: 4, end: 6 },
     ]);
   });
+});
 
-  it('keeps part 1 for the slides only when the first original does not fit', () => {
-    // prd 3.17.2: heavy slides close part 1 before the first original
-    const ranges = splitZipParts([50, 50], { files: 1, bytes: 90 }, 100);
+describe('planZipParts', () => {
+  const PLAN = makePlan([
+    { id: 'c1', title: 'A', photos: ['a1', 'a2'], slides: ['a1', 'a2'] },
+    { id: 'c2', title: 'B', photos: ['b1', 'b2', 'b3'], slides: ['b1', 'b2', 'b3'] },
+    { id: 'c3', title: 'C', photos: ['c1'], slides: ['c1'] },
+  ]);
 
-    expect(ranges).toEqual([
-      { start: 0, end: 0 },
-      { start: 0, end: 2 },
-    ]);
+  it('keeps every carousel in one part when the estimate fits into 1 GiB', () => {
+    // prd 3.22.7.5: ≈ 1.5 MiB × slides ≤ 1 GiB → one part
+    expect(planZipParts(jobsOf(PLAN))).toEqual([{ start: 0, end: 3 }]);
   });
 
-  it('fills an empty part 1 with originals when there are no slides', () => {
-    const ranges = splitZipParts([150, 10], { files: 0, bytes: 0 }, 100);
+  it('splits at carousel boundaries by the estimated carousel size', () => {
+    // prd 3.22.7.5: 2 + 3 slides = 7.5 MiB > 6 MiB → c2 starts part 2; c2 + c3 = 6 MiB fits
+    const ranges = planZipParts(jobsOf(PLAN), 4 * SLIDE_ESTIMATE_BYTES);
 
     expect(ranges).toEqual([
       { start: 0, end: 1 },
-      { start: 1, end: 2 },
+      { start: 1, end: 3 },
     ]);
-  });
-});
-
-describe('estimateZipParts', () => {
-  it('estimates ceil((originals + slides · 3 MiB) / 1 GiB) parts', () => {
-    // prd 3.17.2
-    expect(estimateZipParts(2 * GIB, 100)).toBe(3);
-  });
-
-  it('estimates one part when everything fits into 1 GiB exactly', () => {
-    // prd 3.17.2
-    expect(estimateZipParts(GIB - 10 * 3 * MIB, 10)).toBe(1);
-  });
-
-  it('estimates at least one part when nothing is saved', () => {
-    expect(estimateZipParts(0, 0)).toBe(1);
   });
 });
 

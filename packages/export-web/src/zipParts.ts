@@ -1,79 +1,71 @@
 /**
- * ZIP parts (prd 3.17.2): the archive is split so that a part holds at most `ZIP_PART_MAX_BYTES` of
- * file data. Part 1 holds every carousel slide (never split), then originals chapter by chapter in
- * plan order; an original that would overflow a non-empty part starts the next one. Pure: works on
- * sizes only, so later parts can be built from the originals' `File.size` without re-rendering.
+ * ZIP parts (prd 3.22.7.5, flow of prd 3.17.2): a large save-all archive is split so that a part
+ * holds about `ZIP_PART_MAX_BYTES` of file data, **at carousel boundaries only** (never inside a
+ * carousel). The split is planned before rendering from the estimated carousel sizes
+ * (`slides × SLIDE_ESTIMATE_BYTES`, prd 3.22.7.2), so the part count and the part names are known
+ * when part 1 starts and every later part renders only its own carousels. Pure: works on sizes only.
  */
-import { SLIDE_BYTES_ESTIMATE, ZIP_PART_MAX_BYTES, ZIP_PART_NAME_WORD } from './constants';
+import { ZIP_PART_MAX_BYTES, ZIP_PART_NAME_WORD } from './constants';
+import { type CarouselJob, estimateSlidesBytes } from './exportCarousels';
 
-/** What a part already holds before originals are assigned to it. */
-export type PartFill = {
-  readonly files: number;
-  readonly bytes: number;
-};
-
-/** Originals `[start, end)` (indexes into the originals list) of one part. */
+/** Carousels `[start, end)` (indexes into the job list) of one part. */
 export type PartRange = {
   readonly start: number;
   readonly end: number;
 };
 
-const EMPTY_PART: PartFill = { files: 0, bytes: 0 };
-
 /**
- * Exclusive end index of the originals that go into the part starting at original `start`, given
- * what the part already holds (`fill`, e.g. the slides of part 1). Greedy (prd 3.17.2): before an
- * original is added, a non-empty part with `bytes + size > maxPartBytes` is closed — `==` still
- * fits; an empty part always takes the next original, even one larger than the limit.
+ * Exclusive end index of the units (carousels) that go into the part starting at `start`. Greedy:
+ * before a unit is added, a non-empty part with `bytes + size > maxPartBytes` is closed — `==`
+ * still fits; an empty part always takes the next unit, even one larger than the limit (it gets a
+ * part of its own).
  */
 export function partEnd(
   sizesBytes: ReadonlyArray<number>,
   start: number,
-  fill: PartFill = EMPTY_PART,
   maxPartBytes: number = ZIP_PART_MAX_BYTES,
 ): number {
-  let files = fill.files;
-  let bytes = fill.bytes;
+  let bytes = 0;
   let end = start;
   for (; end < sizesBytes.length; end++) {
     const size = sizesBytes[end] ?? 0;
-    if (files > 0 && bytes + size > maxPartBytes) break;
-    files += 1;
+    if (end > start && bytes + size > maxPartBytes) break;
     bytes += size;
   }
   return end;
 }
 
 /**
- * Originals ranges of every part (prd 3.17.2). Part 1 always exists and starts with `part1` (the
- * slides already written); the following parts hold originals only, each at least one file.
+ * Ranges of every part over units of `sizesBytes` (prd 3.22.7.5). There is always at least one
+ * part (possibly empty when there are no units); each further part holds at least one unit.
  */
 export function splitZipParts(
   sizesBytes: ReadonlyArray<number>,
-  part1: PartFill,
   maxPartBytes: number = ZIP_PART_MAX_BYTES,
 ): PartRange[] {
-  const ranges: PartRange[] = [{ start: 0, end: partEnd(sizesBytes, 0, part1, maxPartBytes) }];
-  let start = ranges[0]?.end ?? 0;
-  while (start < sizesBytes.length) {
-    const end = partEnd(sizesBytes, start, EMPTY_PART, maxPartBytes);
+  const ranges: PartRange[] = [];
+  let start = 0;
+  do {
+    const end = partEnd(sizesBytes, start, maxPartBytes);
     ranges.push({ start, end });
     start = end;
-  }
+  } while (start < sizesBytes.length);
   return ranges;
 }
 
 /**
- * Part count shown before saving (prd 3.17.2): `ceil((originalsBytes + slides · 3 MiB) / 1 GiB)`,
- * at least 1. An estimate: the real split is greedy per file and uses the rendered slide sizes.
+ * Parts of a save-all ZIP of `jobs` (prd 3.22.7.5): carousels split at their boundaries by their
+ * estimated size `slides × 1.5 MiB`. Real slides may be larger or smaller than the estimate, so a
+ * part's real size can differ from the limit; the split never depends on rendering.
  */
-export function estimateZipParts(
-  originalsBytes: number,
-  slideCount: number,
+export function planZipParts(
+  jobs: ReadonlyArray<CarouselJob>,
   maxPartBytes: number = ZIP_PART_MAX_BYTES,
-): number {
-  const total = originalsBytes + slideCount * SLIDE_BYTES_ESTIMATE;
-  return Math.max(1, Math.ceil(total / maxPartBytes));
+): PartRange[] {
+  return splitZipParts(
+    jobs.map((job) => estimateSlidesBytes(job.slides.length)),
+    maxPartBytes,
+  );
 }
 
 /**

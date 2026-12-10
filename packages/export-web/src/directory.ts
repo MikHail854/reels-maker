@@ -1,5 +1,5 @@
 /**
- * Directory export (prd 3.12.1, prd 3.12.6) through the File System Access API (Chromium).
+ * Directory save (prd 3.22.7, safety prd 3.12.6) through the File System Access API (Chromium).
  *
  * Safety rules (prd 3.12.5–3.12.6, CLAUDE.md "user files are read-only"):
  * - everything is written inside a **new** `<TripName>` sub-folder of the picked directory; a taken
@@ -27,7 +27,7 @@ function directoryPicker(): DirectoryPicker | null {
   return typeof picker === 'function' ? (picker as DirectoryPicker).bind(globalThis) : null;
 }
 
-/** True when the browser can export into a directory (prd 2.4: sorted originals need it). */
+/** True when the browser can save into a picked directory (prd 3.22.7.1–3.22.7.2). */
 export function supportsDirectoryExport(): boolean {
   return directoryPicker() !== null;
 }

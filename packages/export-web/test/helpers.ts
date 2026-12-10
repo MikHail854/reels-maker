@@ -1,6 +1,9 @@
 import {
   type Chapter,
+  EMPTY_PLAN_OVERRIDES,
   IDENTITY_COLOR,
+  type PlanOverrides,
+  chapterStartWallResolver,
   type Look,
   parseTripPlan,
   type Slide,
@@ -10,7 +13,7 @@ import {
 } from '@trip-pack/core';
 import type { RenderSlideRequest } from '@trip-pack/render-web';
 
-import type { SlideJpegRenderer } from '../src/exportCarousels';
+import { type CarouselJob, type SlideJpegRenderer, listCarousels } from '../src/exportCarousels';
 import type { DecodeSource, ExportSource } from '../src/sources';
 
 // --- plans -------------------------------------------------------------------------------------
@@ -118,6 +121,29 @@ export function makePlan(
     undated: [],
     suspects: [],
   });
+}
+
+/** Overrides with the given carousel edits (`excludedFromExport`, `title`) and `carouselOrder`. */
+export function overridesWith(
+  carousels: PlanOverrides['carousels'],
+  carouselOrder?: ReadonlyArray<string>,
+): PlanOverrides {
+  return {
+    ...EMPTY_PLAN_OVERRIDES,
+    carousels,
+    ...(carouselOrder === undefined ? {} : { carouselOrder }),
+  };
+}
+
+/**
+ * Carousel jobs of `plan` in publication order (prd 3.22.7.3); chapter start walls in UTC (the
+ * test plans start a chapter per day at 12:00 UTC, so every chapter is its own day group).
+ */
+export function jobsOf(
+  plan: TripPlan,
+  overrides: PlanOverrides = EMPTY_PLAN_OVERRIDES,
+): CarouselJob[] {
+  return listCarousels(plan, overrides, chapterStartWallResolver(new Map(), 0));
 }
 
 // --- sources -----------------------------------------------------------------------------------

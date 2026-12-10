@@ -6,67 +6,104 @@
  */
 import {
   AppError,
+  type ChapterStartWall,
   type Look,
-  SUMMARY_KEY,
+  type PlanOverrides,
   type Slide,
   type SlideFormat,
+  type TitleTarget,
   type TripPlan,
+  fullTitle,
+  publicationOrder,
+  reviewGroups,
 } from '@trip-pack/core';
 import { type RendererWorkerClient, exportSizeFor } from '@trip-pack/render-web';
 
-import { CAROUSELS_FOLDER, EXPORT_RENDER_CONCURRENCY } from './constants';
+import { EXPORT_RENDER_CONCURRENCY, SLIDE_ESTIMATE_BYTES } from './constants';
 import type { ExportEntry } from './entries';
 import { cancelledError, throwIfAborted, toExportError } from './errors';
-import { chapterFolderName, numberWidth, slideFileName, summaryFolderName } from './naming';
+import { carouselFolderName, slideFileName } from './naming';
 import { type DecodeSource, type ExportSources, decodeSizePx } from './sources';
 
 /** The slice of the renderer client export uses (render-web `RendererWorkerClient`). */
 export type SlideJpegRenderer = Pick<RendererWorkerClient, 'renderToJpeg'>;
 
-/** One carousel to export: its overrides key (chapter id or `summary`) and folder. */
+/** One carousel to save (prd 3.22.7.3). */
 export type CarouselJob = {
+  /** Overrides key: chapter id or `summary`. */
   readonly key: string;
+  /** Publication number, zero-padded (`00` summary, `01`…; core `publicationOrder`). */
+  readonly number: string;
+  /** Full title (core `fullTitle`: chapter title or its override; summary «Итоги поездки»). */
+  readonly title: string;
+  /** Folder name `<NN title>` (sanitized). */
   readonly folder: string;
   readonly slides: ReadonlyArray<Slide>;
   /** Slide format the slides were framed for (`TripPlan.format`, prd 3.22.3). */
   readonly format: SlideFormat;
 };
 
+function titleTarget(
+  plan: TripPlan,
+  key: string,
+  chapterId: string | null,
+  dayIndexOf: ReadonlyMap<string, number>,
+): TitleTarget | null {
+  if (chapterId === null) return { kind: 'summary' };
+  const chapter = plan.chapters.find((c) => c.id === chapterId);
+  if (chapter === undefined) return null;
+  return { kind: 'chapter', chapter, dayIndex: dayIndexOf.get(key) ?? 1 };
+}
+
+function slidesOf(plan: TripPlan, chapterId: string | null): ReadonlyArray<Slide> {
+  if (chapterId === null) return plan.summary?.carousel.slides ?? [];
+  return plan.chapters.find((c) => c.id === chapterId)?.carousel?.slides ?? [];
+}
+
 /**
- * Carousels to export, in output order: the summary (`00_Итоги поездки`) first, then every chapter
- * with a carousel as `NN_<title>`, where NN is the chapter's 1-based position in the plan — the same
- * number as its `originals/` folder (prd 2.4). Keys in `skip` (chapter ids or `summary`; the
- * `excludedFromExport` overrides) are left out.
+ * Carousels to save, in publication order (prd 3.22.6.6, prd 3.22.7.3): core `publicationOrder`
+ * of the effective `plan` (overrides already applied) with `overrides` (`carouselOrder`,
+ * `excludedFromExport`, `title`); carousels excluded from saving (`number === null`) are skipped.
+ * Folder `<NN title>` = the publication number and `fullTitle`.
+ *
+ * @param startWall local wall time of each chapter's `dateFrom` (core `chapterStartWallResolver`)
  */
 export function listCarousels(
   plan: TripPlan,
-  skip: ReadonlySet<string> = new Set(),
+  overrides: PlanOverrides,
+  startWall: ChapterStartWall,
 ): CarouselJob[] {
-  const width = numberWidth(plan.chapters.length);
+  const dayIndexOf = new Map(
+    reviewGroups(plan, overrides, startWall).groups.flatMap((g) =>
+      g.carouselKeys.map((key) => [key, g.dayIndex] as const),
+    ),
+  );
   const jobs: CarouselJob[] = [];
-  if (plan.summary !== null && !skip.has(SUMMARY_KEY)) {
+  for (const entry of publicationOrder(plan, overrides, startWall)) {
+    const target = titleTarget(plan, entry.key, entry.chapterId, dayIndexOf);
+    const slides = slidesOf(plan, entry.chapterId);
+    if (entry.number === null || target === null || slides.length === 0) continue;
+    const title = fullTitle(target, overrides.carousels[entry.key]);
     jobs.push({
-      key: SUMMARY_KEY,
-      folder: summaryFolderName(width),
-      slides: plan.summary.carousel.slides,
+      key: entry.key,
+      number: entry.number,
+      title,
+      folder: carouselFolderName(entry.number, title),
+      slides,
       format: plan.format,
     });
   }
-  plan.chapters.forEach((chapter, i) => {
-    if (chapter.carousel === null || skip.has(chapter.id)) return;
-    jobs.push({
-      key: chapter.id,
-      folder: chapterFolderName(i + 1, chapter.title, width),
-      slides: chapter.carousel.slides,
-      format: plan.format,
-    });
-  });
   return jobs;
 }
 
 /** Number of slide files of `jobs` (progress total). */
 export function countSlides(jobs: ReadonlyArray<CarouselJob>): number {
   return jobs.reduce((sum, job) => sum + job.slides.length, 0);
+}
+
+/** Estimated bytes of `slideCount` saved slides: `s × 1.5 MiB` (prd 3.22.7.2). */
+export function estimateSlidesBytes(slideCount: number): number {
+  return slideCount * SLIDE_ESTIMATE_BYTES;
 }
 
 /** Dependencies of {@link renderCarousels}. */
@@ -91,7 +128,7 @@ function slideTasks(jobs: ReadonlyArray<CarouselJob>): SlideTask[] {
     job.slides.map((slide, i) => ({
       slide,
       format: job.format,
-      path: [CAROUSELS_FOLDER, job.folder, slideFileName(i, job.slides.length)],
+      path: [job.folder, slideFileName(i, job.slides.length)],
     })),
   );
 }
@@ -161,8 +198,8 @@ async function* mapOrdered<T, R>(
 }
 
 /**
- * Renders the slides of `jobs` to JPEG entries `carousels/<folder>/NN.jpg` (prd 2.4, prd 3.12.1, prd 3.17.1, prd 3.22.3),
- * in order, with bounded concurrency (the renderer client has no backpressure).
+ * Renders the slides of `jobs` to JPEG entries `<NN title>/NN.jpg` (prd 3.22.7.3; sizes prd 3.17.1,
+ * prd 3.22.3), in order, with bounded concurrency (the renderer client has no backpressure).
  *
  * @throws AppError `E_CANCELLED` (signal), `E_EXPORT_FAILED` (decode failure, lost WebGL context),
  *   `E_OUT_OF_MEMORY`, `E_INTERNAL` (source missing, unexpected renderer failure)

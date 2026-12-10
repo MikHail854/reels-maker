@@ -21,7 +21,7 @@ import {
 } from '../export/exportJob';
 import { type ExportChoice, exportSummary } from '../export/summary';
 import { reportRunError } from '../pipeline/errors';
-import { defaultExportName } from '../pipeline/exportWiring';
+import { defaultExportName, saveCarouselJobs } from '../pipeline/exportWiring';
 import { NAV_BUTTON } from './navButton';
 
 /** A ZIP part that can be (re)built by a user click «Подготовить часть {k}» (prd 3.17.2). */
@@ -58,8 +58,8 @@ type Phase =
       readonly resume: PendingPart | null;
     };
 
-/** prd 3.17.2: originals (+ videos) on by default for both targets; ZIP is available everywhere. */
-const INITIAL_CHOICE: ExportChoice = { target: 'zip', originals: true, includeVideos: true };
+/** ZIP is available everywhere (interim dialog until Task 64; no originals, prd 3.22.7.5). */
+const INITIAL_CHOICE: ExportChoice = { target: 'zip' };
 
 const PRIMARY =
   'self-start rounded-md bg-neutral-900 px-5 py-2 text-sm font-medium text-white hover:bg-neutral-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
@@ -348,12 +348,15 @@ export function Export() {
         : defaultExportName(session, applied.plan),
     [session, applied],
   );
-  const summary = useMemo(() => {
-    if (session === null || applied === null) return null;
-    const sizeOf = (itemId: string): number => session.ingest.files.get(itemId)?.size ?? 0;
-    return exportSummary(applied.plan, new Set(applied.skipCarousels), choice, sizeOf);
-  }, [session, applied, choice]);
-  if (session === null || applied === null || summary === null) return null; // store routes to pick
+  const carousels = useMemo(
+    () => (session === null || applied === null ? [] : saveCarouselJobs(session, applied.plan)),
+    [session, applied],
+  );
+  const summary = useMemo(
+    () => exportSummary(carousels, applied?.skipCarousels.length ?? 0, choice),
+    [carousels, applied, choice],
+  );
+  if (session === null || applied === null) return null; // store routes to pick
   const tripName = editedName ?? defaultName;
 
   /** Runs one export job (a whole export, or one ZIP part = `resume` on failure). */
@@ -390,7 +393,7 @@ export function Export() {
     const name = tripName.trim() === '' ? defaultName : tripName;
     launch(
       (input) =>
-        runExportJob({ session, applied, tripName: name, destination, ...input }).then(
+        runExportJob({ session, applied, carousels, tripName: name, destination, ...input }).then(
           (result): Phase => ({ kind: 'done', result }),
         ),
       null,
@@ -417,15 +420,14 @@ export function Export() {
   };
 
   const onStart = (): void => {
-    const originals = choice.originals ? { includeVideos: choice.includeVideos } : null;
     if (choice.target === 'zip') {
-      run({ kind: 'zip', originals });
+      run({ kind: 'zip' });
       return;
     }
     // The picker needs the user gesture: called synchronously from the click (T15 note).
     pickExportDirectory().then(
       (directory) => {
-        run({ kind: 'directory', directory, originals });
+        run({ kind: 'directory', directory });
       },
       (error: unknown) => {
         const next = failurePhase(error);

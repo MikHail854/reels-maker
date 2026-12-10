@@ -1,16 +1,13 @@
 /**
- * Output names (prd 2.4): trip folder, chapter folders `NN_<title>`, slide files `NN.jpg`,
- * file-system-safe sanitizing and ` (2)` collision suffixes.
+ * Output names (prd 2.4, prd 3.22.7.3): trip folder, carousel folders `<NN title>`, slide files
+ * `NN.jpg`, file-system-safe sanitizing and ` (2)` collision suffixes.
  */
 import type { TripPlan } from '@trip-pack/core';
 
 import {
-  MAX_FILE_NAME_LENGTH,
   MAX_TITLE_LENGTH,
   MAX_TRIP_NAME_LENGTH,
   NUMBER_PREFIX_MIN_DIGITS,
-  SUMMARY_FOLDER_NUMBER,
-  SUMMARY_FOLDER_TITLE,
   TRIP_NAME_PREFIX,
 } from './constants';
 
@@ -57,18 +54,6 @@ export function splitExtension(name: string): { readonly base: string; readonly 
   return { base: name.slice(0, dot), ext: name.slice(dot) };
 }
 
-/**
- * {@link sanitizeName} for a file name: the extension survives truncation
- * (`MAX_FILE_NAME_LENGTH` code points in total).
- */
-export function sanitizeFileName(raw: string, maxLength: number = MAX_FILE_NAME_LENGTH): string {
-  const { base, ext } = splitExtension(raw.normalize('NFC'));
-  const safeExt = ext.replace(FORBIDDEN_CHARS, '_');
-  const extLength = Array.from(safeExt).length;
-  if (extLength === 0 || base.trim() === '') return sanitizeName(raw, maxLength);
-  return sanitizeName(`${truncate(base, maxLength - extLength).trimEnd()}${safeExt}`, maxLength);
-}
-
 /** Whether a name is a file (suffix goes before the extension) or a folder. */
 export type NameKind = 'file' | 'folder';
 
@@ -104,14 +89,12 @@ function pad(n: number, width: number): string {
   return String(n).padStart(width, '0');
 }
 
-/** Chapter folder `NN_<title>` (prd 2.4); `number` is 1-based, `width` from {@link numberWidth}. */
-export function chapterFolderName(number: number, title: string, width: number): string {
-  return `${pad(number, width)}_${sanitizeName(title, MAX_TITLE_LENGTH)}`;
-}
-
-/** Folder of the trip summary carousel: `00_Итоги поездки` (prd 2.4). */
-export function summaryFolderName(width: number): string {
-  return `${pad(SUMMARY_FOLDER_NUMBER, width)}_${SUMMARY_FOLDER_TITLE}`;
+/**
+ * Carousel folder `<NN title>` (prd 3.22.7.3): the publication number as given by core
+ * `publicationOrder` (already zero-padded, summary `00`), a space and the sanitized full title.
+ */
+export function carouselFolderName(number: string, title: string): string {
+  return `${number} ${sanitizeName(title, MAX_TITLE_LENGTH)}`;
 }
 
 /** Slide file `NN.jpg` (prd 2.4): `index` is 0-based, so the cover is `01.jpg`. */

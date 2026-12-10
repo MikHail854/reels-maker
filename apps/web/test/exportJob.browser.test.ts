@@ -1,5 +1,5 @@
 /**
- * ZIP export job (prd 3.17.2): part 1 downloads right away; each further part is built by
+ * ZIP save job (prd 3.22.7.5, flow of prd 3.17.2): part 1 downloads right away; each further part is built by
  * `nextPart` («Подготовить часть {k}») and downloaded only by `download` («Скачать часть {k}», a
  * fresh click). The built part is the only one held and is tracked, so a reset releases it; file
  * counts add up over the parts. export-web's `startZipExport` is replaced by a fake part chain (its
@@ -89,8 +89,9 @@ function start(base = input()): Promise<ExportJobResult> {
   return runExportJob({
     session: { items: [], ingest: { files: new Map() } } as never,
     applied: { plan: PLAN, skipCarousels: [] },
+    carousels: [],
     tripName: 'T',
-    destination: { kind: 'zip', originals: { includeVideos: true } },
+    destination: { kind: 'zip' },
     ...base,
   });
 }
@@ -131,7 +132,7 @@ describe('runExportJob ZIP parts', () => {
     const third = await nextOf(second);
 
     expect(startZipExport).toHaveBeenCalledWith(
-      expect.objectContaining({ originals: { includeVideos: true }, tripName: 'T' }),
+      expect.objectContaining({ carousels: [], look: 'natural', tripName: 'T' }),
     );
     expect(downloadBlob.mock.calls.map((call) => call[1])).toEqual([
       'T — часть 1.zip',

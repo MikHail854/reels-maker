@@ -1,7 +1,14 @@
-import { AppError, type MediaItem, type TripPlan } from '@trip-pack/core';
+import {
+  AppError,
+  type Chapter,
+  EMPTY_PLAN_OVERRIDES,
+  IDENTITY_COLOR,
+  type MediaItem,
+  type TripPlan,
+} from '@trip-pack/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { defaultExportName, runExport } from './exportWiring';
+import { defaultExportName, runExport, saveCarouselJobs } from './exportWiring';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -59,6 +66,65 @@ describe('defaultExportName', () => {
 
   it('returns the bare prefix when the plan has no dated item', () => {
     expect(defaultExportName({ items: [], offsetResolver: () => 0 }, planWith([]))).toBe('Trip');
+  });
+});
+
+/** A chapter starting at its only photo, with a one-slide carousel. */
+function carouselChapter(id: string, title: string, photo: MediaItem): Chapter {
+  return {
+    id,
+    title,
+    place: null,
+    dateFrom: photo.capturedAt,
+    dateTo: photo.capturedAt,
+    itemIds: [photo.id],
+    videoIds: [],
+    carousel: {
+      coverId: photo.id,
+      coverOptions: [photo.id],
+      slides: [
+        { itemId: photo.id, mode: 'fit', crop: { x: 0, y: 0, w: 1, h: 1 }, color: IDENTITY_COLOR },
+      ],
+    },
+    alternates: [],
+  };
+}
+
+describe('saveCarouselJobs', () => {
+  // 2026-07-13 22:30 UTC at UTC+3 is 14 July 01:30 local — the same day as b (14 July 10:00 UTC).
+  const a = item('a', Date.UTC(2026, 6, 13, 22, 30), 180);
+  const b = item('b', Date.UTC(2026, 6, 14, 10), 0);
+  const plan: TripPlan = {
+    version: 1,
+    seed: 1,
+    look: 'natural',
+    carouselSize: 10,
+    format: '4:5',
+    chapters: [carouselChapter('ca', 'Рим', a), carouselChapter('cb', 'Неаполь', b)],
+    summary: null,
+    excluded: [],
+    undated: [],
+    suspects: [],
+  };
+
+  it('numbers folders in publication order on the local day of each chapter (prd 3.22.7.3)', () => {
+    // carouselOrder reorders within a day group: only when both chapters share the local day
+    const overrides = { ...EMPTY_PLAN_OVERRIDES, carouselOrder: ['cb', 'ca'] };
+
+    const jobs = saveCarouselJobs({ items: [a, b], offsetResolver: () => 0, overrides }, plan);
+
+    expect(jobs.map((j) => j.folder)).toEqual(['01 Неаполь', '02 Рим']);
+  });
+
+  it('leaves out carousels excluded from saving and uses title overrides (prd 3.22.7.3)', () => {
+    const overrides = {
+      ...EMPTY_PLAN_OVERRIDES,
+      carousels: { ca: { excludedFromExport: true }, cb: { title: 'Залив' } },
+    };
+
+    const jobs = saveCarouselJobs({ items: [a, b], offsetResolver: () => 0, overrides }, plan);
+
+    expect(jobs.map((j) => j.folder)).toEqual(['01 Залив']);
   });
 });
 

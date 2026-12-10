@@ -65,7 +65,7 @@ export async function writeZip(
           name: `${rootName}/${path}`,
           input: tapErrors(entry.data, (error) => fail({ error, path })),
           size: entry.data.size,
-          // Originals keep their modification time when unpacked; slides get "now".
+          // A `File` entry keeps its modification time when unpacked; rendered slides get "now".
           lastModified: entry.data instanceof File ? new Date(entry.data.lastModified) : new Date(),
           compress: false,
         };

@@ -11,24 +11,18 @@ export {
 } from './directory';
 export type { EntryWrittenCallback, ExportEntries, ExportEntry, ExportProgress } from './entries';
 export { type ExportFailureReason, toExportError } from './errors';
+export * from './exportCarousel';
 export {
   type CarouselJob,
   type RenderCarouselsOptions,
   type SlideJpegRenderer,
   countSlides,
+  estimateSlidesBytes,
   listCarousels,
   renderCarousels,
 } from './exportCarousels';
-export { type OriginalsOptions, listOriginals } from './exportOriginals';
 export * from './exportTrip';
 export * from './naming';
 export * from './sources';
 export { type WriteZipOptions, ZIP_MIME_TYPE, writeZip } from './zip';
-export {
-  type PartFill,
-  type PartRange,
-  estimateZipParts,
-  partEnd,
-  splitZipParts,
-  zipPartFileName,
-} from './zipParts';
+export { type PartRange, partEnd, planZipParts, splitZipParts, zipPartFileName } from './zipParts';

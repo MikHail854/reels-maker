@@ -1,10 +1,5 @@
 import { t } from '../app/i18n/ru';
-import {
-  type ExportChoice,
-  type ExportSummary,
-  type ExportTarget,
-  sizeParts,
-} from '../export/summary';
+import type { ExportChoice, ExportSummary, ExportTarget } from '../export/summary';
 
 type ExportDialogProps = {
   readonly choice: ExportChoice;
@@ -61,48 +56,6 @@ function TargetPicker({ choice, onChoice, directorySupported }: ExportDialogProp
   );
 }
 
-/** Originals toggles (prd 3.17.2: both targets, default on). */
-function OriginalsToggles({ choice, onChoice }: ExportDialogProps) {
-  return (
-    <div className="flex flex-col gap-2">
-      <label className="flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={choice.originals}
-          onChange={(e) => {
-            onChoice({ ...choice, originals: e.target.checked });
-          }}
-          className="mt-0.5"
-          data-testid="export-originals"
-        />
-        <span className="flex flex-col">
-          <span className="font-medium">{t('export.originals')}</span>
-          <span className="text-xs text-neutral-600">{t('export.originalsHint')}</span>
-        </span>
-      </label>
-      {choice.originals && (
-        <label className="flex items-center gap-2 pl-6 text-sm">
-          <input
-            type="checkbox"
-            checked={choice.includeVideos}
-            onChange={(e) => {
-              onChoice({ ...choice, includeVideos: e.target.checked });
-            }}
-            data-testid="export-videos"
-          />
-          {t('export.videos')}
-        </label>
-      )}
-    </div>
-  );
-}
-
-/** `1,4 ГБ` / `350 МБ` (prd 3.17.2). */
-function formatSize(bytes: number): string {
-  const { value, unit } = sizeParts(bytes);
-  return t(`export.size.${unit}`, { n: value });
-}
-
 function SummaryList({ summary }: { summary: ExportSummary }) {
   return (
     <div
@@ -114,21 +67,13 @@ function SummaryList({ summary }: { summary: ExportSummary }) {
         <li data-testid="export-summary-carousels" data-count={summary.carousels}>
           {t('export.summary.carousels', { n: summary.carousels })}
         </li>
-        <li data-testid="export-summary-slides" data-count={summary.slides}>
+        <li
+          data-testid="export-summary-slides"
+          data-count={summary.slides}
+          data-bytes={summary.estimatedBytes}
+        >
           {t('export.summary.slides', { n: summary.slides })}
         </li>
-        {summary.originals > 0 && (
-          <li
-            data-testid="export-summary-originals"
-            data-count={summary.originals}
-            data-bytes={summary.originalsBytes}
-          >
-            {t('export.summary.originals', {
-              n: summary.originals,
-              size: formatSize(summary.originalsBytes),
-            })}
-          </li>
-        )}
         {summary.zipParts > 1 && (
           <li data-testid="export-summary-parts" data-count={summary.zipParts}>
             {t('export.summary.parts', { n: summary.zipParts })}
@@ -150,16 +95,15 @@ function SummaryList({ summary }: { summary: ExportSummary }) {
 }
 
 /**
- * Export settings (prd 2.4, prd 3.12, prd 3.17.2): target (ZIP / folder when supported), sorted
- * originals (+ videos, default on) for both targets, editable `<TripName>`, what will be saved
- * (originals size, ZIP part estimate), «Сохранить».
+ * Save-all settings (interim until Task 64, prd 3.22.7.2): target (ZIP / folder when supported),
+ * editable `<TripName>`, what will be saved (carousels, slides, ZIP part estimate), «Сохранить».
+ * No originals (prd 3.22.7.5).
  */
 export function ExportDialog(props: ExportDialogProps) {
   const { tripName, onTripName, summary, onStart } = props;
   return (
     <div className="flex flex-col gap-4" data-testid="export-dialog">
       <TargetPicker {...props} />
-      <OriginalsToggles {...props} />
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium">{t('export.name')}</span>
         <input

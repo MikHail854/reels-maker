@@ -1,10 +1,12 @@
 /**
- * App-side wiring of the export (T15 notes, prd 2.4, 3.12): the HEIC-capable slide decoder of
- * media-web, the default `<TripName>` on local wall time, and the error boundary that logs an
- * unexpected export `E_INTERNAL` once with an error id (export-web does not log).
+ * App-side wiring of the save (T15 notes, prd 2.4, 3.22.7): the HEIC-capable slide decoder of
+ * media-web, the carousels to save in publication order, the default `<TripName>` on local wall
+ * time, and the error boundary that logs an unexpected export `E_INTERNAL` once with an error id
+ * (export-web does not log).
  */
 import {
   AppError,
+  chapterStartWallResolver,
   isAppError,
   formatWallDate,
   type MediaItem,
@@ -12,9 +14,11 @@ import {
   type TripPlan,
 } from '@trip-pack/core';
 import {
+  type CarouselJob,
   createBrowserDecodeSource,
   type DecodeSource,
   type ExportSources,
+  listCarousels,
   TRIP_NAME_PREFIX,
 } from '@trip-pack/export-web';
 import { createHeicDecoder, type HeicDecoder } from '@trip-pack/media-web';
@@ -69,6 +73,23 @@ export function createExportDecoder(
       heic = null;
     },
   };
+}
+
+/**
+ * Carousels to save in publication order (prd 3.22.6.6, prd 3.22.7.3): folders `<NN title>` from
+ * core `publicationOrder` with the session's overrides (`carouselOrder`, `excludedFromExport`,
+ * `title`) and each chapter's local start (its start item's offset, else the browser zone).
+ * Excluded-from-save carousels are left out.
+ */
+export function saveCarouselJobs(
+  session: Pick<TripSession, 'items' | 'offsetResolver' | 'overrides'>,
+  plan: TripPlan,
+): CarouselJob[] {
+  const startWall = chapterStartWallResolver(
+    new Map(session.items.map((i) => [i.id, i])),
+    session.offsetResolver,
+  );
+  return listCarousels(plan, session.overrides, startWall);
 }
 
 /**

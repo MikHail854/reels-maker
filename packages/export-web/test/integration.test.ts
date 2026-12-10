@@ -1,12 +1,19 @@
-import { AppError, LUT_IDS, isAppError } from '@trip-pack/core';
+import { AppError, LUT_IDS, type TripPlan, isAppError } from '@trip-pack/core';
 import { type LutUrls, createRendererWorkerClient } from '@trip-pack/render-web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { exportTripToDirectory, exportTripToZip, startZipExport } from '../src/exportTrip';
+import { exportOneCarousel } from '../src/exportCarousel';
+import {
+  type DirectoryExportOptions,
+  type ZipExportOptions,
+  exportTripToDirectory,
+  startZipExport,
+} from '../src/exportTrip';
 import { type ExportSource, createBrowserDecodeSource } from '../src/sources';
 import {
   bytesOf,
   containsAscii,
+  jobsOf,
   jpegHeaderMarkers,
   makeJpeg,
   makePlan,
@@ -62,6 +69,21 @@ function expectCleanJpeg(bytes: Uint8Array): void {
   expect(containsAscii(bytes, LEAK_MARKER)).toBe(false);
 }
 
+/** `T` with `plan` instead of `carousels` + `look` (distributes over the renderer-source union). */
+type WithPlan<T> = T extends unknown
+  ? Omit<T, 'carousels' | 'look'> & { readonly plan: TripPlan }
+  : never;
+
+/** Saves every carousel of `plan` into one ZIP part (prd 3.22.7.3). */
+async function zipAll({ plan, ...rest }: WithPlan<ZipExportOptions>) {
+  return (await startZipExport({ ...rest, carousels: jobsOf(plan), look: plan.look })).part;
+}
+
+/** Saves every carousel of `plan` into a directory (prd 3.22.7.3). */
+function dirAll({ plan, ...rest }: WithPlan<DirectoryExportOptions>) {
+  return exportTripToDirectory({ ...rest, carousels: jobsOf(plan), look: plan.look });
+}
+
 let dirs: FileSystemDirectoryHandle[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -74,7 +96,7 @@ describe('export with the real renderer worker', () => {
   it('exports 1080×1350 JPEGs without metadata into a ZIP when the source has EXIF', async () => {
     const started = performance.now();
 
-    const result = await exportTripToZip({
+    const result = await zipAll({
       plan: PLAN,
       ...(await withDecoder()),
       tripName: 'Trip',
@@ -84,9 +106,9 @@ describe('export with the real renderer worker', () => {
     const entries = readZip(await bytesOf(result.blob));
     console.info(`export-web: 3 slides → ZIP in ${Math.round(performance.now() - started)} ms`);
     expect(entries.map((e) => e.name)).toEqual([
-      'Trip/carousels/01_Рим/01.jpg',
-      'Trip/carousels/01_Рим/02.jpg',
-      'Trip/carousels/01_Рим/03.jpg',
+      'Trip/01 Рим/01.jpg',
+      'Trip/01 Рим/02.jpg',
+      'Trip/01 Рим/03.jpg',
     ]);
     for (const entry of entries) {
       expectCleanJpeg(entry.data);
@@ -104,7 +126,7 @@ describe('export with the real renderer worker', () => {
   ] as const)('exports %s slides as %o JPEGs', async (format, dims) => {
     const plan = makePlan([{ id: 'c1', title: 'Рим', photos: ['a'], slides: ['a'] }], { format });
 
-    const result = await exportTripToZip({
+    const result = await zipAll({
       plan,
       ...(await withDecoder()),
       tripName: 'Trip',
@@ -121,7 +143,7 @@ describe('export with the real renderer worker', () => {
     const dir = await opfsTestDir('real');
     dirs.push(dir);
 
-    const result = await exportTripToDirectory({
+    const result = await dirAll({
       plan: PLAN,
       ...(await withDecoder()),
       tripName: 'Trip',
@@ -131,9 +153,7 @@ describe('export with the real renderer worker', () => {
 
     const folder = await (
       await dir.getDirectoryHandle(result.folderName)
-    )
-      .getDirectoryHandle('carousels')
-      .then((c) => c.getDirectoryHandle('01_Рим'));
+    ).getDirectoryHandle('01 Рим');
     const file = await (await folder.getFileHandle('01.jpg')).getFile();
     expectCleanJpeg(await bytesOf(file));
     expect(result.fileCount).toBe(3);
@@ -145,7 +165,7 @@ describe('export with the real renderer worker', () => {
     const controller = new AbortController();
 
     const error = await rejection(
-      exportTripToZip({
+      zipAll({
         plan: PLAN,
         ...(await withDecoder()),
         tripName: 'Trip',
@@ -165,7 +185,7 @@ describe('export with the real renderer worker', () => {
   it('terminates its own worker exactly once after a successful export', async () => {
     const terminate = vi.spyOn(Worker.prototype, 'terminate');
 
-    await exportTripToZip({
+    await zipAll({
       plan: PLAN,
       ...(await withDecoder()),
       tripName: 'Trip',
@@ -175,27 +195,55 @@ describe('export with the real renderer worker', () => {
     expect(terminate).toHaveBeenCalledTimes(1);
   });
 
-  // prd 3.17.2: only part 1 renders, so its worker is released before later parts are built
-  it('terminates its own worker once part 1 of a split ZIP is built', async () => {
+  // prd 3.22.7.5 / 3.13: each part renders its own carousels with a worker released per part
+  it('terminates the worker of each part once that part of a split ZIP is built', async () => {
     const terminate = vi.spyOn(Worker.prototype, 'terminate');
     const { sources, decodeSource } = await withDecoder();
+    const plan = makePlan([
+      { id: 'c1', title: 'Рим', photos: ['a', 'b'], slides: ['a', 'b'] },
+      { id: 'c2', title: 'Неаполь', photos: ['c'], slides: ['c'] },
+    ]);
 
     const step = await startZipExport({
-      plan: PLAN,
+      carousels: jobsOf(plan),
+      look: plan.look,
       sources,
       decodeSource,
       tripName: 'Trip',
       lutUrls: LUT_URLS,
-      originals: { includeVideos: true },
       maxPartBytes: 1,
     });
     const terminatedAfterPart1 = terminate.mock.calls.length;
     const second = await step.next?.();
 
     expect(terminatedAfterPart1).toBe(1);
+    expect(terminate).toHaveBeenCalledTimes(2);
+    expect(step.part).toMatchObject({ partCount: 2, fileCount: 2 });
+    expect(readZip(await bytesOf(second?.part.blob ?? new Blob())).map((e) => e.name)).toEqual([
+      'Trip/02 Неаполь/01.jpg',
+    ]);
+  });
+
+  // prd 3.22.7.1: one carousel as JPEG Files for Web Share, no metadata
+  it('renders one carousel into clean JPEG Files named 01.jpg… for sharing', async () => {
+    const terminate = vi.spyOn(Worker.prototype, 'terminate');
+    const job = jobsOf(PLAN)[0];
+    if (job === undefined) throw new Error('fixture plan has no carousel');
+
+    const files = await exportOneCarousel({
+      job,
+      look: PLAN.look,
+      ...(await withDecoder()),
+      lutUrls: LUT_URLS,
+    });
+
+    expect(files.map((f) => [f.name, f.type])).toEqual([
+      ['01.jpg', 'image/jpeg'],
+      ['02.jpg', 'image/jpeg'],
+      ['03.jpg', 'image/jpeg'],
+    ]);
+    for (const file of files) expectCleanJpeg(await bytesOf(file));
     expect(terminate).toHaveBeenCalledTimes(1);
-    expect(step.part.partCount).toBe(4);
-    expect(second?.part.fileName).toBe('Trip — часть 2.zip');
   });
 
   // prd 3.12.4 / 3.13: a producer failure releases the bitmaps and the owned worker
@@ -211,7 +259,7 @@ describe('export with the real renderer worker', () => {
     };
 
     const error = await rejection(
-      exportTripToZip({
+      zipAll({
         plan: PLAN,
         sources,
         decodeSource: failing,
@@ -235,7 +283,7 @@ describe('export with the real renderer worker', () => {
     const { sources, decodeSource } = await withDecoder();
 
     try {
-      await exportTripToZip({
+      await zipAll({
         plan: PLAN,
         sources,
         decodeSource,

@@ -16,6 +16,7 @@ import {
   FakeDirectory,
   FakeFile,
   fakePhoto,
+  jobsOf,
   makeJpeg,
   makePlan,
   mockDecoder,
@@ -24,7 +25,6 @@ import {
   putFile,
   rejection,
   removeOpfsTestDir,
-  sha256,
   snapshot,
   textOf,
 } from './helpers';
@@ -180,14 +180,13 @@ describe('DirectoryWriter', () => {
   it('maps a quota failure to E_EXPORT_FAILED and writes nothing', async () => {
     const root = new FakeDirectory('root', { write: 'QuotaExceededError' });
 
-    const error = await rejection(write(root, ['carousels', '01_A', '01.jpg'], new Blob(['jpeg'])));
+    const error = await rejection(write(root, ['01 A', '01.jpg'], new Blob(['jpeg'])));
 
     expect(error).toMatchObject({
       code: 'E_EXPORT_FAILED',
-      details: { reason: 'quota', path: 'carousels/01_A/01.jpg' },
+      details: { reason: 'quota', path: '01 A/01.jpg' },
     });
-    const folder = root.children.get('carousels') as FakeDirectory;
-    const file = (folder.children.get('01_A') as FakeDirectory).children.get('01.jpg');
+    const file = (root.children.get('01 A') as FakeDirectory).children.get('01.jpg');
     expect(file instanceof FakeFile && file.chunks).toEqual([]);
   });
 
@@ -327,13 +326,13 @@ describe('exportTripToDirectory', () => {
     const sources = new Map<string, ExportSource>([
       ['p1', await photo(dir, 'IMG_1.jpg')],
       ['p2', await photo(dir, 'IMG_2.jpg')],
-      ['p3', await photo(sub, 'IMG_1.jpg')], // same name, other folder → collision
+      ['p3', await photo(sub, 'IMG_1.jpg')],
       ['p4', await photo(dir, 'IMG_4.jpg')],
       ['x1', await photo(dir, 'blurry.jpg')],
       [
         'v1',
         {
-          file: await putFile(dir, 'clip.mp4', new Uint8Array(200_000).fill(7)),
+          file: await putFile(dir, 'clip.mp4', new Uint8Array(2_000).fill(7)),
           kind: 'video',
           widthPx: 1920,
           heightPx: 1080,
@@ -352,99 +351,57 @@ describe('exportTripToDirectory', () => {
         videos: ['v1'],
         slides: ['p2', 'p1', 'p3'],
       },
-      { id: 'c2', title: 'Пляж...', photos: ['p4'] },
+      { id: 'c2', title: 'Пляж...', photos: ['p4'], slides: ['p4'] },
     ],
     { excluded: ['x1'] },
   );
+  const carousels = jobsOf(plan);
 
-  // prd 3.12.5–3.12.6: exporting into the trip's own source folder
-  it('writes only into a new suffixed trip folder and changes no pre-existing file', async () => {
+  function run(
+    extra: Partial<Parameters<typeof exportTripToDirectory>[0]> &
+      Pick<Parameters<typeof exportTripToDirectory>[0], 'directory' | 'sources' | 'tripName'>,
+  ) {
+    return exportTripToDirectory({
+      carousels,
+      look: plan.look,
+      renderer: mockRenderer(),
+      decodeSource: mockDecoder().decode,
+      ...extra,
+    });
+  }
+
+  // prd 3.12.5–3.12.6 + 3.22.7.3: saving into the trip's own source folder
+  it('writes only <NN title>/NN.jpg into a new suffixed trip folder and changes no pre-existing file', async () => {
     const { dir, sources } = await sourceFolder();
     const before = await snapshot(dir);
 
-    const result = await exportTripToDirectory({
-      plan,
-      sources,
-      tripName: 'Trip_X',
-      directory: dir,
-      originals: { includeVideos: true },
-      renderer: mockRenderer(),
-      decodeSource: mockDecoder().decode,
-    });
+    const result = await run({ sources, tripName: 'Trip_X', directory: dir });
 
     const after = await snapshot(dir);
     const prefix = `${result.folderName}/`;
-    expect(result.folderName).toBe('Trip_X (2)');
+    expect(result).toEqual({ folderName: 'Trip_X (2)', fileCount: 4 });
     expect(
       new Map([...after].filter(([p]) => p !== result.folderName && !p.startsWith(prefix))),
     ).toEqual(before);
     expect(
       [...after.keys()].filter((p) => p.startsWith(prefix) && after.get(p) !== 'dir').sort(),
     ).toEqual(
-      [
-        'carousels/01_Рим/01.jpg',
-        'carousels/01_Рим/02.jpg',
-        'carousels/01_Рим/03.jpg',
-        'originals/01_Рим/IMG_1.jpg',
-        'originals/01_Рим/IMG_2.jpg',
-        'originals/01_Рим/IMG_1 (2).jpg',
-        'originals/01_Рим/clip.mp4',
-        'originals/02_Пляж/IMG_4.jpg',
-      ]
+      ['01 Рим/01.jpg', '01 Рим/02.jpg', '01 Рим/03.jpg', '02 Пляж/01.jpg']
         .map((p) => prefix + p)
         .sort(),
     );
   });
 
-  // prd 3.12.2: unchanged original bytes, excluded items not copied
-  it('copies originals byte-identical and never copies excluded items', async () => {
+  // prd 3.22.7.5: no originals — neither the video nor any original file is copied
+  it('copies no original file into the trip folder', async () => {
     const { dir, sources } = await sourceFolder();
 
-    const result = await exportTripToDirectory({
-      plan,
-      sources,
-      tripName: 'Trip_New',
-      directory: dir,
-      originals: { includeVideos: true },
-      renderer: mockRenderer(),
-      decodeSource: mockDecoder().decode,
-    });
+    const result = await run({ sources, tripName: 'Trip_New', directory: dir });
 
     const after = await snapshot(dir);
-    const clip = sources.get('v1')?.file as File;
-    expect(after.get(`${result.folderName}/originals/01_Рим/clip.mp4`)).toBe(
-      `${clip.size}:${await sha256(clip)}`,
-    );
+    const written = [...after.keys()].filter((p) => p.startsWith(`${result.folderName}/`));
+    expect(written.some((p) => p.includes('originals') || p.includes('clip'))).toBe(false);
     expect([...after.keys()].filter((p) => p.includes('blurry'))).toEqual(['blurry.jpg']);
-  });
-
-  // prd 2.4: videos toggle
-  it('skips videos and originals when the toggles are off', async () => {
-    const { dir, sources } = await sourceFolder();
-
-    const noVideos = await exportTripToDirectory({
-      plan,
-      sources,
-      tripName: 'A',
-      directory: dir,
-      originals: { includeVideos: false },
-      renderer: mockRenderer(),
-      decodeSource: mockDecoder().decode,
-    });
-    const carouselsOnly = await exportTripToDirectory({
-      plan,
-      sources,
-      tripName: 'B',
-      directory: dir,
-      renderer: mockRenderer(),
-      decodeSource: mockDecoder().decode,
-    });
-
-    const after = await snapshot(dir);
-    expect(after.has(`${noVideos.folderName}/originals/01_Рим/clip.mp4`)).toBe(false);
-    expect(after.has(`${noVideos.folderName}/originals/01_Рим/IMG_1.jpg`)).toBe(true);
-    expect(after.has(`${carouselsOnly.folderName}/originals`)).toBe(false);
-    expect(carouselsOnly.fileCount).toBe(3);
   });
 
   // prd 3.12.3: progress, cancel → E_CANCELLED, partial files stay
@@ -454,18 +411,14 @@ describe('exportTripToDirectory', () => {
     const progress: ExportProgress[] = [];
 
     const error = await rejection(
-      exportTripToDirectory({
-        plan,
+      run({
         sources,
         tripName: 'C',
         directory: dir,
-        originals: { includeVideos: true },
-        renderer: mockRenderer(),
-        decodeSource: mockDecoder().decode,
         signal: controller.signal,
         onProgress: (p) => {
           progress.push(p);
-          if (p.done === 4) controller.abort();
+          if (p.done === 2) controller.abort();
         },
       }),
     );
@@ -473,9 +426,9 @@ describe('exportTripToDirectory', () => {
     const after = await snapshot(dir);
     expect(isAppError(error) && error.code).toBe('E_CANCELLED');
     expect(isAppError(error) && error.details?.folderName).toBe('C'); // prd 3.12.3: tell where
-    expect(progress.at(-1)).toEqual({ done: 4, total: 8 });
-    expect(after.get('C/carousels/01_Рим/01.jpg')).toMatch(/^\d+:/);
-    expect(after.has('C/originals/02_Пляж/IMG_4.jpg')).toBe(false);
+    expect(progress.at(-1)).toEqual({ done: 2, total: 4 });
+    expect(after.get('C/01 Рим/01.jpg')).toMatch(/^\d+:/);
+    expect(after.has('C/02 Пляж/01.jpg')).toBe(false);
   });
 
   // prd 3.12.3–3.12.4: the user is told which folder holds the partial files
@@ -484,19 +437,10 @@ describe('exportTripToDirectory', () => {
     parent.children.set('T', new FakeDirectory('T'));
 
     const error = await rejection(
-      exportTripToDirectory({
-        plan,
-        sources: new Map([
-          ['p1', fakePhoto('IMG_1.jpg')],
-          ['p2', fakePhoto('IMG_2.jpg')],
-          ['p3', fakePhoto('IMG_3.jpg')],
-          ['p4', fakePhoto('IMG_4.jpg')],
-          ['v1', fakePhoto('clip.mp4')],
-        ]),
+      run({
+        sources: new Map(['p1', 'p2', 'p3', 'p4'].map((id) => [id, fakePhoto(`${id}.jpg`)])),
         tripName: 'T',
         directory: parent.asHandle(),
-        renderer: mockRenderer(),
-        decodeSource: mockDecoder().decode,
       }),
     );
 
@@ -511,14 +455,7 @@ describe('exportTripToDirectory', () => {
     const parent = new FakeDirectory('root', { createDir: 'NotAllowedError' });
 
     const error = await rejection(
-      exportTripToDirectory({
-        plan,
-        sources: new Map(),
-        tripName: 'T',
-        directory: parent.asHandle(),
-        renderer: mockRenderer(),
-        decodeSource: mockDecoder().decode,
-      }),
+      run({ sources: new Map(), tripName: 'T', directory: parent.asHandle() }),
     );
 
     expect(isAppError(error) && error.details?.reason).toBe('permission');
@@ -531,13 +468,10 @@ describe('exportTripToDirectory', () => {
     controller.abort();
 
     const error = await rejection(
-      exportTripToDirectory({
-        plan,
+      run({
         sources: new Map(),
         tripName: 'T',
         directory: new FakeDirectory('root').asHandle(),
-        renderer: mockRenderer(),
-        decodeSource: mockDecoder().decode,
         signal: controller.signal,
       }),
     );

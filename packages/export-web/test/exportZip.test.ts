@@ -1,18 +1,19 @@
 import { AppError, isAppError } from '@trip-pack/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { SLIDE_ESTIMATE_BYTES } from '../src/constants';
 import type { ExportProgress } from '../src/entries';
-import { type ZipPartStep, exportTripToZip, startZipExport } from '../src/exportTrip';
-import type { ExportSource } from '../src/sources';
+import { type ZipExportOptions, type ZipPartStep, startZipExport } from '../src/exportTrip';
 import { writeZip } from '../src/zip';
 import {
   allClosed,
   bytesOf,
   fakePhoto,
-  fakeVideo,
+  jobsOf,
   makePlan,
   mockDecoder,
   mockRenderer,
+  overridesWith,
   readZip,
   rejection,
 } from './helpers';
@@ -23,73 +24,104 @@ afterEach(() => {
 
 const PLAN = makePlan(
   [
-    { id: 'c1', title: 'Рим', photos: ['a1', 'a2', 'a3'], slides: ['a1', 'a2', 'a3'] },
+    {
+      id: 'c1',
+      title: 'Рим',
+      photos: ['a1', 'a2', 'a3'],
+      videos: ['v1'],
+      slides: ['a1', 'a2', 'a3'],
+    },
     { id: 'c2', title: 'Неаполь', photos: ['n1', 'n2', 'n3'], slides: ['n3', 'n2', 'n1'] },
   ],
-  { summarySlides: ['a1', 'n3'] },
+  { summarySlides: ['a1', 'n3'], excluded: ['x1'] },
 );
 const SOURCES = new Map(['a1', 'a2', 'a3', 'n1', 'n2', 'n3'].map((id) => [id, fakePhoto(id)]));
 
-describe('exportTripToZip', () => {
-  // prd 2.4 / 3.12.1: one stored ZIP, <TripName>/carousels/NN_<title>/NN.jpg
-  it('produces a stored ZIP with the carousel tree when the plan has carousels', async () => {
-    const result = await exportTripToZip({
-      plan: PLAN,
-      sources: SOURCES,
-      tripName: 'Trip_2024-05-12_2024-05-13',
-      renderer: mockRenderer(),
-      decodeSource: mockDecoder().decode,
-    });
+function start(extra: Partial<ZipExportOptions> = {}): Promise<ZipPartStep> {
+  return startZipExport({
+    carousels: jobsOf(PLAN),
+    look: PLAN.look,
+    sources: SOURCES,
+    tripName: 'Trip_2024-05-12_2024-05-13',
+    renderer: mockRenderer(),
+    decodeSource: mockDecoder().decode,
+    ...extra,
+  });
+}
 
-    const entries = readZip(await bytesOf(result.blob));
-    expect(result.fileName).toBe('Trip_2024-05-12_2024-05-13.zip');
-    expect(result.blob.type).toBe('application/zip');
+async function namesOf(step: ZipPartStep): Promise<string[]> {
+  return readZip(await bytesOf(step.part.blob)).map((e) => e.name);
+}
+
+describe('startZipExport (one part)', () => {
+  // prd 3.22.7.3: <TripName>/<NN title>/NN.jpg, no carousels/ or originals/ level
+  it('produces a stored ZIP with one folder per carousel when everything fits', async () => {
+    const step = await start();
+
+    const entries = readZip(await bytesOf(step.part.blob));
+    expect(step.part).toMatchObject({
+      fileName: 'Trip_2024-05-12_2024-05-13.zip',
+      fileCount: 8,
+      index: 1,
+      partCount: 1,
+    });
+    expect(step.next).toBeNull();
+    expect(step.part.blob.type).toBe('application/zip');
     expect(entries.map((e) => e.name)).toEqual([
-      'Trip_2024-05-12_2024-05-13/carousels/00_Итоги поездки/01.jpg',
-      'Trip_2024-05-12_2024-05-13/carousels/00_Итоги поездки/02.jpg',
-      'Trip_2024-05-12_2024-05-13/carousels/01_Рим/01.jpg',
-      'Trip_2024-05-12_2024-05-13/carousels/01_Рим/02.jpg',
-      'Trip_2024-05-12_2024-05-13/carousels/01_Рим/03.jpg',
-      'Trip_2024-05-12_2024-05-13/carousels/02_Неаполь/01.jpg',
-      'Trip_2024-05-12_2024-05-13/carousels/02_Неаполь/02.jpg',
-      'Trip_2024-05-12_2024-05-13/carousels/02_Неаполь/03.jpg',
+      'Trip_2024-05-12_2024-05-13/00 Итоги поездки/01.jpg',
+      'Trip_2024-05-12_2024-05-13/00 Итоги поездки/02.jpg',
+      'Trip_2024-05-12_2024-05-13/01 Рим/01.jpg',
+      'Trip_2024-05-12_2024-05-13/01 Рим/02.jpg',
+      'Trip_2024-05-12_2024-05-13/01 Рим/03.jpg',
+      'Trip_2024-05-12_2024-05-13/02 Неаполь/01.jpg',
+      'Trip_2024-05-12_2024-05-13/02 Неаполь/02.jpg',
+      'Trip_2024-05-12_2024-05-13/02 Неаполь/03.jpg',
     ]);
     expect(entries.every((e) => e.method === 0 && e.crcOk && e.utf8)).toBe(true);
     expect(new TextDecoder().decode(entries[5]?.data)).toBe('jpeg:n3');
   });
 
-  // prd 3.12.3: progress done/total
-  it('reports progress from 0 to the slide count when exporting', async () => {
-    const progress: ExportProgress[] = [];
+  // prd 3.22.7.5: originals are dropped — only slides, never a video or an original file
+  it('writes only rendered slides when the plan has videos and excluded items', async () => {
+    const step = await start();
 
-    await exportTripToZip({
-      plan: PLAN,
-      sources: SOURCES,
-      tripName: 'T',
-      renderer: mockRenderer(),
-      decodeSource: mockDecoder().decode,
-      onProgress: (p) => progress.push(p),
-    });
-
-    expect(progress[0]).toEqual({ done: 0, total: 8 });
-    expect(progress.at(-1)).toEqual({ done: 8, total: 8 });
-    expect(progress.map((p) => p.done)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const entries = readZip(await bytesOf(step.part.blob));
+    expect(entries.every((e) => new TextDecoder().decode(e.data).startsWith('jpeg:'))).toBe(true);
+    expect(entries.some((e) => e.name.includes('originals'))).toBe(false);
   });
 
-  // prd 2.4: <TripName> is editable, so it is sanitized for the file system
-  it('sanitizes the trip name when it has forbidden characters', async () => {
-    const result = await exportTripToZip({
-      plan: PLAN,
-      sources: SOURCES,
-      tripName: 'Италия: 2024?',
-      renderer: mockRenderer(),
-      decodeSource: mockDecoder().decode,
-      skipCarousels: new Set(['summary', 'c2']),
-    });
+  // prd 3.22.7.3: excluded-from-save carousels are skipped
+  it('skips the carousels excluded from saving', async () => {
+    const carousels = jobsOf(PLAN, overridesWith({ summary: { excludedFromExport: true } }));
 
-    const entries = readZip(await bytesOf(result.blob));
-    expect(result.fileName).toBe('Италия_ 2024_.zip');
-    expect(entries[0]?.name).toBe('Италия_ 2024_/carousels/01_Рим/01.jpg');
+    const step = await start({ carousels });
+
+    expect((await namesOf(step)).map((n) => n.split('/')[1])).toEqual([
+      '01 Рим',
+      '01 Рим',
+      '01 Рим',
+      '02 Неаполь',
+      '02 Неаполь',
+      '02 Неаполь',
+    ]);
+  });
+
+  // prd 3.12.3: progress done/total
+  it('reports progress from 0 to the slide count when saving', async () => {
+    const progress: ExportProgress[] = [];
+
+    await start({ onProgress: (p) => progress.push(p) });
+
+    expect(progress.map((p) => p.done)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(progress.every((p) => p.total === 8)).toBe(true);
+  });
+
+  // prd 3.22.7.4: <TripName> is editable, so it is sanitized for the file system
+  it('sanitizes the trip name when it has forbidden characters', async () => {
+    const step = await start({ tripName: 'Италия: 2024?' });
+
+    expect(step.part.fileName).toBe('Италия_ 2024_.zip');
+    expect((await namesOf(step))[0]).toBe('Италия_ 2024_/00 Итоги поездки/01.jpg');
   });
 
   // prd 3.12.3: cancel → E_CANCELLED
@@ -98,11 +130,7 @@ describe('exportTripToZip', () => {
     const decoder = mockDecoder();
 
     const error = await rejection(
-      exportTripToZip({
-        plan: PLAN,
-        sources: SOURCES,
-        tripName: 'T',
-        renderer: mockRenderer(),
+      start({
         decodeSource: decoder.decode,
         signal: controller.signal,
         onProgress: (p) => {
@@ -112,30 +140,19 @@ describe('exportTripToZip', () => {
     );
 
     expect(isAppError(error) && error.code).toBe('E_CANCELLED');
-    expect(decoder.bitmaps.every((b) => b.width === 0)).toBe(true);
+    expect(allClosed(decoder.bitmaps)).toBe(true);
   });
 
   it('rejects with E_CANCELLED when the signal is aborted before the start', async () => {
     const controller = new AbortController();
     controller.abort();
 
-    const error = await rejection(
-      exportTripToZip({
-        plan: PLAN,
-        sources: SOURCES,
-        tripName: 'T',
-        renderer: mockRenderer(),
-        decodeSource: mockDecoder().decode,
-        signal: controller.signal,
-      }),
-    );
+    const error = await rejection(start({ signal: controller.signal }));
 
     expect(isAppError(error) && error.code).toBe('E_CANCELLED');
   });
-});
 
-// prd 3.12.4: decode/encode failure → E_EXPORT_FAILED
-describe('exportTripToZip failures', () => {
+  // prd 3.12.4: decode failure → E_EXPORT_FAILED
   it('fails with decode_failed and closes every bitmap when a slide cannot be decoded', async () => {
     const renderer = mockRenderer();
     const decoder = mockDecoder({
@@ -145,15 +162,7 @@ describe('exportTripToZip failures', () => {
           : undefined,
     });
 
-    const error = await rejection(
-      exportTripToZip({
-        plan: PLAN,
-        sources: SOURCES,
-        tripName: 'T',
-        renderer,
-        decodeSource: decoder.decode,
-      }),
-    );
+    const error = await rejection(start({ renderer, decodeSource: decoder.decode }));
 
     expect(error).toMatchObject({
       code: 'E_EXPORT_FAILED',
@@ -188,7 +197,7 @@ describe('writeZip', () => {
     });
   });
 
-  // prd 3.17.2: originals are copied unchanged — their modification time too
+  // a File entry keeps its modification time (writer contract)
   it('stores the modification time of a File entry', async () => {
     const time = new Date(2020, 4, 17, 10, 30, 20);
     const file = new File(['x'], 'IMG_1.jpg', { lastModified: time.getTime() });
@@ -234,42 +243,16 @@ describe('writeZip', () => {
   });
 });
 
-// --- ZIP parts (prd 3.17.2) ----------------------------------------------------------------------
+// --- ZIP parts (prd 3.22.7.5) --------------------------------------------------------------------
 
-/** c1: 1 slide `jpeg:a1` (7 B); originals a1 a2 a3 | n1 n2 v1, 8 B each (`photo:xx` / `video:v1`). */
-const PARTS_PLAN = makePlan([
-  { id: 'c1', title: 'Рим', photos: ['a1', 'a2', 'a3'], slides: ['a1'] },
-  { id: 'c2', title: 'Неаполь', photos: ['n1', 'n2'], videos: ['v1'] },
-]);
+/**
+ * Limit of 4 estimated slides: summary (2) + Рим (3) = 5 > 4 → part 1 = summary; part 2 = Рим (3);
+ * Неаполь (3) would make 6 > 4 → part 3 = Неаполь.
+ */
+const SMALL_PART_BYTES = 4 * SLIDE_ESTIMATE_BYTES;
 
-function partsSources(overrides: Record<string, ExportSource> = {}): Map<string, ExportSource> {
-  const map = new Map(['a1', 'a2', 'a3', 'n1', 'n2'].map((id) => [id, fakePhoto(id)]));
-  map.set('v1', fakeVideo('v1'));
-  for (const [id, source] of Object.entries(overrides)) map.set(id, source);
-  return map;
-}
-
-/** Limit 24 B: part 1 = slide 7 + a1 + a2 = 23; part 2 = a3 n1 n2 = 24 (exactly); part 3 = v1. */
-const SMALL_PART_BYTES = 24;
-
-function startParts(
-  renderer = mockRenderer(),
-  extra: Partial<Parameters<typeof startZipExport>[0]> = {},
-): Promise<ZipPartStep> {
-  return startZipExport({
-    plan: PARTS_PLAN,
-    sources: partsSources(),
-    tripName: 'Trip',
-    renderer,
-    decodeSource: mockDecoder().decode,
-    originals: { includeVideos: true },
-    maxPartBytes: SMALL_PART_BYTES,
-    ...extra,
-  });
-}
-
-async function namesOf(step: ZipPartStep): Promise<string[]> {
-  return readZip(await bytesOf(step.part.blob)).map((e) => e.name);
+function startParts(extra: Partial<ZipExportOptions> = {}): Promise<ZipPartStep> {
+  return start({ tripName: 'Trip', maxPartBytes: SMALL_PART_BYTES, ...extra });
 }
 
 /** Builds the next part; fails the test when there is none. */
@@ -278,86 +261,76 @@ function nextOf(step: ZipPartStep): NonNullable<ZipPartStep['next']> {
   return step.next;
 }
 
-describe('startZipExport', () => {
-  // prd 3.17.2: part 1 = all slides, then originals while they fit
-  it('puts the slides and the first originals into part 1 when the archive is split', async () => {
-    const step = await startParts();
-
-    expect(await namesOf(step)).toEqual([
-      'Trip/carousels/01_Рим/01.jpg',
-      'Trip/originals/01_Рим/a1',
-      'Trip/originals/01_Рим/a2',
-    ]);
-    expect(step.part).toMatchObject({
-      fileName: 'Trip — часть 1.zip',
-      fileCount: 3,
-      index: 1,
-      partCount: 3,
-    });
-  });
-
-  // prd 3.17.2: standalone parts with the same root folder, originals chapter by chapter
-  it('builds the remaining originals into later parts with the same root folder', async () => {
+describe('startZipExport (parts)', () => {
+  // prd 3.22.7.5: split at carousel boundaries, never inside a carousel
+  it('puts whole carousels into each part when the archive is split', async () => {
     const first = await startParts();
 
     const second = await nextOf(first)();
     const third = await nextOf(second)();
 
+    expect(await namesOf(first)).toEqual([
+      'Trip/00 Итоги поездки/01.jpg',
+      'Trip/00 Итоги поездки/02.jpg',
+    ]);
     expect(await namesOf(second)).toEqual([
-      'Trip/originals/01_Рим/a3',
-      'Trip/originals/02_Неаполь/n1',
-      'Trip/originals/02_Неаполь/n2',
+      'Trip/01 Рим/01.jpg',
+      'Trip/01 Рим/02.jpg',
+      'Trip/01 Рим/03.jpg',
     ]);
-    expect(await namesOf(third)).toEqual(['Trip/originals/02_Неаполь/v1']);
-    expect([second.part.fileName, third.part.fileName]).toEqual([
-      'Trip — часть 2.zip',
-      'Trip — часть 3.zip',
+    expect(await namesOf(third)).toEqual([
+      'Trip/02 Неаполь/01.jpg',
+      'Trip/02 Неаполь/02.jpg',
+      'Trip/02 Неаполь/03.jpg',
     ]);
-    expect([second.part.index, third.part.index, third.part.partCount]).toEqual([2, 3, 3]);
     expect(third.next).toBeNull();
   });
 
-  // prd 3.17.2 / 3.12.2: originals copied byte for byte, stored
-  it('copies the originals byte for byte when they are put into the ZIP', async () => {
-    const sources = partsSources();
+  // prd 3.17.2: several parts → <TripName> — часть {k}.zip, part count known from part 1
+  it('names and numbers every part when the archive is split', async () => {
+    const first = await startParts();
 
-    const step = await startParts(mockRenderer(), { sources, maxPartBytes: 1024 });
+    const second = await nextOf(first)();
 
-    const entries = readZip(await bytesOf(step.part.blob));
-    const a2 = entries.find((e) => e.name === 'Trip/originals/01_Рим/a2');
-    const source = sources.get('a2')?.file as File;
-    expect(a2?.data).toEqual(await bytesOf(source));
-    expect(entries.every((e) => e.method === 0 && e.crcOk)).toBe(true);
-  });
-
-  // prd 3.17.2: one part → <TripName>.zip
-  it('names the archive <TripName>.zip and has no next part when everything fits', async () => {
-    const step = await startParts(mockRenderer(), { maxPartBytes: 1024 });
-
-    expect(step.part).toMatchObject({ fileName: 'Trip.zip', fileCount: 7, partCount: 1 });
-    expect(step.next).toBeNull();
-  });
-
-  // prd 2.4: «вместе с видео» off → no videos
-  it('leaves the videos out when includeVideos is off', async () => {
-    const step = await startParts(mockRenderer(), {
-      originals: { includeVideos: false },
-      maxPartBytes: 1024,
+    expect(first.part).toMatchObject({
+      fileName: 'Trip — часть 1.zip',
+      fileCount: 2,
+      index: 1,
+      partCount: 3,
     });
-
-    expect(await namesOf(step)).not.toContain('Trip/originals/02_Неаполь/v1');
-    expect(step.part.fileCount).toBe(6);
+    expect(second.part).toMatchObject({ fileName: 'Trip — часть 2.zip', index: 2, partCount: 3 });
   });
 
-  // prd 3.17.2: progress counts the files of the current part
-  it('reports progress of the current part when building parts 1 and 2', async () => {
-    const first: ExportProgress[] = [];
+  // prd 3.22.7.5: a single carousel larger than the limit gets its own part
+  it('gives a carousel larger than the limit a part of its own', async () => {
+    const first = await startParts({ maxPartBytes: SLIDE_ESTIMATE_BYTES });
+
+    const second = await nextOf(first)();
+
+    expect(first.part.fileCount).toBe(2);
+    expect(second.part.fileCount).toBe(3);
+    expect(second.part.partCount).toBe(3);
+  });
+
+  // prd 3.17.2 flow: each part renders only its own carousels, on demand
+  it('renders only the carousels of the part being built', async () => {
+    const renderer = mockRenderer();
+    const first = await startParts({ renderer });
+    const afterFirst = renderer.calls.length;
+
+    await nextOf(first)();
+
+    expect(afterFirst).toBe(2);
+    expect(renderer.calls.slice(2).map((c) => c.slide.itemId)).toEqual(['a1', 'a2', 'a3']);
+  });
+
+  // prd 3.17.2: progress counts the slides of the current part
+  it('reports progress of the current part when building part 2', async () => {
     const second: ExportProgress[] = [];
+    const first = await startParts();
 
-    const step = await startParts(mockRenderer(), { onProgress: (p) => first.push(p) });
-    await nextOf(step)({ onProgress: (p) => second.push(p) });
+    await nextOf(first)({ onProgress: (p) => second.push(p) });
 
-    expect(first.at(-1)).toEqual({ done: 3, total: 3 });
     expect(second.map((p) => [p.done, p.total])).toEqual([
       [0, 3],
       [1, 3],
@@ -366,20 +339,10 @@ describe('startZipExport', () => {
     ]);
   });
 
-  // prd 3.17.2: only part 1 renders slides
-  it('does not render again when building later parts', async () => {
-    const renderer = mockRenderer();
-    const step = await startParts(renderer);
-
-    await nextOf(step)();
-
-    expect(renderer.calls).toHaveLength(1);
-  });
-
   // prd 3.17.2: cancel stops the current part → E_CANCELLED; the same part can be built again
   it('rejects with E_CANCELLED when part 2 is cancelled and rebuilds it on the next call', async () => {
-    const step = await startParts();
-    const next = nextOf(step);
+    const first = await startParts();
+    const next = nextOf(first);
     const controller = new AbortController();
 
     const error = await rejection(
@@ -393,28 +356,25 @@ describe('startZipExport', () => {
     const retry = await next();
 
     expect(isAppError(error) && error.code).toBe('E_CANCELLED');
-    expect(retry.part.fileCount).toBe(3);
+    expect(await namesOf(retry)).toEqual([
+      'Trip/01 Рим/01.jpg',
+      'Trip/01 Рим/02.jpg',
+      'Trip/01 Рим/03.jpg',
+    ]);
   });
 
-  // prd 3.12.4: an unreadable original → E_EXPORT_FAILED with its path
-  it('fails with source_unreadable and the path when an original of part 2 cannot be read', async () => {
-    const broken = {
-      name: 'n2',
-      size: 8,
-      type: '',
-      stream: () =>
-        new ReadableStream({
-          start: (c) => c.error(new DOMException('changed', 'NotReadableError')),
-        }),
-    } as unknown as File;
-    const sources = partsSources({ n2: { ...fakePhoto('n2'), file: broken } });
-    const step = await startParts(mockRenderer(), { sources });
+  // prd 3.12.4: a slide of part 2 that cannot be decoded → E_EXPORT_FAILED
+  it('fails with decode_failed when a slide of part 2 cannot be decoded', async () => {
+    const decoder = mockDecoder({
+      fail: (itemId) => (itemId === 'a3' ? new AppError('E_DECODE_FAILED', 'bad') : undefined),
+    });
+    const first = await startParts({ decodeSource: decoder.decode });
 
-    const error = await rejection(nextOf(step)());
+    const error = await rejection(nextOf(first)());
 
     expect(error).toMatchObject({
       code: 'E_EXPORT_FAILED',
-      details: { reason: 'source_unreadable', path: 'originals/02_Неаполь/n2' },
+      details: { reason: 'decode_failed', itemId: 'a3', path: '01 Рим/03.jpg' },
     });
   });
 });

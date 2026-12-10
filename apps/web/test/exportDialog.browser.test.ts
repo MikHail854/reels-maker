@@ -1,7 +1,7 @@
 /**
- * Export dialog and outcome for originals in the ZIP (prd 3.17.2): the originals toggles are
- * offered for the ZIP target too, the summary shows the originals size and the part estimate, and
- * a split ZIP offers «Скачать часть {k+1}» after each part (also again after a cancelled part).
+ * Interim save dialog (until Task 64) and the ZIP part outcome: no originals toggles (prd
+ * 3.22.7.5), the summary shows the part estimate, and a split ZIP offers «Скачать часть {k+1}»
+ * after each part (also again after a cancelled part; flow of prd 3.17.2).
  */
 import { AppError } from '@trip-pack/core';
 import { act, createElement } from 'react';
@@ -15,8 +15,6 @@ import type { ExportChoice, ExportSummary } from '../src/export/summary';
 import { ExportOutcome, type ExportOutcomeProps } from '../src/screens/Export';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const GIB = 1024 ** 3;
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -41,10 +39,9 @@ const SUMMARY: ExportSummary = {
   carousels: 3,
   slides: 20,
   skippedCarousels: 0,
-  originals: 400,
-  originalsBytes: 2.5 * GIB,
+  estimatedBytes: 30 * 1024 ** 2,
   zipParts: 3,
-  files: 420,
+  files: 20,
 };
 
 function dialog(choice: ExportChoice, summary: ExportSummary = SUMMARY) {
@@ -103,49 +100,31 @@ afterEach(() => {
 });
 
 describe('ExportDialog', () => {
-  // prd 3.17.2: the originals toggle (+ videos) is available for the ZIP target, default on
-  it('offers the originals and videos toggles when the target is a ZIP', () => {
-    const { el, onChoice } = dialog({ target: 'zip', originals: true, includeVideos: true });
-    const originals = byTestId(el, 'export-originals') as HTMLInputElement;
+  // prd 3.22.7.5: the originals toggles are dropped
+  it('offers no originals or videos toggles', () => {
+    const { el } = dialog({ target: 'zip' });
 
-    act(() => {
-      originals.click();
-    });
-
-    expect(originals.checked).toBe(true);
-    expect((byTestId(el, 'export-videos') as HTMLInputElement).checked).toBe(true);
-    expect(onChoice).toHaveBeenCalledWith({ target: 'zip', originals: false, includeVideos: true });
+    expect(byTestId(el, 'export-originals')).toBeNull();
+    expect(byTestId(el, 'export-videos')).toBeNull();
+    expect(byTestId(el, 'export-summary-originals')).toBeNull();
   });
 
-  // prd 3.17.2: total size of the originals and «Частей архива (по 1 ГБ): ≈ {n}»
-  it('shows the originals size and the part estimate when the ZIP needs several parts', () => {
-    const { el } = dialog({ target: 'zip', originals: true, includeVideos: true });
+  // prd 3.22.7.2: slides and their size estimate; prd 3.22.7.5: parts
+  it('shows the slide count, the estimate and the part count when the ZIP needs several parts', () => {
+    const { el } = dialog({ target: 'zip' });
+    const slides = byTestId(el, 'export-summary-slides');
 
-    expect(byTestId(el, 'export-summary-originals')?.textContent).toBe(
-      t('export.summary.originals', { n: 400, size: '2,5 ГБ' }),
-    );
+    expect(slides?.dataset['count']).toBe('20');
+    expect(slides?.dataset['bytes']).toBe(String(30 * 1024 ** 2));
     expect(byTestId(el, 'export-summary-parts')?.textContent).toBe(
       t('export.summary.parts', { n: 3 }),
     );
   });
 
   it('hides the part estimate when everything fits into one part', () => {
-    const { el } = dialog(
-      { target: 'zip', originals: true, includeVideos: true },
-      { ...SUMMARY, originalsBytes: 300 * 1024 ** 2, zipParts: 1 },
-    );
+    const { el } = dialog({ target: 'zip' }, { ...SUMMARY, zipParts: 1 });
 
     expect(byTestId(el, 'export-summary-parts')).toBeNull();
-    expect(byTestId(el, 'export-summary-originals')?.textContent).toContain('300 МБ');
-  });
-
-  // prd 3.17.2: privacy text
-  it('shows the privacy text about slides and unchanged originals', () => {
-    const { el } = dialog({ target: 'zip', originals: true, includeVideos: true });
-
-    expect(el.textContent).toContain(
-      'Всё сохраняется только на этом устройстве. В слайдах каруселей нет метаданных и геолокации; оригиналы копируются без изменений, со всеми их данными.',
-    );
   });
 });
 

@@ -2,15 +2,13 @@ import { parseTripPlan } from '@trip-pack/core';
 import { describe, expect, it } from 'vitest';
 
 import {
-  chapterFolderName,
+  carouselFolderName,
   defaultTripName,
   nameKey,
   numberWidth,
-  sanitizeFileName,
   sanitizeName,
   sanitizeTripName,
   slideFileName,
-  summaryFolderName,
   uniqueName,
   withSuffix,
 } from '../src/naming';
@@ -84,6 +82,7 @@ describe('sanitizeName', () => {
     const name = sanitizeName('😀'.repeat(10), 5);
 
     expect(name).toBe('😀'.repeat(5));
+    expect(name).not.toMatch(LONE_SURROGATE);
   });
 
   it('strips a trailing space when the truncation lands on it', () => {
@@ -111,47 +110,13 @@ describe('default length caps', () => {
     expect(Array.from(sanitizeTripName('t'.repeat(100)))).toHaveLength(60);
   });
 
-  it('caps file names at 100 code points and keeps the extension', () => {
-    const file = sanitizeFileName(`${'f'.repeat(200)}.jpeg`);
-
-    expect(Array.from(file)).toHaveLength(100);
-    expect(file.endsWith('.jpeg')).toBe(true);
-  });
-
-  it('keeps the worst-case originals path under 230 characters', () => {
+  it('keeps the worst-case slide path under 130 characters', () => {
+    // prd 3.22.7.3: <TripName (nnnn)>/<NNN title>/<NNN>.jpg, no carousels/ or originals/ level
     const trip = `${sanitizeTripName('t'.repeat(100))} (9999)`;
-    const folder = chapterFolderName(999, 'ж'.repeat(100), numberWidth(999));
-    const file = withSuffix(sanitizeFileName(`${'f'.repeat(200)}.jpeg`), 99, 'file');
+    const folder = carouselFolderName('999', 'ж'.repeat(100));
+    const file = slideFileName(99, 100);
 
-    expect([trip, 'originals', folder, file].join('/').length).toBeLessThan(260 - 30);
-  });
-});
-
-// prd 2.4: original file names in originals/NN_<title>/<fileName>
-describe('sanitizeFileName', () => {
-  it('keeps the extension when the base is truncated', () => {
-    const name = sanitizeFileName(`${'x'.repeat(200)}.HEIC`, 20);
-
-    expect(name).toBe(`${'x'.repeat(15)}.HEIC`);
-  });
-
-  it('sanitizes the base name when it contains forbidden characters', () => {
-    expect(sanitizeFileName('a:b.jpg')).toBe('a_b.jpg');
-  });
-
-  it('sanitizes the extension when it contains forbidden characters', () => {
-    expect(sanitizeFileName('a.j:g')).toBe('a.j_g');
-  });
-
-  it('makes a dot-only name visible when the file name is just an extension', () => {
-    expect(sanitizeFileName('.jpg')).toBe('_jpg');
-  });
-
-  it('does not split a surrogate pair when the cut lands inside one', () => {
-    const name = sanitizeFileName('ab😀😀.jpg', 7);
-
-    expect(name).toBe('ab😀.jpg');
-    expect(name).not.toMatch(LONE_SURROGATE);
+    expect([trip, folder, file].join('/').length).toBeLessThanOrEqual(120);
   });
 });
 
@@ -184,9 +149,17 @@ describe('uniqueName', () => {
 });
 
 describe('folder and file names', () => {
-  // prd 2.4: carousels/NN_<chapter-title>/NN.jpg, 01 = cover; summary → 00_Итоги поездки
-  it('numbers chapter folders with two digits when there are fewer than 100 chapters', () => {
-    expect(chapterFolderName(3, 'Рим: Колизей', numberWidth(12))).toBe('03_Рим_ Колизей');
+  // prd 3.22.7.3: <NN title>/NN.jpg, 01 = cover; NN comes zero-padded from core publicationOrder
+  it('joins the publication number and the sanitized title with a space', () => {
+    expect(carouselFolderName('03', 'Рим: Колизей')).toBe('03 Рим_ Колизей');
+  });
+
+  it('keeps a three-digit publication number as given', () => {
+    expect(carouselFolderName('007', 'A')).toBe('007 A');
+  });
+
+  it('names the summary folder 00 Итоги поездки', () => {
+    expect(carouselFolderName('00', 'Итоги поездки')).toBe('00 Итоги поездки');
   });
 
   it('uses two digits when there are exactly 99 entries', () => {
@@ -197,12 +170,8 @@ describe('folder and file names', () => {
     expect(numberWidth(100)).toBe(3);
   });
 
-  it('widens the number when there are 100 or more chapters', () => {
-    expect(chapterFolderName(7, 'A', numberWidth(120))).toBe('007_A');
-  });
-
-  it('names the summary folder 00_Итоги поездки', () => {
-    expect(summaryFolderName(2)).toBe('00_Итоги поездки');
+  it('names slide 100 of a 100-slide carousel 100.jpg', () => {
+    expect(slideFileName(99, 100)).toBe('100.jpg');
   });
 
   it('names the cover 01.jpg when it is the first slide', () => {

@@ -6,21 +6,24 @@ import {
   type CarouselJob,
   type RenderCarouselsOptions,
   countSlides,
-  listCarousels,
+  estimateSlidesBytes,
   renderCarousels,
 } from '../src/exportCarousels';
-import { listOriginals } from '../src/exportOriginals';
 import type { ExportSources } from '../src/sources';
 import {
   allClosed,
   fakePhoto,
   fakeVideo,
+  jobsOf,
   makePlan,
   mockDecoder,
   mockRenderer,
+  overridesWith,
   rejection,
   textOf,
 } from './helpers';
+
+const MIB = 1024 ** 2;
 
 const PLAN = makePlan(
   [
@@ -59,7 +62,7 @@ const TOTAL_SLIDES = 8; // summary 2 + Рим 3 + Неаполь 3
 
 function run(
   options: Partial<RenderCarouselsOptions> & Pick<RenderCarouselsOptions, 'renderer'>,
-  jobs: ReadonlyArray<CarouselJob> = listCarousels(PLAN),
+  jobs: ReadonlyArray<CarouselJob> = jobsOf(PLAN),
 ): Promise<ExportEntry[]> {
   return collect(
     renderCarousels(jobs, {
@@ -72,45 +75,112 @@ function run(
   );
 }
 
-describe('listCarousels', () => {
-  // prd 2.4: summary → 00_Итоги поездки; chapters → NN_<title>
-  it('puts the summary first and numbers chapters by plan position when carousels exist', () => {
-    const jobs = listCarousels(PLAN);
+/** Jobs of PLAN without the carousels with the given keys (excluded from saving). */
+function jobsWithout(...keys: string[]): CarouselJob[] {
+  return jobsOf(
+    PLAN,
+    overridesWith(Object.fromEntries(keys.map((k) => [k, { excludedFromExport: true }]))),
+  );
+}
 
-    expect(jobs.map((j) => [j.key, j.folder])).toEqual([
-      ['summary', '00_Итоги поездки'],
-      ['c1', '01_Рим'],
-      ['c3', '03_Неаполь'],
+describe('listCarousels', () => {
+  // prd 3.22.7.3: <NN title>, NN = publication number (summary 00), title = full chapter title
+  it('names folders by publication number and full title when carousels exist', () => {
+    const jobs = jobsOf(PLAN);
+
+    expect(jobs.map((j) => [j.key, j.number, j.title, j.folder])).toEqual([
+      ['summary', '00', 'Итоги поездки', '00 Итоги поездки'],
+      ['c1', '01', 'Рим', '01 Рим'],
+      ['c3', '02', 'Неаполь', '02 Неаполь'],
     ]);
   });
 
   // prd 3.12.3: progress total = number of slide files
   it('counts every slide of every listed carousel', () => {
-    expect(countSlides(listCarousels(PLAN))).toBe(TOTAL_SLIDES);
+    expect(countSlides(jobsOf(PLAN))).toBe(TOTAL_SLIDES);
   });
 
-  // prd 3.11.2: a carousel excluded from export is skipped
-  it('skips carousels when their key is in the skip set', () => {
-    const jobs = listCarousels(PLAN, new Set(['summary', 'c3']));
+  // prd 3.22.7.3: excluded-from-save carousels are skipped; the numbers close the gap
+  it('skips carousels excluded from saving and renumbers the rest', () => {
+    const jobs = jobsWithout('summary', 'c1');
 
-    expect(jobs.map((j) => j.key)).toEqual(['c1']);
+    expect(jobs.map((j) => j.folder)).toEqual(['01 Неаполь']);
+  });
+
+  // prd 3.22.7.3 / 3.22.6.7: a title override names the folder
+  it('uses the title override when the carousel was renamed', () => {
+    const jobs = jobsOf(
+      PLAN,
+      overridesWith({ c1: { title: 'Вечный город' }, summary: { title: 'Италия' } }),
+    );
+
+    expect(jobs.map((j) => j.folder)).toEqual(['00 Италия', '01 Вечный город', '02 Неаполь']);
+  });
+
+  // prd 3.22.7.3: name sanitising as before
+  it('sanitizes the title part of the folder name when it has forbidden characters', () => {
+    const jobs = jobsOf(PLAN, overridesWith({ c1: { title: 'Рим: день/ночь?' } }));
+
+    expect(jobs[1]?.folder).toBe('01 Рим_ день_ночь_');
+  });
+
+  // prd 3.22.6.6: numbers follow the publication order within a day group
+  it('numbers carousels in the effective publication order when carouselOrder reorders a day', () => {
+    const plan = makePlan([
+      { id: 'c1', title: 'Утро', photos: ['a1'], slides: ['a1'] },
+      { id: 'c2', title: 'Вечер', photos: ['b1'], slides: ['b1'] },
+    ]);
+    const sameDay = {
+      ...plan,
+      chapters: plan.chapters.map((c) => ({ ...c, dateFrom: plan.chapters[0]?.dateFrom ?? 0 })),
+    };
+
+    const jobs = jobsOf(sameDay, overridesWith({}, ['c2', 'c1']));
+
+    expect(jobs.map((j) => j.folder)).toEqual(['01 Вечер', '02 Утро']);
+  });
+
+  // prd 3.22.6.6: 100+ carousels widen every number, the summary included
+  it('pads numbers to three digits when there are 100 or more carousels', () => {
+    const chapters = Array.from({ length: 100 }, (_, i) => ({
+      id: `c${String(i)}`,
+      title: `Глава ${String(i)}`,
+      photos: [`p${String(i)}`],
+      slides: [`p${String(i)}`],
+    }));
+    const plan = makePlan(chapters, { summarySlides: ['p0'] });
+
+    const folders = jobsOf(plan).map((j) => j.folder);
+
+    expect([folders[0], folders[1], folders[100]]).toEqual([
+      '000 Итоги поездки',
+      '001 Глава 0',
+      '100 Глава 99',
+    ]);
+  });
+});
+
+describe('estimateSlidesBytes', () => {
+  // prd 3.22.7.2: estimate s × 1.5 MiB
+  it('estimates 1.5 MiB per slide', () => {
+    expect(estimateSlidesBytes(10)).toBe(15 * MIB);
   });
 });
 
 describe('renderCarousels', () => {
-  // prd 2.4 / 3.12.1: NN.jpg in slide order, 01 = cover
+  // prd 3.22.7.3: <NN title>/NN.jpg in slide order, 01 = cover; no carousels/ level
   it('yields one JPEG per slide in carousel order when rendering succeeds', async () => {
     const entries = await run({ renderer: mockRenderer() });
 
     expect(entries.map((e) => e.path.join('/'))).toEqual([
-      'carousels/00_Итоги поездки/01.jpg',
-      'carousels/00_Итоги поездки/02.jpg',
-      'carousels/01_Рим/01.jpg',
-      'carousels/01_Рим/02.jpg',
-      'carousels/01_Рим/03.jpg',
-      'carousels/03_Неаполь/01.jpg',
-      'carousels/03_Неаполь/02.jpg',
-      'carousels/03_Неаполь/03.jpg',
+      '00 Итоги поездки/01.jpg',
+      '00 Итоги поездки/02.jpg',
+      '01 Рим/01.jpg',
+      '01 Рим/02.jpg',
+      '01 Рим/03.jpg',
+      '02 Неаполь/01.jpg',
+      '02 Неаполь/02.jpg',
+      '02 Неаполь/03.jpg',
     ]);
   });
 
@@ -125,7 +195,7 @@ describe('renderCarousels', () => {
   it('renders every slide at the size of its source with the trip look', async () => {
     const renderer = mockRenderer();
 
-    await run({ renderer, look: 'warm' }, listCarousels(PLAN, new Set(['summary', 'c3'])));
+    await run({ renderer, look: 'warm' }, jobsWithout('summary', 'c3'));
 
     expect(renderer.calls.map((c) => [c.size, c.look])).toEqual(
       Array(3).fill([{ widthPx: 2160, heightPx: 2700 }, 'warm']),
@@ -141,7 +211,7 @@ describe('renderCarousels', () => {
       ['n1', fakePhoto('n1.jpg', 1500, 1000)],
     ]);
 
-    await run({ renderer, sources }, listCarousels(PLAN, new Set(['c1', 'c3'])));
+    await run({ renderer, sources }, jobsWithout('c1', 'c3'));
 
     expect(renderer.calls.map((c) => c.size)).toEqual([
       { widthPx: 1080, heightPx: 1350 },
@@ -162,7 +232,7 @@ describe('renderCarousels', () => {
       format,
     });
 
-    await run({ renderer }, listCarousels(plan));
+    await run({ renderer }, jobsOf(plan));
 
     expect(renderer.calls.map((c) => c.size)).toEqual([size]);
   });
@@ -181,7 +251,7 @@ describe('renderCarousels', () => {
       ['a2', fakePhoto('a2.jpg', 1000, 4000)],
     ]);
 
-    await run({ renderer, sources }, listCarousels(plan));
+    await run({ renderer, sources }, jobsOf(plan));
 
     expect(renderer.calls.map((c) => c.size)).toEqual([
       { widthPx: 2160, heightPx: 1620 },
@@ -199,7 +269,7 @@ describe('renderCarousels', () => {
       { summarySlides: ['a1', 'n1'], format: '1:1' },
     );
 
-    expect(listCarousels(plan).map((j) => j.format)).toEqual(['1:1', '1:1', '1:1']);
+    expect(jobsOf(plan).map((j) => j.format)).toEqual(['1:1', '1:1', '1:1']);
   });
 
   // prd 3.17.1: decode size follows the output size (crop 1 × 0.9375 of 3000×4000 → output
@@ -219,7 +289,7 @@ describe('renderCarousels', () => {
 
     await run(
       { renderer: mockRenderer(), decodeSource: decoder.decode, sources },
-      listCarousels(PLAN, new Set(['c1', 'c3'])).map((j) => ({
+      jobsWithout('c1', 'c3').map((j) => ({
         ...j,
         slides: j.slides.slice(0, 1),
       })),
@@ -291,7 +361,7 @@ describe('renderCarousels', () => {
 
     expect(error).toMatchObject({
       code: 'E_EXPORT_FAILED',
-      details: { reason: 'decode_failed', itemId: 'n1', path: 'carousels/00_Итоги поездки/02.jpg' },
+      details: { reason: 'decode_failed', itemId: 'n1', path: '00 Итоги поездки/02.jpg' },
     });
     expect(allClosed(decoder.bitmaps)).toBe(true);
     expect(renderer.inFlight()).toBe(0);
@@ -340,51 +410,5 @@ describe('renderCarousels', () => {
     expect(isAppError(error) && error.code).toBe('E_CANCELLED');
     expect(allClosed(decoder.bitmaps)).toBe(true);
     expect(renderer.calls.length).toBeLessThan(TOTAL_SLIDES);
-  });
-});
-
-describe('listOriginals', () => {
-  // prd 2.4 / 3.12.2: originals/NN_<title>/<fileName>, kept photos + videos, collisions " (2)"
-  it('lists kept photos and videos by chapter with collision suffixes when videos are on', () => {
-    const entries = listOriginals(PLAN, SOURCES);
-
-    expect(entries.map((e) => e.path.join('/'))).toEqual([
-      'originals/01_Рим/IMG_1.jpg',
-      'originals/01_Рим/IMG_2.jpg',
-      'originals/01_Рим/img_1 (2).JPG',
-      'originals/01_Рим/IMG_1 (3).jpg',
-      'originals/02_Дорога/b.jpg',
-      'originals/03_Неаполь/n1.heic',
-      'originals/03_Неаполь/n2.jpg',
-      'originals/03_Неаполь/n3.jpg',
-    ]);
-    expect(entries[0]?.data).toBe(SOURCES.get('a1')?.file); // the original File, not a copy
-  });
-
-  // prd 2.4: videos toggle
-  it('leaves videos out when includeVideos is false', () => {
-    const entries = listOriginals(PLAN, SOURCES, { includeVideos: false });
-
-    expect(entries.some((e) => e.data === SOURCES.get('v1')?.file)).toBe(false);
-    expect(entries).toHaveLength(7);
-  });
-
-  // prd 3.12.2: excluded items are not copied
-  it('never lists excluded items', () => {
-    const entries = listOriginals(PLAN, SOURCES);
-
-    expect(entries.some((e) => e.data === SOURCES.get('x1')?.file)).toBe(false);
-  });
-
-  // prd §4 E_INTERNAL: inconsistent input
-  it('throws E_INTERNAL when a kept item has no source', () => {
-    let error: unknown;
-    try {
-      listOriginals(PLAN, new Map());
-    } catch (e) {
-      error = e;
-    }
-
-    expect(isAppError(error) && error.code).toBe('E_INTERNAL');
   });
 });
