@@ -791,6 +791,68 @@ and picks the source (or neither). Spike code only (`spikes/captions-ai/`, `tool
     numbers; save-all ZIP layout per 7.3 with no `originals/`; caption copy puts text on the clipboard; axe check without
     serious violations on Pick, Processing, Review (both themes), Excluded, dialogs. Owner eye-check gate on desktop and phone.
 
+### 3.24 Undo/redo, browser downloads, download progress (MVP-1.9, owner 2026-12-10)
+Owner request: undo the last action (several steps); saves go through the browser's own downloads (so the browser's
+downloads menu offers «Открыть» / «Показать в папке»); a visible «Скачивание» state with a progress bar. Owner decision:
+a single carousel is downloaded as **one ZIP**.
+
+1. **Edit history (undo/redo).**
+   1. A history step = one committed change of the review state: `PlanOverrides` (any `setOverrides`: strip remove/move,
+      editor edits, add photos, cover, crop/fit, rename, «Не сохранять», carousel reorder, caption edit / «Другой вариант»,
+      Excluded «Вернуть») **or** a rebuild-only settings change (`format`, `look`, `carouselSize`, `seed` — Apply in the trip
+      settings popover, «Подобрать другие кадры», the «Формат» selector). A step stores the full previous
+      `{ overrides, settings }` snapshot (both are small immutable objects; no diffs).
+   2. Not recorded: a change that only touches `tripName`; a no-op (`next === current`, or settings equal); a date-range change
+      (re-ingest, 3.21) — it **clears** the history. The history is also cleared by a new trip run, `cancel`, `reset` and
+      any new session. Session-only: never persisted, gone after a page reload.
+   3. Depth: `HISTORY_LIMIT = 50` undo steps (oldest dropped). A new step clears the redo stack.
+   4. `undo()`: pushes the current snapshot to redo, restores the previous one: overrides via the same path as
+      `setOverrides` (applied + saved in the background, 3.9.2); when the settings differ, the plan is rebuilt with them
+      (as `changeSettings`, overrides kept). `redo()` is symmetric. Undo/redo of a step never creates a new step.
+      A restore that fails (`withOverrides`/rebuild throws) → the usual `fail` path; the history is cleared.
+   5. Store exposes `canUndo`, `canRedo` (booleans in state) and `undo()`, `redo()`. Both are no-ops (and the controls
+      disabled) while a save runs (`exporting`) or no session exists.
+   6. **UI.** Review and Excluded headers: two icon buttons «Отменить» (↶) and «Повторить» (↷), labels as `aria-label` +
+      `title` with the shortcut («Отменить (Ctrl+Z)», «Повторить (Ctrl+Shift+Z)»; ⌘ on macOS), disabled when not possible.
+      On phones (< 1024 px) the same two buttons sit in the header next to «Сохранить все» (44 px targets).
+      Keyboard (document level, Review and Excluded screens): Ctrl/⌘+Z = undo; Ctrl/⌘+Shift+Z and Ctrl+Y = redo;
+      ignored when the focus is in an `input`, `textarea` or `contenteditable` (native text undo wins) and while a
+      dialog/popover/drawer/viewer is open. After undo/redo a polite live region announces «Действие отменено» /
+      «Действие повторено». Focus stays where it was (the restored element may not exist; no focus jump).
+   7. **Strip toast (supersedes 3.22.13.3 «Вернуть» semantics).** The «Кадр убран» toast stays (5 s, countdown). Its
+      «Вернуть» calls `undo()` when the removal is still the latest history step; otherwise (other edits after it) it falls
+      back to `restoreCarousel` (recorded as a new step). Focus after «Вернуть» as in 3.22.13.3.
+2. **Browser downloads as the default save (supersedes the target choice of 3.22.7.1–7.2).**
+   1. Per carousel «Сохранить»: coarse pointer + Web Share with files → the two-step share of 3.22.7.1 (unchanged, phones);
+      **otherwise always** a ZIP `<NN title>.zip` (stored, `<NN>.jpg` inside, slide order) handed to the browser download
+      (`<a download>`, object URL). The folder picker is no longer used for a single carousel.
+   2. The download starts automatically when the ZIP is built. Because the build outlasts the click's user activation,
+      a browser may ask once to allow automatic downloads or block it silently; so after the download is started the row
+      shows for **60 s** a link button «Скачать снова» (same blob; the object URL is revoked and the blob released after
+      60 s, on the next save, on leaving the group, or on reset). Toast: «Архив «{name}» скачан — он в загрузках браузера».
+   3. «Сохранить все»: the primary action is **«Скачать архив»** everywhere (ZIP, parts > 1 GiB as in 3.22.7.5).
+      When `showDirectoryPicker` exists, a secondary (ghost) button «Сохранить в папку…» keeps the folder flow of
+      3.22.7.2–7.3 unchanged. The dialog note says «В архиве будет по папке на каждую карусель…» for the ZIP wording.
+   4. `saveTarget.ts`: `carouselSaveTarget` → `'share' | 'zip'`; save-all target is chosen by the clicked button.
+3. **Download progress.**
+   1. Per carousel while running: the row header shows «Скачивание… {i} из {k}» (slides rendered / total; before the
+      first count «Скачивание…») and «Отменить»; under the header a 4 px progress bar across the row width
+      (`role="progressbar"`, `aria-valuemin 0`, `aria-valuemax k`, `aria-valuenow i`, label «Ход скачивания»), color = text
+      color on the `line` track, width transition ≤ 200 ms. ZIP finalising after the last slide shows the bar full and
+      «Скачивание… {k} из {k}». Phones: the bar is shown the same way; the text is shortened to «{i}/{k}» next to the icon.
+      The share path keeps the same bar with «Готовим {i} из {k}» (nothing is downloaded there).
+   2. Save-all dialog (existing bar): text for the ZIP flow «Скачивание: {done} из {total}» («Часть {k} из {n}: скачивание
+      {done} из {total}» for parts); the folder flow keeps «Сохранено {done} из {total}».
+   3. While any save runs, the header «Сохранить все» button shows a small spinner and is disabled (exporting flag);
+      progress numbers are not announced on every slide (only the start «Скачивание…» and the end toast are announced).
+4. **Errors:** none new (`E_EXPORT_FAILED`, `E_CANCELLED` as before).
+5. **Acceptance.** Unit: history push/limit/redo-clear/no-op/tripName-only/date-range clear; undo of a settings step
+   rebuilds with the old format. Browser/e2e: remove a slide, change the format, Ctrl+Z twice → original strip and format;
+   Ctrl+Shift+Z re-applies; Ctrl+Z inside the caption field does not trigger app undo; per-carousel «Сохранить» on desktop
+   Chromium (with `showDirectoryPicker` present) produces a Playwright `download` named `<NN title>.zip` with the JPEGs, and
+   the progress bar is visible while rendering; save-all «Скачать архив» downloads, «Сохранить в папку…» exists only with the
+   API; axe passes on Review with the new controls in both themes.
+
 ## 4. Error table
 
 | Code | When | Severity | Message (RU UI) |

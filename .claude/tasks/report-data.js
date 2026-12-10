@@ -303,6 +303,22 @@ window.REPORT_DATA = {
         { id: 70, name: "web: strip tiles, no distortion, 160 px", title: "Крупные и неискажённые кадры", what: "Кадры в ленте карусели показаны в правильных пропорциях и крупнее: 160 px на компьютере, 128 px на телефоне.", status: "done", progress: 100, notes: "Owner eye-check 2026-12-10; prd 3.22.13.1–2. Bug: bitmaprenderer canvas kept 300x150. Wave 42; reviews APPROVED iter 1.", updatedAt: "2026-12-10T22:00:00" },
         { id: 71, name: "web: strip reorder + remove with undo", title: "Перетаскивание и удаление кадров", what: "Порядок кадров меняется перетаскиванием прямо в ленте, крестик на кадре убирает его из карусели (с кнопкой «Вернуть»).", status: "done", progress: 100, notes: "Owner eye-check 2026-12-10; prd 3.22.13.3–5. Wave 43; code review APPROVED iter 2, test review APPROVED iter 1.", updatedAt: "2026-12-10T22:00:00" }
       ]
+    },
+    {
+      id: "TP-MVP1.9",
+      title: "Trip Pack — MVP-1.9 undo/redo, browser downloads, download progress (prd 3.24)",
+      titleRu: "Версия 1.9: отмена действий и скачивание через браузер",
+      status: "in_progress",
+      startDate: "2026-12-10",
+      stages: [
+        { title: "Отмена и повтор, скачивание", taskIds: [72, 74], note: "Приложение помнит последние 50 правок; карусели скачиваются архивом через браузер с полосой прогресса." },
+        { title: "Кнопки и сочетания клавиш", taskIds: [73], milestone: true, note: "«Отменить» / «Повторить» в шапке, Ctrl+Z и Ctrl+Shift+Z." }
+      ],
+      tasks: [
+        { id: 72, name: "web: edit history in the store", title: "Память последних правок", what: "Приложение запоминает до 50 последних правок (кадры, порядок, подписи, формат, цвет), чтобы их можно было отменить и вернуть.", status: "done", progress: 100, notes: "Wave 45. prd 3.24.1.1-1.5. Code review APPROVED iter 1 (+fixes), test review APPROVED iter 1.", updatedAt: "2026-12-10T23:00:00" },
+        { id: 74, name: "web: browser downloads + progress", title: "Скачивание через браузер с прогрессом", what: "«Сохранить» у карусели скачивает один архив через браузер (в меню загрузок есть «Открыть» и «Показать в папке»); пока архив готовится, видны надпись «Скачивание…» и полоса прогресса.", status: "done", progress: 100, notes: "Wave 45. prd 3.24.2-3.24.3. Code review APPROVED iter 1 (+fixes), test review APPROVED iter 1.", updatedAt: "2026-12-10T23:00:00" },
+        { id: 73, name: "web: undo/redo controls + shortcuts", title: "Кнопки «Отменить» и «Повторить»", what: "В шапке две кнопки-стрелки и сочетания Ctrl+Z / Ctrl+Shift+Z; «Вернуть» после удаления кадра работает через ту же отмену.", status: "todo", progress: 0, notes: "Wave 46. prd 3.24.1.6-1.7.", updatedAt: "2026-12-10T23:00:00" }
+      ]
     }
   ]
 };

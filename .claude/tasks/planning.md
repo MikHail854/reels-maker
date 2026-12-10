@@ -455,3 +455,22 @@ API and `showDirectoryPicker` are feature-detected, never UA-sniffed.
   `action: { label, onClick }` (pointer-events on the pill only) and `durationMs` 5000 for this toast. T70 → T71 sequential
   (same files). T69 polish stays separate.
 
+
+## MVP-1.9 — Undo/redo, browser downloads, download progress (prd 3.24)
+- **No new dependencies.** Downloads reuse `apps/web/src/export/download.ts` (`<a download>` + object URL) and the
+  existing ZIP path of `runCarouselSaveJob` (`destination.kind = 'zip'`); folder flow kept only in the save-all dialog.
+- **History lives in the store**, not in components: a pure helper `apps/web/src/app/history.ts`
+  (`HistoryState<T> = { past: T[]; future: T[] }`, `push(limit)`, `undo`, `redo`, `clear`; snapshot type
+  `{ overrides: PlanOverrides; settings: RebuildSettings }`) unit-tested in node; `store.ts` records a step inside
+  `setOverrides` and `changeSettings` (rebuild path only), clears on re-ingest/new run/cancel/reset, and exposes
+  `canUndo/canRedo/undo/redo`. Undo of a settings step goes through `d.rebuild(withOverrides(session, o), settings)`
+  so the plan stays deterministic (same inputs + seed + overrides → same plan).
+- **Shortcuts:** one hook `apps/web/src/app/useUndoShortcuts.ts` mounted by Review and Excluded screens; it skips
+  editable targets and open overlays (an `overlayOpen` check: `[role="dialog"][aria-modal="true"]` or the overlay
+  registry in `components/ui/overlay.ts` if it exposes one).
+- **Per-carousel download:** `carouselSaveTarget` loses `'directory'`; `useCarouselSave` keeps the built blob +
+  revoke for 60 s (`REDOWNLOAD_MS`) for «Скачать снова»; released via `trackResource` on reset and on unmount.
+- **Progress bar:** a small shared `components/ui/ProgressBar.tsx` used by the row and the save-all dialog.
+
+Waves: **45** — T72 (store history) ∥ T74 (downloads + progress; disjoint files except `ru.ts`, each task adds only its
+own key block). **46** — T73 (undo UI + shortcuts + strip toast via `undo()`; needs T72).

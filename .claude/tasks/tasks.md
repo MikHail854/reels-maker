@@ -771,8 +771,43 @@ lint/typecheck/test green.
 - EDIT: `apps/web/src/review/useCarouselSave.ts` — leaving a group during a per-carousel folder save: notice that written files stay (3.12.3)
 - EDIT: `packages/core` — skip timing tests under coverage so `coverage` can join CI
 - EDIT: comment lines > 100 chars (`review/edits.ts:383`, `screens/Review.tsx:233`, `pipeline/rebuild.ts:4`); optional grapheme-safe caption cut (`Intl.Segmenter`)
+From T72/T74 reviews — remove now-unused `exportCarouselToDirectory` (+ tests) from `packages/export-web`; refresh `ExportTarget` docs in `apps/web/src/export/summary.ts`; store test: redo ignored while saving.
 From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the row is saving (GroupView `isSaving`); «×» invisible on fine pointer without hover (pen laptops); real-device check of touch long-press drag.
 **Done when:** axe passes on the added screens in both themes; drawers match the design in dark; core coverage script exits 0; plus fixes from the owner eye-check.
+
+## Task 72: web — edit history in the store (undo/redo)
+**Status:** DONE (code review APPROVED iter 1 + reportError flag fix; test review APPROVED iter 1)
+**Depends on:** none
+**Files:**
+- NEW: `apps/web/src/app/history.ts` (+ `history.test.ts`) — pure bounded undo/redo stacks, `HISTORY_LIMIT = 50`
+- EDIT: `apps/web/src/app/store.ts` (+ `store.test.ts`) — record steps in `setOverrides` / rebuild-only `changeSettings`; skip no-ops and tripName-only; clear on re-ingest, new run, cancel, reset; `canUndo`, `canRedo`, `undo()`, `redo()` (no-ops while `exporting`)
+**Done when:** prd 3.24.1.1–1.5 covered by unit tests (limit, redo cleared by a new step, no-op, tripName-only, date-range clear, settings undo rebuilds with the old format, overrides save after undo); lint/typecheck/test green.
+
+## Task 73: web — undo/redo controls and shortcuts
+**Status:** TODO
+**Depends on:** Task 72
+**Files:**
+- NEW: `apps/web/src/app/useUndoShortcuts.ts` (+ test) — Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y; skips editable targets and open overlays
+- NEW: `apps/web/src/components/UndoRedoButtons.tsx` — two icon buttons + polite live region
+- EDIT: `apps/web/src/screens/Review.tsx`, `apps/web/src/screens/Excluded.tsx` (or their header wiring) — mount buttons + shortcuts (desktop and phone header)
+- EDIT: `apps/web/src/review/useStripEdits.ts` — «Вернуть» = `undo()` when the removal is the latest step, else `restoreCarousel`
+- EDIT: `apps/web/src/components/ui/icons.tsx`, `apps/web/src/app/i18n/ru.ts` — icons, strings of 3.24.1.6
+- EDIT: `apps/web/e2e/review.spec.ts`, `a11y.spec.ts` — remove + format change, Ctrl+Z ×2, Ctrl+Shift+Z; Ctrl+Z in the caption field; axe both themes
+**Done when:** prd 3.24.1.6–1.7 and the undo part of 3.24.5; lint/typecheck/test/e2e green.
+
+## Task 74: web — browser downloads by default + download progress
+**Status:** DONE (code review APPROVED iter 1 + M1–M3 fixes; test review APPROVED iter 1)
+**Depends on:** none
+**Files:**
+- NEW: `apps/web/src/components/ui/ProgressBar.tsx` — 4 px bar, `role="progressbar"`
+- EDIT: `apps/web/src/review/saveTarget.ts` (+ test) — `carouselSaveTarget` → `'share' | 'zip'`
+- EDIT: `apps/web/src/review/useCarouselSave.ts` — always ZIP off-touch; keep blob 60 s for «Скачать снова»; release on next save / unmount / reset
+- EDIT: `apps/web/src/review/CarouselRow.tsx` — «Скачивание… {i} из {k}», progress bar, «Скачать снова»
+- EDIT: `apps/web/src/review/SaveAllDialog.tsx`, `useSaveAll.ts`, `saveAllText.ts` (+ tests) — primary «Скачать архив», secondary «Сохранить в папку…» when the API exists; ZIP progress wording; shared ProgressBar
+- EDIT: `apps/web/src/review/SaveAllButton.tsx` — spinner + disabled while exporting
+- EDIT: `apps/web/src/app/i18n/ru.ts` — strings of 3.24.2–3.24.3
+- EDIT: `apps/web/e2e/*.spec.ts` — per-carousel download on desktop Chromium (`showDirectoryPicker` present) → `<NN title>.zip`; progress bar visible; save-all both buttons
+**Done when:** prd 3.24.2–3.24.3 and the download part of 3.24.5; lint/typecheck/test/e2e green.
 
 ---
 
@@ -850,4 +885,7 @@ From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the
 | 69 | web: MVP-1.8 polish follow-ups | MVP-1.8 | 44 | TODO | 0% |
 | 70 | web: strip tiles, no distortion, 160 px | MVP-1.8 | 42 | DONE | 100% |
 | 71 | web: strip reorder + remove with undo | MVP-1.8 | 43 | DONE | 100% |
-| | **TOTAL** | | | | **87%** |
+| 72 | web: edit history in the store | MVP-1.9 | 45 | DONE | 100% |
+| 74 | web: browser downloads + progress | MVP-1.9 | 45 | DONE | 100% |
+| 73 | web: undo/redo controls + shortcuts | MVP-1.9 | 46 | TODO | 0% |
+| | **TOTAL** | | | | **86%** |
