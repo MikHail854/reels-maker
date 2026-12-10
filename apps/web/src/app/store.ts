@@ -18,13 +18,14 @@
  * - `reviewGroup`: the review entry picked in the sidebar / chips (prd 3.22.6.2–6.4: a day group
  *   key or `SUMMARY_KEY`); `null` = the default (first group). The screen falls back to the
  *   default when the picked group no longer exists; cleared with the trip.
+ * - `canUndo`, `canRedo`, `lastStepId`: the session-only edit history (prd 3.24.1, see `undo`).
  * - `error`: blocking AppError (prd §4; `E_INTERNAL` carries `details.errorId`); `warnings`:
  *   deduplicated warnings (`E_TOO_MANY_FILES`, `E_MODEL_LOAD_FAILED` embedding/faces,
  *   `E_STORAGE_QUOTA` per reason, `E_INTERNAL` of a failed overrides save).
  *
  * Actions: `setPicked`, `startTrip`, `cancel`, `changeSettings`, `rebuildNewSeed`, `setOverrides`,
  * `whenOverridesSaved`, `dismissWarning`, `clearValidation`, `trackResource`, `setExporting`,
- * `selectReviewGroup`, `reset`.
+ * `selectReviewGroup`, `undo`, `redo`, `reset`.
  *
  * Components select minimal slices; with Zustand 5 a selector must not build new objects/arrays
  * on every call (use `useShallow` for tuples).
@@ -60,6 +61,16 @@ import {
 import type { RunTripOptions, TripDraft, TripProgress } from '../pipeline/runTrip';
 import type { TripSession } from '../pipeline/session';
 import { warningKey } from './errorKinds';
+import {
+  clear as clearHistory,
+  type HistoryMove,
+  type HistoryState,
+  push as pushHistory,
+  redo as redoHistory,
+  sameData,
+  topStepId,
+  undo as undoHistory,
+} from './history';
 import { throttleProgress } from './progress';
 import type { MessageKey } from './i18n/ru';
 
@@ -80,6 +91,15 @@ export type RequestSettings = {
   readonly format: SlideFormat;
   /** uint32 (prd 2.1). */
   readonly seed: number;
+};
+
+/** Settings a history step restores (prd 3.24.1.1: rebuild-only settings, not `dateRange`). */
+export type HistorySettings = Pick<RequestSettings, 'format' | 'look' | 'carouselSize' | 'seed'>;
+
+/** A history snapshot (prd 3.24.1.1): the full review state on one side of a step. */
+export type HistorySnapshot = {
+  readonly overrides: PlanOverrides;
+  readonly settings: HistorySettings;
 };
 
 /** A deduplicated warning (see `warningKey`). */
@@ -138,6 +158,19 @@ export type AppState = {
   readonly warnings: ReadonlyArray<WarningEntry>;
   /** Review entry picked in the sidebar (group key or `SUMMARY_KEY`); null = the first group. */
   readonly reviewGroup: string | null;
+  /** prd 3.24.1.5: an undo step exists (always false without a session). */
+  readonly canUndo: boolean;
+  /** prd 3.24.1.5: a redo step exists. */
+  readonly canRedo: boolean;
+  /**
+   * Id of the history step `undo()` would revert (null: none). Ids grow monotonically per
+   * recorded step and stay with the step across undo/redo, so a caller that read `lastStepId`
+   * right after its own edit can tell whether that edit is still the latest step (strip toast
+   * «Вернуть», prd 3.24.1.7): `get().lastStepId === seen` → `undo()` reverts exactly that edit.
+   * When the edit was not recorded (no-op, tripName-only) the id is unchanged, so compare it
+   * with the id read before the edit as well.
+   */
+  readonly lastStepId: number | null;
 };
 
 /** Actions of the app store. */
@@ -168,6 +201,15 @@ export type AppActions = {
   setExporting: (exporting: boolean) => void;
   /** Picks the review entry shown in the main area (prd 3.22.6.4). */
   selectReviewGroup: (key: string) => void;
+  /**
+   * prd 3.24.1.4: restores the state before the latest step (overrides applied + saved in the
+   * background; the plan rebuilt when the settings differ). No-op while `exporting`, without a
+   * session or with nothing to undo. Never records a step; a failed restore → blocking error,
+   * history cleared.
+   */
+  undo: () => void;
+  /** prd 3.24.1.4: re-applies the last undone step; symmetric to `undo`. */
+  redo: () => void;
   /** Back to `pick` with nothing selected; everything released (prd 3.13). */
   reset: () => void;
   /**
@@ -205,6 +247,9 @@ const NO_RUN = {
   warnings: [],
   validation: null,
   reviewGroup: null,
+  canUndo: false,
+  canRedo: false,
+  lastStepId: null,
 } as const satisfies Partial<AppState>;
 
 function sessionState(session: TripSession) {
@@ -234,6 +279,30 @@ function isEmptyOverrides(o: PlanOverrides): boolean {
   );
 }
 
+function historySettings(settings: HistorySettings): HistorySettings {
+  return {
+    format: settings.format,
+    look: settings.look,
+    carouselSize: settings.carouselSize,
+    seed: settings.seed,
+  };
+}
+
+function snapshotOf(session: TripSession): HistorySnapshot {
+  return { overrides: session.overrides, settings: historySettings(session.settings) };
+}
+
+function sameRange(a: DateRange | null, b: DateRange | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.fromWallMs === b.fromWallMs && a.toWallMs === b.toWallMs;
+}
+
+/** `overrides` with `tripName` set to `tripName` (omitted when undefined). */
+function withTripName(overrides: PlanOverrides, tripName: string | undefined): PlanOverrides {
+  const { tripName: _ignored, ...rest } = overrides;
+  return tripName === undefined ? rest : { ...rest, tripName };
+}
+
 function invalidKey(change: SettingsChange): MessageKey {
   if (change.dateRange !== undefined) return 'settings.invalid.dateRange';
   if (change.carouselSize !== undefined) return 'settings.invalid.carouselSize';
@@ -249,6 +318,8 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
   let dismissed = new Set<string>();
   let pendingSave: TripSession | null = null;
   let saving: Promise<void> | null = null;
+  let history: HistoryState<HistorySnapshot> = clearHistory();
+  let stepSeq = 0;
 
   return createStore<AppStore>()((set, get) => {
     const missing = d.missingEssentials();
@@ -282,6 +353,39 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       releaseResources();
       resetIdentityMemo(); // prd 3.16.3: drop the last trip's face clustering (identity vectors)
       dismissed = new Set();
+      history = clearHistory(); // prd 3.24.1.2: new run, cancel, reset
+    }
+
+    /** Replaces the history; returns the matching state slice. */
+    function historyState(next: HistoryState<HistorySnapshot>) {
+      history = next;
+      return {
+        canUndo: next.past.length > 0,
+        canRedo: next.future.length > 0,
+        lastStepId: topStepId(next),
+      };
+    }
+
+    /** Records a step whose previous state is `previous` (prd 3.24.1.1, 1.3). */
+    function recordStep(previous: HistorySnapshot) {
+      stepSeq++;
+      return historyState(pushHistory(history, previous, stepSeq));
+    }
+
+    /** prd 3.24.1.2: a no-op or a `tripName`-only change is not recorded. */
+    function recordsOverrides(current: PlanOverrides, next: PlanOverrides): boolean {
+      if (next === current) return false;
+      return !sameData(withTripName(next, undefined), withTripName(current, undefined));
+    }
+
+    /** History slice after a rebuilt settings change (prd 3.24.1.1–1.2). */
+    function settingsStep(before: TripSession, after: TripSession) {
+      if (!sameRange(before.settings.dateRange, after.settings.dateRange)) {
+        return historyState(clearHistory()); // prd 3.24.1.2: a date-range change clears it
+      }
+      const previous = snapshotOf(before);
+      if (sameData(previous.settings, historySettings(after.settings))) return {};
+      return recordStep(previous);
     }
 
     function fail(error: unknown, context: string): void {
@@ -392,7 +496,11 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
         void startTrip(get().picked, session.overrides);
         return 'reingest';
       }
-      set({ ...sessionState(result.session), validation: null });
+      set({
+        ...sessionState(result.session),
+        ...settingsStep(session, result.session),
+        validation: null,
+      });
       return 'rebuilt';
     }
 
@@ -400,15 +508,64 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       const { session } = get();
       if (session === null) return;
       let next: TripSession;
+      let overrides: PlanOverrides;
       try {
-        next = d.withOverrides(session, updater(session.overrides));
+        overrides = updater(session.overrides);
+        next = d.withOverrides(session, overrides);
       } catch (error) {
         fail(error, 'overrides');
         return;
       }
-      set(sessionState(next));
+      const step = recordsOverrides(session.overrides, overrides)
+        ? recordStep(snapshotOf(session))
+        : {};
+      set({ ...sessionState(next), ...step });
       pendingSave = next;
       saving ??= drainSaves();
+    }
+
+    /**
+     * Applies a history snapshot (prd 3.24.1.4). The current `tripName` is kept: renames are not
+     * history steps (prd 3.24.1.2), so a restore must not silently revert one. The settings are
+     * restored through `d.rebuild` on the session carrying the target overrides (one plan build).
+     */
+    function restoreSnapshot(session: TripSession, target: HistorySnapshot): TripSession {
+      const named = withTripName(target.overrides, session.overrides.tripName);
+      const overrides = sameData(named, session.overrides) ? session.overrides : named;
+      if (sameData(target.settings, historySettings(session.settings))) {
+        return d.withOverrides(session, overrides);
+      }
+      const result = d.rebuild({ ...session, overrides }, historySettings(target.settings));
+      if (result.kind !== 'rebuilt') {
+        throw new Error(`history restore: rebuild answered ${result.kind}`);
+      }
+      return result.session;
+    }
+
+    /** Shared body of `undo` / `redo`; never records a step (prd 3.24.1.4). */
+    function moveHistory(
+      move: (
+        state: HistoryState<HistorySnapshot>,
+        current: HistorySnapshot,
+      ) => HistoryMove<HistorySnapshot> | null,
+    ): void {
+      const { session, exporting } = get();
+      if (session === null || exporting) return; // prd 3.24.1.5
+      const moved = move(history, snapshotOf(session));
+      if (moved === null) return;
+      let next: TripSession;
+      try {
+        next = restoreSnapshot(session, moved.restore);
+      } catch (error) {
+        set(historyState(clearHistory())); // prd 3.24.1.4: a failed restore clears the history
+        fail(error, 'history restore');
+        return;
+      }
+      set({ ...sessionState(next), ...historyState(moved.state), validation: null });
+      if (next.overrides !== session.overrides) {
+        pendingSave = next; // prd 3.9.2: saved in the background like any edit
+        saving ??= drainSaves();
+      }
     }
 
     function go(screen: Screen): void {
@@ -459,12 +616,19 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       setExporting: (exporting) => {
         if (get().exporting !== exporting) set({ exporting });
       },
+      undo: () => {
+        moveHistory(undoHistory);
+      },
+      redo: () => {
+        moveHistory(redoHistory);
+      },
       selectReviewGroup: (key) => {
         if (get().reviewGroup !== key) set({ reviewGroup: key });
       },
       reportError: (error, context) => {
         if (get().error !== null) return;
         stopRun();
+        set(historyState(clearHistory())); // the session stays: drop stale undo/redo flags
         fail(error, context);
       },
       reset: () => {

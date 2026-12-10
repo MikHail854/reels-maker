@@ -2,7 +2,7 @@ import { AppError, EMPTY_PLAN_OVERRIDES, type PlanOverrides } from '@trip-pack/c
 import type { PickedFile } from '@trip-pack/media-web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { RebuildResult } from '../pipeline/rebuild';
+import type { RebuildResult, SettingsChange } from '../pipeline/rebuild';
 import type { RunTripOptions, TripDraft } from '../pipeline/runTrip';
 import type { TripSession } from '../pipeline/session';
 import { createAppStore, type StoreDeps } from './store';
@@ -753,5 +753,311 @@ describe('setExporting', () => {
     store.getState().reset();
 
     expect(store.getState().exporting).toBe(false);
+  });
+});
+
+describe('history (undo/redo)', () => {
+  const withOverrides = (session: TripSession, overrides: PlanOverrides): TripSession => ({
+    ...session,
+    overrides,
+  });
+  const rebuild = (session: TripSession, change: SettingsChange): RebuildResult => ({
+    kind: 'rebuilt',
+    // test double: `change` never carries explicit undefined values here
+    session: {
+      ...session,
+      settings: { ...session.settings, ...change } as TripSession['settings'],
+    },
+  });
+  const restoredIds = (ids: ReadonlyArray<string>) => (c: PlanOverrides) => ({
+    ...c,
+    restored: ids,
+  });
+
+  async function reviewedStore(deps: Partial<StoreDeps> = {}) {
+    const run = controllableRunTrip();
+    const store = makeStore({ runTrip: run.runTrip, withOverrides, rebuild, ...deps });
+    const started = store.getState().startTrip(picked(1));
+    run.last().resolve(fakeSession());
+    await started;
+    return { store, run };
+  }
+
+  it('has nothing to undo or redo when the review opens', async () => {
+    const { store } = await reviewedStore();
+
+    expect(store.getState()).toMatchObject({ canUndo: false, canRedo: false, lastStepId: null });
+  });
+
+  it('restores the previous overrides when an overrides edit is undone', async () => {
+    // prd 3.24.1.1, 3.24.1.4
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+
+    store.getState().undo();
+
+    expect(store.getState().overrides).toEqual(EMPTY_PLAN_OVERRIDES);
+    expect(store.getState()).toMatchObject({ canUndo: false, canRedo: true });
+  });
+
+  it('re-applies the undone overrides when redone', async () => {
+    // prd 3.24.1.4: redo is symmetric
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+    store.getState().undo();
+
+    store.getState().redo();
+
+    expect(store.getState().overrides.restored).toEqual(['a']);
+    expect(store.getState()).toMatchObject({ canUndo: true, canRedo: false });
+  });
+
+  it('saves the restored overrides in the background when a step is undone', async () => {
+    // prd 3.24.1.4 + 3.9.2: same path as setOverrides
+    const save = vi.fn((_: TripSession) => Promise.resolve());
+    const { store } = await reviewedStore({ saveOverrides: save });
+    store.getState().setOverrides(restoredIds(['a']));
+    await store.getState().whenOverridesSaved();
+
+    store.getState().undo();
+    await store.getState().whenOverridesSaved();
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls.at(-1)?.[0].overrides).toEqual(EMPTY_PLAN_OVERRIDES);
+  });
+
+  it('keeps only the latest 50 steps when more edits are made', async () => {
+    // prd 3.24.1.3: HISTORY_LIMIT = 50, oldest dropped
+    const { store } = await reviewedStore();
+    for (let i = 1; i <= 52; i++) {
+      store.getState().setOverrides(restoredIds([`i${String(i)}`]));
+    }
+
+    for (let i = 0; i < 60; i++) store.getState().undo();
+
+    expect(store.getState().overrides.restored).toEqual(['i2']);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('clears the redo stack when a new step follows an undo', async () => {
+    // prd 3.24.1.3
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+    store.getState().undo();
+
+    store.getState().setOverrides(restoredIds(['b']));
+    store.getState().redo();
+
+    expect(store.getState().canRedo).toBe(false);
+    expect(store.getState().overrides.restored).toEqual(['b']);
+  });
+
+  it('does not record a step when the edit returns the current overrides', async () => {
+    // prd 3.24.1.2: no-op (next === current)
+    const { store } = await reviewedStore();
+
+    store.getState().setOverrides((c) => c);
+
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('does not record a step when the edit is structurally unchanged', async () => {
+    // prd 3.24.1.2: no-op
+    const { store } = await reviewedStore();
+
+    store.getState().setOverrides((c) => ({ ...c, restored: [...c.restored] }));
+
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('does not record a step when only the trip name changes', async () => {
+    // prd 3.24.1.2: tripName-only
+    const { store } = await reviewedStore();
+
+    store.getState().setOverrides((c) => ({ ...c, tripName: 'Рим' }));
+
+    expect(store.getState().overrides.tripName).toBe('Рим');
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('keeps the current trip name when an earlier step is undone', async () => {
+    // prd 3.24.1.2: renames are not history steps, so a restore does not revert them
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+    store.getState().setOverrides((c) => ({ ...c, tripName: 'Рим' }));
+
+    store.getState().undo();
+
+    expect(store.getState().overrides).toEqual({ ...EMPTY_PLAN_OVERRIDES, tripName: 'Рим' });
+  });
+
+  it('rebuilds with the old format and keeps the overrides when a format change is undone', async () => {
+    // prd 3.24.1.1 + 3.24.1.4: settings step restored through a rebuild, overrides kept
+    const rebuildSpy = vi.fn(rebuild);
+    const { store } = await reviewedStore({ rebuild: rebuildSpy });
+    store.getState().setOverrides(restoredIds(['a']));
+    store.getState().changeSettings({ format: '1:1' });
+
+    store.getState().undo();
+
+    const [restoredFrom, change] = rebuildSpy.mock.calls.at(-1) ?? [];
+    expect(restoredFrom?.overrides.restored).toEqual(['a']);
+    expect(change).toEqual({ format: '4:5', look: 'natural', carouselSize: 10, seed: 7 });
+    expect(store.getState().settings.format).toBe('4:5');
+    expect(store.getState().session?.settings.format).toBe('4:5');
+    expect(store.getState().overrides.restored).toEqual(['a']);
+    expect(store.getState().canRedo).toBe(true);
+  });
+
+  it('records «Подобрать другие кадры» as one step that undo reverts to the old seed', async () => {
+    // prd 3.24.1.1: new seed = a rebuild-only settings step
+    const { store } = await reviewedStore();
+    store.getState().rebuildNewSeed();
+    expect(store.getState().settings.seed).toBe(102);
+
+    store.getState().undo();
+
+    expect(store.getState().settings.seed).toBe(7);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('does not record a step when the settings do not change', async () => {
+    // prd 3.24.1.2: settings equal
+    const { store } = await reviewedStore();
+
+    store.getState().changeSettings({ look: 'natural' });
+
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  it('clears the history when the date range changes without a re-ingest', async () => {
+    // prd 3.24.1.2: a date-range change clears the history
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+
+    store.getState().changeSettings({ dateRange: { fromWallMs: 0, toWallMs: 10 } });
+
+    expect(store.getState()).toMatchObject({ canUndo: false, canRedo: false, lastStepId: null });
+  });
+
+  it('clears the history when the date range change needs a re-ingest', async () => {
+    // prd 3.24.1.2: re-ingest = a new run
+    const reingest = (): RebuildResult => ({ kind: 'reingest', settings: SETTINGS });
+    const { store, run } = await reviewedStore({ rebuild: reingest });
+    store.getState().setOverrides(restoredIds(['a']));
+
+    store.getState().changeSettings({ dateRange: null });
+    run.last().resolve(fakeSession());
+    await vi.waitFor(() => {
+      expect(store.getState().screen).toBe('review');
+    });
+
+    expect(store.getState()).toMatchObject({ canUndo: false, canRedo: false, lastStepId: null });
+  });
+
+  it('clears the history when the trip is reset', async () => {
+    // prd 3.24.1.2
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+
+    store.getState().reset();
+
+    expect(store.getState()).toMatchObject({ canUndo: false, canRedo: false, lastStepId: null });
+  });
+
+  it('clears the history when a new trip run starts', async () => {
+    // prd 3.24.1.2: new run / new session
+    const { store, run } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+
+    const started = store.getState().startTrip(picked(2));
+    run.last().resolve(fakeSession());
+    await started;
+    store.getState().undo();
+
+    expect(store.getState().canUndo).toBe(false);
+    expect(store.getState().overrides).toEqual(EMPTY_PLAN_OVERRIDES);
+  });
+
+  it('clears the history when the run is cancelled', async () => {
+    // prd 3.24.1.2
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+
+    store.getState().cancel();
+
+    expect(store.getState()).toMatchObject({ canUndo: false, canRedo: false, lastStepId: null });
+  });
+
+  it('ignores undo and redo while a save runs', async () => {
+    // prd 3.24.1.5
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+    store.getState().setExporting(true);
+
+    store.getState().undo();
+
+    expect(store.getState().overrides.restored).toEqual(['a']);
+    expect(store.getState().canUndo).toBe(true);
+  });
+
+  it('clears the undo and redo flags when an unexpected UI error is reported', async () => {
+    // prd 3.24.1.2: the history is cleared with the run; the flags must not stay enabled
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+    store.getState().setOverrides(restoredIds(['a', 'b']));
+    store.getState().undo();
+
+    store.getState().reportError(new Error('render failed'), 'screen review');
+
+    expect(store.getState().canUndo).toBe(false);
+    expect(store.getState().canRedo).toBe(false);
+    expect(store.getState().lastStepId).toBeNull();
+  });
+
+  it('ignores undo when no session exists', () => {
+    // prd 3.24.1.5
+    const store = makeStore();
+
+    store.getState().undo();
+    store.getState().redo();
+
+    expect(store.getState()).toMatchObject({ canUndo: false, canRedo: false, session: null });
+  });
+
+  it('sets the blocking error and clears the history when a restore fails', async () => {
+    // prd 3.24.1.4: a failed restore → fail path, history cleared
+    const failure = new AppError('E_INTERNAL', 'bad overrides', { details: { errorId: 'h1' } });
+    let calls = 0;
+    const { store } = await reviewedStore({
+      withOverrides: (session, overrides) => {
+        calls++;
+        if (calls > 1) throw failure;
+        return { ...session, overrides };
+      },
+    });
+    store.getState().setOverrides(restoredIds(['a']));
+
+    store.getState().undo();
+
+    expect(store.getState().error).toBe(failure);
+    expect(store.getState()).toMatchObject({ canUndo: false, canRedo: false });
+  });
+
+  it('keeps the step id of the latest edit until another step is recorded or it is undone', async () => {
+    // prd 3.24.1.7: the strip toast undoes only when its removal is still the latest step
+    const { store } = await reviewedStore();
+    store.getState().setOverrides(restoredIds(['a']));
+    const removal = store.getState().lastStepId;
+    store.getState().setOverrides((c) => ({ ...c, tripName: 'Рим' }));
+    const afterRename = store.getState().lastStepId;
+    store.getState().setOverrides(restoredIds(['a', 'b']));
+    const afterNext = store.getState().lastStepId;
+    store.getState().undo();
+
+    expect(removal).toEqual(expect.any(Number));
+    expect(afterRename).toBe(removal);
+    expect(afterNext).not.toBe(removal);
+    expect(store.getState().lastStepId).toBe(removal);
   });
 });
