@@ -771,7 +771,7 @@ lint/typecheck/test green.
 - EDIT: `apps/web/src/review/useCarouselSave.ts` — leaving a group during a per-carousel folder save: notice that written files stay (3.12.3)
 - EDIT: `packages/core` — skip timing tests under coverage so `coverage` can join CI
 - EDIT: comment lines > 100 chars (`review/edits.ts:383`, `screens/Review.tsx:233`, `pipeline/rebuild.ts:4`); optional grapheme-safe caption cut (`Intl.Segmenter`)
-From T72/T74 reviews — remove now-unused `exportCarouselToDirectory` (+ tests) from `packages/export-web`; refresh `ExportTarget` docs in `apps/web/src/export/summary.ts`; store test: redo ignored while saving.
+From T72/T74 reviews — remove now-unused `exportCarouselToDirectory` (+ tests) from `packages/export-web`; refresh `ExportTarget` docs in `apps/web/src/export/summary.ts`; store test: redo ignored while saving. From T73 reviews (LOW) — `UndoRedoButtons` applied-check compares `error` before/after; editable check only for text-like inputs; optional `event.repeat` filter; re-wrap `useStripEdits.ts` module doc; owner eye-check of the 360 px Review header (trip name truncates next to undo/redo).
 From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the row is saving (GroupView `isSaving`); «×» invisible on fine pointer without hover (pen laptops); real-device check of touch long-press drag.
 **Done when:** axe passes on the added screens in both themes; drawers match the design in dark; core coverage script exits 0; plus fixes from the owner eye-check.
 
@@ -784,7 +784,7 @@ From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the
 **Done when:** prd 3.24.1.1–1.5 covered by unit tests (limit, redo cleared by a new step, no-op, tripName-only, date-range clear, settings undo rebuilds with the old format, overrides save after undo); lint/typecheck/test green.
 
 ## Task 73: web — undo/redo controls and shortcuts
-**Status:** TODO
+**Status:** DONE (code review APPROVED iter 1; test review APPROVED iter 1)
 **Depends on:** Task 72
 **Files:**
 - NEW: `apps/web/src/app/useUndoShortcuts.ts` (+ test) — Ctrl/⌘+Z, Ctrl/⌘+Shift+Z, Ctrl+Y; skips editable targets and open overlays
@@ -887,5 +887,5 @@ From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the
 | 71 | web: strip reorder + remove with undo | MVP-1.8 | 43 | DONE | 100% |
 | 72 | web: edit history in the store | MVP-1.9 | 45 | DONE | 100% |
 | 74 | web: browser downloads + progress | MVP-1.9 | 45 | DONE | 100% |
-| 73 | web: undo/redo controls + shortcuts | MVP-1.9 | 46 | TODO | 0% |
-| | **TOTAL** | | | | **86%** |
+| 73 | web: undo/redo controls + shortcuts | MVP-1.9 | 46 | DONE | 100% |
+| | **TOTAL** | | | | **88%** |

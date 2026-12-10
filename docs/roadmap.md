@@ -14,6 +14,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 | MVP-1.6 | Adding photos to a carousel: from alternates or any photo of the trip, up to 20 slides | done (2026-12-08) | `.claude/tasks/prd.md` 3.19, `tasks.md` (T45–T46) |
 | MVP-1.7 | Auto-enhance (levels, shadows/highlights, contrast, WB, vibrance) + one style per carousel, on/off per trip/carousel/photo, strength; date range under «Дополнительно» | date range done; auto-enhance **parked** 2026-12-09 (built, hidden by `FEATURES.autoEnhance`; redesign: scene-adaptive, labelled eval — tasks.md T52) | `.claude/tasks/prd.md` 3.20–3.21, `tasks.md` (T47–T52) |
 | MVP-1.8 | Redesign (variant A, light/dark), slide formats 4:5/3:4/1:1/original, day groups + publication order, per-carousel save + save-all (originals export dropped), offline caption drafts | built (2026-12-10; T53–T67, cleanup/E2E/axe T66); owner eye-check on desktop and phone pending; AI captions spike T68 parked | `.claude/tasks/prd.md` 3.22, `tasks.md` (T53–T66) |
+| MVP-1.9 | Undo/redo of review edits (50 steps, Ctrl+Z), per-carousel save = browser ZIP download, download progress bar | built (2026-12-11; T72–T74); owner eye-check pending | `.claude/tasks/prd.md` 3.24, `tasks.md` (T72–T74) |
 | MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
 | 4 | Editor and formats | backlog | below |
