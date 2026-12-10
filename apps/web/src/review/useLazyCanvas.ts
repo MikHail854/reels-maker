@@ -59,6 +59,10 @@ export function useLazyCanvas(load: BitmapLoader | null): {
             return;
           }
           controller = null;
+          // A bitmaprenderer canvas keeps its own size (default 300×150) and stretches the bitmap
+          // onto it: match the bitmap so the tile shows the slide unstretched (prd 3.22.13.1).
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
           ctx.transferFromImageBitmap(bitmap); // takes ownership
           shown = true;
           update('ready');
