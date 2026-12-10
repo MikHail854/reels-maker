@@ -727,7 +727,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.7 (targets by capability, two-step share, trip name rule, estimate, no «Экспорт» strings).
 
 ## Task 66: cleanup, E2E, axe, docs
-**Status:** TODO
+**Status:** DONE (code + test review APPROVED iter 1; owner eye-check gate OPEN)
 **Depends on:** Task 62, Task 63, Task 64, Task 65
 **Files:**
 - EDIT: `apps/web/e2e/*.spec.ts` — prd 3.22.12 scenarios; add `@axe-core/playwright` (dev)
@@ -735,6 +735,18 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Notes:** from T61 reviews — e2e with real pointer drag of carousel rows; mobile 360 px (6.9: GroupChips selected state, 96 px strips, bottom bar «Исключено · {n}», no horizontal overflow); Sidebar stats, selected-group highlight, «Итоги поездки» first; export core `placeName`/`hasPlaceName` and use it in `apps/web/src/review/layout.ts` `hasPlace` instead of the duplicated rule. From T58/T60 reviews (LOW) — styleRules emoji regex counts ©®™‼ without VS16; caption zod max counts UTF-16 units; disable «Сохранить все» (T64) when no carousels (empty trip folder otherwise); ZIP progress per part → show «часть k». From T62 — axe check of the trip settings popover in both themes; e2e opening the popover with Apply and «Подобрать другие кадры»; replace «Пересобрать» in docs/perf.md and pipeline/rebuild.ts comments. From T62 test review (optional) — store test that «Подобрать другие кадры» keeps non-empty overrides in the resulting session; reshuffle browser test also changes the look.
 From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 selectors (`summary-card`, `chapter-card`, `chapter-photos*`, `add-tab-*`, `slide-canvas-before`, `viewer-action-enhance`) → rewrite; desktop Chromium has `showDirectoryPicker`, so ZIP checks need `addInitScript(() => delete window.showDirectoryPicker)` or test the folder path; owner phone check of per-carousel share sheet. From T64 code review (LOW) — `useCarouselSave`/`useSaveAll`: ignore a folder-picker result after unmount (`mounted` ref); `SaveAllDialog` Esc/close during a folder save aborts silently — block close while running or toast the partial-folder note (3.12.3); persist the typed trip name only after the picker resolves. From T63 — caption and save notices share one Toast (closing «Скопировано» drops a pending save notice) → small toast queue; repeated copy does not restart the toast timer; optional retry of a failed caption-asset load (assets memo); test that a bank load failure gives no caption rows and no crash (services/useReviewData).
 **Done when:** lint/typecheck/test/e2e green; dead code removed (knip/grep for originals, Export screen); owner eye-check gate.
+
+## Task 69: web — MVP-1.8 polish follow-ups
+**Status:** TODO
+**Depends on:** Task 66 (+ owner eye-check findings)
+**Files:**
+- EDIT: `apps/web/src/review/AddPhotosDrawer.tsx`, `AlternatesDrawer.tsx` — restyle to prd 3.22.1 tokens (dark theme)
+- EDIT: `apps/web/e2e/a11y.spec.ts` — photo viewer + alternates drawer; processing screen in both themes; comment/abort on the never-fulfilling model route
+- EDIT: `apps/web/e2e/{edits,review}.spec.ts` — replace `.nth(1)` with `data-key`/role locators; chip `data-active` instead of colour equality
+- EDIT: `apps/web/src/review/useCarouselSave.ts` — leaving a group during a per-carousel folder save: notice that written files stay (3.12.3)
+- EDIT: `packages/core` — skip timing tests under coverage so `coverage` can join CI
+- EDIT: comment lines > 100 chars (`review/edits.ts:383`, `screens/Review.tsx:233`, `pipeline/rebuild.ts:4`); optional grapheme-safe caption cut (`Intl.Segmenter`)
+**Done when:** axe passes on the added screens in both themes; drawers match the design in dark; core coverage script exits 0; plus fixes from the owner eye-check.
 
 ---
 
@@ -808,5 +820,6 @@ From T64 — e2e specs (happy-path, edits, perf, workers) still use pre-T61 sele
 | 68 | spike: AI captions, on-device vs cloud | MVP-1.8 | — | PARKED | 0% |
 | 63 | web: caption row | MVP-1.8 | 40 | DONE | 100% |
 | 64 | web: save dialog + per-carousel save | MVP-1.8 | 39 | DONE | 100% |
-| 66 | cleanup, E2E, axe, docs | MVP-1.8 | 41 | TODO | 0% |
+| 66 | cleanup, E2E, axe, docs | MVP-1.8 | 41 | DONE | 100% |
+| 69 | web: MVP-1.8 polish follow-ups | MVP-1.8 | 42 | TODO | 0% |
 | | **TOTAL** | | | | **86%** |
