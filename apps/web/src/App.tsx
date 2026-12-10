@@ -108,8 +108,10 @@ function Header() {
   // Leaving a run / a save would abort it (prd 3.12.3: the user is told partial files stay).
   const showAbout =
     screen !== 'about' && screen !== 'unsupported' && screen !== 'processing' && !exporting;
+  // Design boards Pick/Processing: full-width header row (28 px side padding), not the narrow content column.
   return (
     <AppHeader
+      full
       actions={
         showAbout && (
           <Button
