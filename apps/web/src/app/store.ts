@@ -5,14 +5,14 @@
  * the app uses the {@link appStore} singleton through {@link useApp}.
  *
  * State (see {@link AppState}):
- * - `screen` + `go(screen)` / `back()`: routing (`review`/`excluded`/`export` need a session, else
+ * - `screen` + `go(screen)` / `back()`: routing (`review`/`excluded` need a session, else
  *   `pick`; `unsupported` is final).
  * - `picked` (+ `pickSkippedUnreadable`): the files of the next / current run (prd 3.1.1).
  * - `settings`: request settings (prd 2.1) — always valid; an invalid change sets `validation`
  *   (a dictionary key) and leaves `settings` unchanged.
  * - `running`, `progress`, `draft`: the run in flight (prd §5: live progress, partial results).
- * - `exporting`: an export is running (set by the Export screen; the header hides «О программе»
- *   and the page asks before unloading, prd 3.12.3).
+ * - `exporting`: a save is running (set by the save-all dialog and the per-carousel save; the
+ *   header hides «О программе» and the page asks before unloading, prd 3.12.3).
  * - `session`, `applied` (effective plan + `skipCarousels`), `plan` (= `applied.plan`),
  *   `overrides` (prd 2.3).
  * - `reviewGroup`: the review entry picked in the sidebar / chips (prd 3.22.6.2–6.4: a day group
@@ -65,10 +65,10 @@ import type { MessageKey } from './i18n/ru';
 
 /** App screens (T20). */
 export type Screen =
-  'unsupported' | 'pick' | 'processing' | 'review' | 'excluded' | 'export' | 'about';
+  'unsupported' | 'pick' | 'processing' | 'review' | 'excluded' | 'about';
 
 /** Screens that show a trip result and need a session. */
-const SESSION_SCREENS: ReadonlySet<Screen> = new Set(['review', 'excluded', 'export']);
+const SESSION_SCREENS: ReadonlySet<Screen> = new Set(['review', 'excluded']);
 
 /** Request settings (prd 2.1): always valid. */
 export type RequestSettings = {
@@ -127,7 +127,7 @@ export type AppState = {
   readonly running: boolean;
   readonly progress: TripProgress | null;
   readonly draft: TripDraft | null;
-  /** An export is in flight (Export screen, prd 3.12). */
+  /** A save is in flight (save-all dialog or a per-carousel save, prd 3.22.7). */
   readonly exporting: boolean;
   readonly session: TripSession | null;
   readonly applied: AppliedPlan | null;
@@ -164,7 +164,7 @@ export type AppActions = {
   clearValidation: () => void;
   /** Registers a cleanup (object URL revoke, decoder dispose) run on cancel / reset / new run. */
   trackResource: (dispose: () => void) => () => void;
-  /** Marks an export as running / finished (Export screen `run` / `finally`). */
+  /** Marks a save as running / finished (save run start / `finally`). */
   setExporting: (exporting: boolean) => void;
   /** Picks the review entry shown in the main area (prd 3.22.6.4). */
   selectReviewGroup: (key: string) => void;
@@ -229,7 +229,8 @@ function isEmptyOverrides(o: PlanOverrides): boolean {
     Object.keys(o.carousels).length === 0 &&
     o.restored.length === 0 &&
     o.clearedSuspects.length === 0 &&
-    o.confirmedSuspects.length === 0
+    o.confirmedSuspects.length === 0 &&
+    o.tripName === undefined
   );
 }
 

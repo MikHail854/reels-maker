@@ -78,7 +78,6 @@ function mount(entry: EntryModel): HTMLElement {
         onOpenSlide: () => undefined,
         onOpenSuspect: () => undefined,
         onAdd: () => undefined,
-        onSave: () => undefined,
         onMove: () => undefined,
       }),
     );

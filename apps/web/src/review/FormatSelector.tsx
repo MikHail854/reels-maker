@@ -1,17 +1,7 @@
-import { SLIDE_FORMATS, type SlideFormat } from '@trip-pack/core';
-
-import { type MessageKey, t } from '../app/i18n/ru';
+import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import { Segmented } from '../components/ui/Segmented';
-
-const LABELS: Readonly<Record<SlideFormat, MessageKey>> = {
-  '4:5': 'review.format.4:5',
-  '3:4': 'review.format.3:4',
-  '1:1': 'review.format.1:1',
-  original: 'review.format.original',
-};
-
-const OPTIONS = SLIDE_FORMATS.map((value) => ({ value, label: t(LABELS[value]) }));
+import { FORMAT_OPTIONS } from './formatOptions';
 
 /**
  * «Формат» selector of the review (prd 3.22.3): 4:5 · 3:4 · 1:1 · Без обрезки. A change rebuilds
@@ -29,7 +19,7 @@ export function FormatSelector() {
         </span>
         <Segmented
           label={t('review.format')}
-          options={OPTIONS}
+          options={FORMAT_OPTIONS}
           value={format}
           onChange={(value) => {
             changeSettings({ format: value });

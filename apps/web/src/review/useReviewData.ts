@@ -7,7 +7,7 @@ import {
 import { useMemo, useState } from 'react';
 
 import { useApp } from '../app/store';
-import { defaultTripName } from './tripName';
+import { defaultTripName, effectiveTripName } from './tripName';
 
 const NO_ITEMS: ReadonlyArray<MediaItem> = [];
 const UTC: OffsetResolver = () => 0;
@@ -29,7 +29,7 @@ export function useStartWall(): ChapterStartWall {
  * Default trip name (prd 3.22.7.4) of the current plan; the current year is read once, when the
  * component mounts (the review opens). Empty without a plan.
  */
-export function useTripName(): string {
+export function useDefaultTripName(): string {
   const chapters = useApp((s) => s.plan?.chapters);
   const startWall = useStartWall();
   const [year] = useState(() => new Date().getFullYear());
@@ -37,4 +37,14 @@ export function useTripName(): string {
     () => (chapters === undefined ? '' : defaultTripName(chapters, startWall, year)),
     [chapters, startWall, year],
   );
+}
+
+/**
+ * Trip name shown in the review (prd 3.22.7.4): the name the user typed in the save-all dialog
+ * (kept in the overrides), else the default name. Empty without a plan.
+ */
+export function useTripName(): string {
+  const overrides = useApp((s) => s.overrides);
+  const defaultName = useDefaultTripName();
+  return effectiveTripName(overrides, defaultName);
 }

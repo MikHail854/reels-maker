@@ -728,8 +728,8 @@ describe('selectReviewGroup', () => {
 });
 
 describe('setExporting', () => {
-  it('flags a running export when the Export screen starts one', () => {
-    // prd 3.12.3: the shell hides «О программе» and guards unload while exporting
+  it('flags a running save when the save-all dialog starts one', () => {
+    // prd 3.12.3: the shell hides «О программе» and guards unload while saving
     const store = makeStore();
 
     store.getState().setExporting(true);
@@ -737,7 +737,7 @@ describe('setExporting', () => {
     expect(store.getState().exporting).toBe(true);
   });
 
-  it('clears the flag when the export finishes', () => {
+  it('clears the flag when the save finishes', () => {
     const store = makeStore();
     store.getState().setExporting(true);
 

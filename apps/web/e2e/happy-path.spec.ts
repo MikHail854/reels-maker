@@ -59,16 +59,16 @@ test.describe('happy path', () => {
     await expect(page.getByTestId('chapter-card')).toHaveCount(2);
     await expect(page.getByTestId('error-blocking')).toHaveCount(0);
 
-    await page.getByTestId('nav-export').click();
-    await expect(page.getByTestId('export-dialog')).toBeVisible();
+    await page.getByTestId('save-all').click();
+    await expect(page.getByTestId('save-all-dialog')).toBeVisible();
     const slides = Number(
-      await page.getByTestId('export-summary-slides').getAttribute('data-count'),
+      await page.getByTestId('save-all-summary').getAttribute('data-slides'),
     );
     expect(slides).toBeGreaterThanOrEqual(9); // ≥ 3 carousels × ≥ 3 slides each (prd 3.16.5)
     const downloading = page.waitForEvent('download');
-    await page.getByTestId('export-start').click();
+    await page.getByTestId('save-all-start').click();
     const download = await downloading;
-    await expect(page.getByTestId('export-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
+    await expect(page.getByTestId('save-all-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
     const zip = await readFile(await download.path());
 
     // prd 3.12: slides 1080×1350 JPEG, metadata stripped (no APP1 = EXIF/XMP), ZIP store.

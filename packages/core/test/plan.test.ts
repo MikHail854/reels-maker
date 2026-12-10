@@ -742,6 +742,20 @@ describe('planOverridesSchema', () => {
     expect(overrideIssues(overrides)).toEqual([]);
   });
 
+  // prd 3.22.7.4: the trip name typed in the save-all dialog is persisted with the overrides
+  it('accepts a trip name when it is not blank', () => {
+    const overrides = makeOverrides({ tripName: 'Турция, май' });
+
+    expect(parsePlanOverrides(overrides).tripName).toBe('Турция, май');
+  });
+
+  // prd 3.22.7.4
+  it('rejects a trip name when it is blank', () => {
+    const overrides = makeOverrides({ tripName: '   ' });
+
+    expect(issueKeys(planOverridesSchema, overrides)).toEqual(['tripName: too_small']);
+  });
+
   // prd 2.3
   it('rejects overrides when version is missing', () => {
     const overrides = { carousels: {}, restored: [], clearedSuspects: [], confirmedSuspects: [] };

@@ -396,7 +396,8 @@ export const enhanceOverrideSchema = z.object({
  * `confirmedSuspects` are suspects the user excluded (prd 3.11.6) — the two lists are disjoint;
  * `enhance` (optional, prd 3.20.5) switches and scales the auto-enhance; `carouselOrder`
  * (optional, prd 3.22.6.6) is the user's publication order of carousel keys — unique, applied
- * only within a day group by `publicationOrder`; `version` stays 1.
+ * only within a day group by `publicationOrder`; `tripName` (optional, prd 3.22.7.4) is the trip
+ * name the user typed in the save-all dialog (absent = the default name); `version` stays 1.
  */
 export const planOverridesSchema = z
   .object({
@@ -407,6 +408,7 @@ export const planOverridesSchema = z
     confirmedSuspects: z.array(itemIdSchema),
     enhance: enhanceOverrideSchema.optional(), // prd 3.20.5
     carouselOrder: z.array(z.string().min(1)).optional(), // prd 3.22.6.6
+    tripName: z.string().trim().min(1).optional(), // prd 3.22.7.4
   })
   .superRefine((o, ctx) => {
     addDuplicateIssues(o.restored, ctx, ['restored'], 'restored ids must be unique');

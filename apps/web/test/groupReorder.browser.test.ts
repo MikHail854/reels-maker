@@ -67,7 +67,6 @@ function Harness({ moves }: { moves: Move[] }) {
     onOpenSlide: () => undefined,
     onOpenSuspect: () => undefined,
     onAdd: () => undefined,
-    onSave: () => undefined,
     onMove: (key, to) => {
       moves.push([key, to]);
       if (to === null) return;

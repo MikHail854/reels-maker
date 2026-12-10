@@ -1,7 +1,7 @@
 /**
  * What a save-all will write (prd 3.22.7.2): carousels, slides, the size estimate and the ZIP part
- * count, shown in the dialog before the user starts. Counts follow export-web exactly
- * (`listCarousels` jobs, `planZipParts`). The full save dialog is Task 64.
+ * count, shown in the save-all dialog before the user starts. Counts follow export-web exactly
+ * (`listCarousels` jobs, `planZipParts`).
  */
 import {
   type CarouselJob,
@@ -54,19 +54,17 @@ export function exportSummary(
   };
 }
 
-/** Size unit of {@link sizeParts}: whole MiB below 1 GiB, else GiB with one decimal. */
-export type SizeUnit = 'mb' | 'gb';
-
 const MIB = 1024 ** 2;
-const GIB = 1024 ** 3;
+
+/** Step of the shown size estimate (prd 3.22.7.2: «≈ {MB} МБ» rounded to 10 MB). */
+export const ESTIMATE_STEP_MB = 10; // prd 3.22.7.2
 
 /**
- * Human size of `bytes` for the summary (prd 3.22.7.2), binary units like the 1 GiB part limit:
- * below 1 GiB whole MiB (at least 1 for a non-empty size), else GiB with one decimal and a comma
- * (ru). The unit label comes from the dictionary.
+ * Megabytes (MiB, like the 1 GiB part limit) of the estimate `bytes`, rounded to
+ * {@link ESTIMATE_STEP_MB} (prd 3.22.7.2); a non-empty estimate shows at least one step.
  */
-export function sizeParts(bytes: number): { readonly value: string; readonly unit: SizeUnit } {
-  const mb = Math.round(bytes / MIB);
-  if (mb < 1024) return { value: String(bytes > 0 ? Math.max(1, mb) : 0), unit: 'mb' };
-  return { value: (bytes / GIB).toFixed(1).replace('.', ','), unit: 'gb' };
+export function estimateMegabytes(bytes: number): number {
+  if (bytes <= 0) return 0;
+  const rounded = Math.round(bytes / MIB / ESTIMATE_STEP_MB) * ESTIMATE_STEP_MB;
+  return Math.max(ESTIMATE_STEP_MB, rounded);
 }

@@ -1,16 +1,14 @@
 /**
- * App-side wiring of the save (T15 notes, prd 2.4, 3.22.7): the HEIC-capable slide decoder of
- * media-web, the carousels to save in publication order, the default `<TripName>` on local wall
- * time, and the error boundary that logs an unexpected export `E_INTERNAL` once with an error id
- * (export-web does not log).
+ * App-side wiring of the save (T15 notes, prd 3.22.7): the HEIC-capable slide decoder of
+ * media-web, the carousels to save in publication order and the error boundary that logs an
+ * unexpected save `E_INTERNAL` once with an error id (export-web does not log). The default
+ * `<TripName>` is `review/tripName.ts` (prd 3.22.7.4).
  */
 import {
   AppError,
   chapterStartWallResolver,
   isAppError,
-  formatWallDate,
   type MediaItem,
-  tripDateRange,
   type TripPlan,
 } from '@trip-pack/core';
 import {
@@ -19,7 +17,6 @@ import {
   type DecodeSource,
   type ExportSources,
   listCarousels,
-  TRIP_NAME_PREFIX,
 } from '@trip-pack/export-web';
 import { createHeicDecoder, type HeicDecoder } from '@trip-pack/media-web';
 
@@ -90,23 +87,6 @@ export function saveCarouselJobs(
     session.offsetResolver,
   );
   return listCarousels(plan, session.overrides, startWall);
-}
-
-/**
- * Default `<TripName>` `Trip_<dateFrom>_<dateTo>` (prd 2.4) in the trip's local wall time (each
- * item's own offset, else the browser zone), not the browser zone of `defaultTripName` (T15 note).
- */
-export function defaultExportName(
-  session: Pick<TripSession, 'items' | 'offsetResolver'>,
-  plan: Pick<TripPlan, 'chapters'>,
-): string {
-  const range = tripDateRange(
-    plan,
-    new Map(session.items.map((i) => [i.id, i])),
-    session.offsetResolver,
-  );
-  if (range === null) return TRIP_NAME_PREFIX;
-  return `${TRIP_NAME_PREFIX}_${formatWallDate(range.fromWallMs)}_${formatWallDate(range.toWallMs)}`;
 }
 
 /**

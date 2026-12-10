@@ -30,7 +30,6 @@ const SCREENS: ScreenComponents = {
   processing: ok('screen-processing'),
   review: ok('screen-review'),
   excluded: Throws,
-  export: ok('screen-export'),
   about: BrokenChunk,
 };
 

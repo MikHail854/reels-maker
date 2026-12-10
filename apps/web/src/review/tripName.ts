@@ -3,9 +3,10 @@
  * chapters (else city, else «Поездка»); month = the nominative month of the trip's first day
  * («май»), «май–июнь» when the trip spans two months, «{first}–{last}» for more; the year is
  * appended only when it differs from the current year (passed in: core stays clock-free, the
- * screen reads the clock once when the review opens).
+ * screen reads the clock once when the review opens). The name typed in the save-all dialog is
+ * kept in the trip overrides (`PlanOverrides.tripName`) and wins over the default.
  */
-import type { Chapter, ChapterStartWall } from '@trip-pack/core';
+import type { Chapter, ChapterStartWall, PlanOverrides } from '@trip-pack/core';
 
 import { type MessageKey, t } from '../app/i18n/ru';
 
@@ -73,4 +74,22 @@ export function defaultTripName(
   const year = new Date(first).getUTCFullYear();
   const suffix = year === currentYear ? '' : ` ${String(year)}`;
   return t('tripName.format', { place, months: `${months}${suffix}` });
+}
+
+/** The trip name shown and saved (prd 3.22.7.4): the user's name, else the default. */
+export function effectiveTripName(overrides: PlanOverrides, defaultName: string): string {
+  return overrides.tripName ?? defaultName;
+}
+
+/**
+ * Overrides with the trip name typed in the save-all dialog (prd 3.22.7.4): trimmed; a blank name
+ * or the default one removes the override (the default then follows the plan). Returns `o` itself
+ * when nothing changes.
+ */
+export function withTripName(o: PlanOverrides, typed: string, defaultName: string): PlanOverrides {
+  const name = typed.trim();
+  const next = name === '' || name === defaultName ? undefined : name;
+  if (next === o.tripName) return o;
+  const { tripName: _previous, ...rest } = o;
+  return next === undefined ? rest : { ...rest, tripName: next };
 }

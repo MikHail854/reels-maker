@@ -53,6 +53,7 @@ export const ru = {
   'export.reason.webgl_context_lost': 'сбой видеокарты при отрисовке',
   'export.reason.no_directory_api': 'браузер не умеет сохранять в папку',
   'export.reason.name_exhausted': 'не удалось подобрать имя папки',
+  'export.reason.share': 'не удалось поделиться', // prd 3.22.7.1
   'export.reason.write_failed': 'ошибка записи',
   'export.reason.unknown': 'неизвестная ошибка',
 
@@ -131,7 +132,6 @@ export const ru = {
   // --- Review (T20b, prd 3.11.1–3.11.6) ---
   'review.summaryBadge': 'Итоги поездки',
   'review.counts': 'Фото: {photos} · Видео: {videos} · Исключено: {excluded}',
-  'review.noCarousel': 'Меньше 3 удачных фото — карусель не собрана, фото сохранятся как оригиналы', // prd 3.6.5, 3.16.5
   'review.rename': 'Название главы',
   'review.excludeFromExport': 'Не сохранять', // prd 3.22.6.8
   'review.carousel': 'Карусель: {n} фото',
@@ -209,12 +209,10 @@ export const ru = {
   // --- Placeholders (replaced by T20b / T20c) ---
   'review.title': 'Результат',
   'excluded.title': 'Исключённые',
-  'export.title': 'Сохранение',
   'about.title': 'О программе',
 
   // --- Excluded bin (T20c, prd 3.11.3) ---
   'excluded.backToTrip': '← К поездке', // prd 3.22.9
-  'excluded.saveAll': 'Сохранить все', // prd 3.22.9
   'excluded.intro': '{n} фото не попали в подборку. Ваши файлы не удаляются.', // prd 3.22.9
   'excluded.reasons': 'Причины исключения',
   'excluded.empty': 'Ничего не исключено',
@@ -243,54 +241,59 @@ export const ru = {
   'excluded.thumb.none': 'Нет превью',
   'excluded.unknownFile': 'файл',
 
-  // --- Export dialog (T20c, prd 2.4, 3.12) ---
-  'export.target': 'Куда сохранить',
-  'export.target.zip': 'ZIP-архив',
-  'export.target.zipHint': 'В «Загрузки»; большой архив скачивается частями по 1 ГБ',
-  'export.target.directory': 'В папку',
-  'export.target.directoryHint':
-    'В выбранной папке появится новая папка поездки, существующие файлы не меняются',
-  'export.target.noDirectory': 'Сохранение в папку доступно в Chrome и Edge на компьютере',
-  'export.originals': 'Оригиналы по папкам глав',
-  'export.originalsHint': 'Копии исходных файлов без изменений; исключённые не копируются',
-  'export.videos': 'вместе с видео',
-  'export.name': 'Название поездки',
-  'export.nameHint': 'Так будет называться архив или папка',
-  'export.summary.title': 'Будет сохранено',
-  'export.summary.carousels': 'Каруселей: {n}',
-  'export.summary.slides': 'Слайдов JPEG (до 2160×2700): {n}',
-  'export.summary.originals': 'Оригиналов: {n} ({size})',
-  'export.summary.parts': 'Частей архива (по 1 ГБ): ≈ {n}',
-  'export.size.mb': '{n} МБ',
-  'export.size.gb': '{n} ГБ',
-  'export.summary.skipped': 'Не сохраняются (вы исключили): {n}',
-  'export.summary.nothing': 'Нечего сохранять',
-  'export.privacy':
-    'Всё сохраняется только на этом устройстве. В слайдах каруселей нет метаданных и геолокации; оригиналы копируются без изменений, со всеми их данными.',
-  'export.start': 'Сохранить',
-  'export.preparing': 'Готовим…',
-  'export.progress': 'Сохранено {done} из {total}',
-  'export.progress.part': 'Часть {k} из {n}: сохранено {done} из {total}',
-  'export.cancel': 'Отменить',
-  'export.done': 'Готово',
-  'export.done.zip': 'Архив «{name}» скачивается — файлов: {n}',
-  'export.done.directory': 'Записано в папку «{name}» — файлов: {n}',
-  'export.done.parts': 'Скачано частей: {n}, файлов: {m}',
-  'export.part.done': 'Часть {k} скачана',
-  'export.part.of': 'Всего частей: {n}. Распакуйте все части в одно место — получится одна папка',
-  'export.part.prepare': 'Подготовить часть {k}',
-  'export.part.ready': 'Часть {k} готова',
-  'export.part.download': 'Скачать часть {k}',
-  'export.part.leaveHint': 'Если уйти с этого экрана, оставшиеся части придётся сохранять заново',
-  'export.cancelled': 'Сохранение отменено',
-  'export.partial': 'Уже записанные файлы остались в папке «{name}»',
-  'export.again': 'Сохранить ещё раз',
-  'export.retry': 'Попробовать снова',
-  'export.toReview': 'К результату',
+  // --- Save (T64, prd 3.22.7; ZIP parts flow of prd 3.17.2) ---
+  'save.all.title': 'Сохранить все карусели', // prd 3.22.7.2
+  'save.all.carousels.one': '{n} карусель',
+  'save.all.carousels.few': '{n} карусели',
+  'save.all.carousels.many': '{n} каруселей',
+  'save.all.slides.one': '{n} слайд',
+  'save.all.slides.few': '{n} слайда',
+  'save.all.slides.many': '{n} слайдов',
+  'save.all.summary': '{carousels} · {slides} · ≈ {mb} МБ', // prd 3.22.7.2
+  'save.all.name': 'Название поездки', // prd 3.22.7.4
+  'save.all.nameHint': 'Так будет называться папка или архив',
+  'save.all.format': 'Формат слайдов', // prd 3.22.7.2
+  'save.all.note':
+    'Внутри будет по папке на каждую карусель: «{first}», «{next} …». Слайды пронумерованы в порядке публикации.',
+  'save.all.noteOne':
+    'Внутри будет папка «{first}». Слайды пронумерованы в порядке публикации.',
+  'save.all.parts': 'Архив больше 1 ГБ, он скачается частями: ≈ {n}', // prd 3.22.7.5
+  'save.all.skipped': 'Не сохраняются (вы исключили): {n}',
+  'save.all.nothing': 'Нечего сохранять',
+  'save.all.privacy':
+    'Всё сохраняется только на этом устройстве. В слайдах нет метаданных и геолокации.',
+  'save.all.directory': 'Выбрать папку и сохранить', // prd 3.22.7.2
+  'save.all.zip': 'Скачать архив', // prd 3.22.7.2
+  'save.all.dismiss': 'Отмена',
+  'save.preparing': 'Готовим…',
+  'save.progressLabel': 'Ход сохранения',
+  'save.progress': 'Сохранено {done} из {total}',
+  'save.progress.part': 'Часть {k} из {n}: сохранено {done} из {total}',
+  'save.cancel': 'Отменить',
+  'save.done': 'Готово',
+  'save.done.zip': 'Архив «{name}» скачивается, файлов: {n}',
+  'save.done.directory': 'Записано в папку «{name}», файлов: {n}',
+  'save.done.parts': 'Скачано частей: {n}, файлов: {m}',
+  'save.part.done': 'Часть {k} скачана', // prd 3.17.2
+  'save.part.of': 'Всего частей: {n}. Распакуйте все части в одно место, получится одна папка',
+  'save.part.prepare': 'Подготовить часть {k}', // prd 3.17.2
+  'save.part.ready': 'Часть {k} готова',
+  'save.part.download': 'Скачать часть {k}', // prd 3.17.2
+  'save.part.leaveHint': 'Если закрыть это окно, оставшиеся части придётся сохранять заново',
+  'save.cancelled': 'Сохранение отменено',
+  'save.partial': 'Уже записанные файлы остались в папке «{name}»',
+  'save.again': 'Сохранить ещё раз',
+  'save.retry': 'Попробовать снова',
+  'save.close': 'Закрыть',
+  'save.row.preparing': 'Готовим {i}/{k}', // prd 3.22.7.1
+  'save.row.share': 'Сохранить в Фото', // prd 3.22.7.1
+  'save.row.done.share': 'Готово',
+  'save.row.done.directory': 'Сохранено в папку «{name}»',
+  'save.row.done.zip': 'Архив «{name}» скачивается',
 
   // --- About (T20c, prd 3.10, licences) ---
   'about.purpose':
-    'Trip Pack разбирает всю поездку: убирает дубли и неудачные кадры, делит поездку на главы и собирает готовые карусели и отсортированные оригиналы.',
+    'Trip Pack разбирает всю поездку: убирает дубли и неудачные кадры, делит поездку на главы и собирает готовые карусели, которые можно сохранить.',
   'about.privacy.title': 'Приватность',
   'about.privacy':
     'Файлы не покидают устройство: всё считается в браузере, без аккаунтов и серверов. Фото, видео, координаты и метаданные никуда не отправляются.',
@@ -306,7 +309,7 @@ export const ru = {
   'about.notice.aesthetic': 'Оценка привлекательности кадра.',
   'about.notice.faces': 'Поиск лиц, улыбок и открытых глаз.',
   'about.notice.sface':
-    'Узнавание участников поездки по лицам — только на устройстве, данные лиц не покидают браузер и не попадают в экспорт.',
+    'Узнавание участников поездки по лицам — только на устройстве, данные лиц не покидают браузер и не попадают в сохранённые файлы.',
   'about.notice.mediapipe': 'Среда выполнения моделей лиц (с файлом NOTICE пакета).',
   'about.notice.onnx': 'Среда выполнения моделей CLIP и SFace.',
   'about.notice.libheif':

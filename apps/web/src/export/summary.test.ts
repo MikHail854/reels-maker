@@ -2,7 +2,7 @@ import { IDENTITY_COLOR, type Slide } from '@trip-pack/core';
 import { type CarouselJob, SLIDE_ESTIMATE_BYTES } from '@trip-pack/export-web';
 import { describe, expect, it } from 'vitest';
 
-import { exportSummary, sizeParts } from './summary';
+import { estimateMegabytes, exportSummary } from './summary';
 
 function slide(itemId: string): Slide {
   return {
@@ -28,7 +28,6 @@ function job(key: string, number: string, slides: number): CarouselJob {
 const JOBS = [job('summary', '00', 2), job('a', '01', 3), job('b', '02', 2)];
 
 const MIB = 1024 ** 2;
-const GIB = 1024 ** 3;
 
 describe('exportSummary', () => {
   it('counts the carousels, their slides and the 1.5 MiB-per-slide estimate (prd 3.22.7.2)', () => {
@@ -62,19 +61,17 @@ describe('exportSummary', () => {
   });
 });
 
-describe('sizeParts', () => {
-  it('shows whole megabytes below 1 GiB', () => {
-    expect(sizeParts(350 * MIB + 1000)).toEqual({ value: '350', unit: 'mb' });
-  });
-
-  it('shows at least 1 MB for a small non-empty size', () => {
-    expect([sizeParts(10), sizeParts(0)]).toEqual([
-      { value: '1', unit: 'mb' },
-      { value: '0', unit: 'mb' },
+describe('estimateMegabytes', () => {
+  // prd 3.22.7.2: «≈ {MB} МБ», rounded to 10 MB
+  it('rounds the estimate to 10 MB when it is shown', () => {
+    expect([estimateMegabytes(7 * SLIDE_ESTIMATE_BYTES), estimateMegabytes(14 * MIB)]).toEqual([
+      10, 10,
     ]);
+    expect(estimateMegabytes(15 * MIB)).toBe(20);
+    expect(estimateMegabytes(1504 * MIB)).toBe(1500);
   });
 
-  it('shows gigabytes with one decimal and a comma from 1 GiB', () => {
-    expect(sizeParts(1.44 * GIB)).toEqual({ value: '1,4', unit: 'gb' });
+  it('shows at least 10 MB for a small non-empty estimate and 0 for nothing', () => {
+    expect([estimateMegabytes(1), estimateMegabytes(0)]).toEqual([10, 0]);
   });
 });

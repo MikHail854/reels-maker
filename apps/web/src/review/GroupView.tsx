@@ -5,11 +5,13 @@ import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import { PhotoThumb } from '../components/SlideThumb';
 import { Button } from '../components/ui/Button';
+import { Toast } from '../components/ui/Toast';
 import { CarouselRow, type HandleProps } from './CarouselRow';
 import { clearSuspect, confirmSuspects } from './edits';
 import { FormatSelector } from './FormatSelector';
 import type { EntryModel, RowModel } from './layout';
 import { dropIndex, type ListGeometry, moved } from './reorder';
+import { type CarouselSaveDeps, useCarouselSave } from './useCarouselSave';
 
 /** Suspects of one chapter of the group (prd 3.11.6). */
 export type ChapterSuspects = { readonly chapterId: string; readonly ids: ReadonlyArray<string> };
@@ -25,7 +27,8 @@ type GroupViewProps = {
   readonly onOpenSlide: (key: string, index: number) => void;
   readonly onOpenSuspect: (chapterId: string, index: number) => void;
   readonly onAdd: (key: string) => void;
-  readonly onSave: (key: string) => void;
+  /** Replaces the per-carousel save's browser dependencies (tests only). */
+  readonly saveDeps?: Partial<CarouselSaveDeps>;
   /**
    * Moves a carousel within the group (prd 3.22.6.6); `toIndex` null = a drop outside the group
    * (refused).
@@ -223,12 +226,14 @@ function SuspectsSection({
  * Main area of the review (prd 3.22.6.4): the selected entry's label and title, the «Формат»
  * selector (prd 3.22.3), then its carousels in publication order — or «Мало хороших кадров для
  * карусели» and the day's photo count when it has none (prd 3.22.6.3) — and the day's suspects
- * (prd 3.11.6).
+ * (prd 3.11.6). Each row saves on its own (prd 3.22.7.1); the group owns the save, so leaving the
+ * group (this view is keyed by it) stops a running save and releases slides prepared for sharing.
  */
 export function GroupView(props: GroupViewProps) {
   const { entry, look, format, editingKey, onEdit } = props;
   const reorderable = entry.kind === 'day';
   const { listRef, drag, order, handleFor } = useRowDrag(entry.rows, props.onMove);
+  const save = useCarouselSave(props.saveDeps);
   return (
     <div className="flex flex-col gap-6" data-testid="group-view" data-key={entry.key}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -279,8 +284,14 @@ export function GroupView(props: GroupViewProps) {
                 onEdit={() => {
                   onEdit(editingKey === row.key ? null : row.key);
                 }}
-                onSave={() => {
-                  props.onSave(row.key);
+                save={{
+                  state: save.stateOf(row.key),
+                  blocked: save.busy,
+                  onSave: () => {
+                    save.start(row.key);
+                  },
+                  onShare: save.share,
+                  onCancel: save.cancel,
                 }}
                 onOpenSlide={(i) => {
                   props.onOpenSlide(row.key, i);
@@ -294,6 +305,7 @@ export function GroupView(props: GroupViewProps) {
         </ol>
       )}
       <SuspectsSection suspects={props.suspects} onOpen={props.onOpenSuspect} />
+      <Toast message={save.notice} onHide={save.clearNotice} />
     </div>
   );
 }

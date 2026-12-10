@@ -156,7 +156,7 @@ function useStats(model: ReturnType<typeof reviewModel> | null): ReviewStats {
  * Review screen (prd 3.22.6): the sidebar (trip name, stats, «Настройки поездки», «Итоги поездки»
  * and the day groups) or the group chips on phones; the selected group with the «Формат» selector
  * and its carousels in publication order (drag / Alt+↑↓ within the group, prd 3.22.6.6), each
- * with «Изменить» (the carousel editor, prd 3.11.2) and «Сохранить»; the full-screen preview (prd
+ * with «Изменить» (the carousel editor, prd 3.11.2) and «Сохранить» (prd 3.22.7.1); the full-screen preview (prd
  * 3.11.5), the alternates drawer and the «Добавить фото» picker (prd 3.19.3). Video items are not
  * shown (prd 3.22.6.10).
  */
@@ -167,7 +167,6 @@ export function Review() {
   const picked = useApp((s) => s.reviewGroup);
   const selectReviewGroup = useApp((s) => s.selectReviewGroup);
   const setOverrides = useApp((s) => s.setOverrides);
-  const go = useApp((s) => s.go);
   const startWall = useStartWall();
   const tripName = useTripName();
   const [viewer, setViewer] = useState<Viewer | null>(null);
@@ -477,9 +476,6 @@ export function Review() {
               setViewer({ source: { kind: 'suspects', key: chapterId }, index });
             }}
             onAdd={setAdder}
-            onSave={() => {
-              go('export'); // placeholder until the per-carousel save of prd 3.22.7.1 (T64)
-            }}
             onMove={move}
           />
         )}

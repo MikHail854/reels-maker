@@ -195,18 +195,18 @@ test.describe('performance (prd §5)', () => {
     const rebuilds: number[] = [];
     for (let i = 0; i < 5; i++) rebuilds.push(await rebuildMs(page));
 
-    await page.getByTestId('nav-export').click();
+    await page.getByTestId('save-all').click();
     // prd §5 measures the carousel slides (the save has no originals since prd 3.22.7.5).
     const slides = Number(
-      await page.getByTestId('export-summary-slides').getAttribute('data-count'),
+      await page.getByTestId('save-all-summary').getAttribute('data-slides'),
     );
     const carousels = Number(
-      await page.getByTestId('export-summary-carousels').getAttribute('data-count'),
+      await page.getByTestId('save-all-summary').getAttribute('data-carousels'),
     );
     const downloading = page.waitForEvent('download', { timeout: 60 * 60_000 });
     const exportStarted = Date.now();
-    await page.getByTestId('export-start').click();
-    await expect(page.getByTestId('export-done')).toBeVisible({ timeout: 60 * 60_000 });
+    await page.getByTestId('save-all-start').click();
+    await expect(page.getByTestId('save-all-done')).toBeVisible({ timeout: 60 * 60_000 });
     const exportMs = Date.now() - exportStarted;
     await (await downloading).delete();
     const exportPeak = sampler.takePeak();

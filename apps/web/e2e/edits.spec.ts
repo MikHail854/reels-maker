@@ -168,15 +168,15 @@ test.describe('review edits', () => {
 
     // Export renders the applied plan: one JPEG per slide of every carousel.
     const slides = await totalSlides(page);
-    await page.getByTestId('nav-export').click();
-    await expect(page.getByTestId('export-summary-slides')).toHaveAttribute(
-      'data-count',
+    await page.getByTestId('save-all').click();
+    await expect(page.getByTestId('save-all-summary')).toHaveAttribute(
+      'data-slides',
       String(slides),
     );
     const downloading = page.waitForEvent('download');
-    await page.getByTestId('export-start').click();
+    await page.getByTestId('save-all-start').click();
     const download = await downloading;
-    await expect(page.getByTestId('export-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
+    await expect(page.getByTestId('save-all-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
     const root = download.suggestedFilename().replace(/\.zip$/, '');
     const entries = readStoredZip(await readFile(await download.path()));
     // prd 3.22.7.3: <TripName>/<NN title>/NN.jpg, slides only

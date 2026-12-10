@@ -1,7 +1,7 @@
 import { CAROUSEL_SIZE_MAX, type Look, type SlideFormat } from '@trip-pack/core';
 import { type KeyboardEvent, type PointerEvent, type ReactNode, useId } from 'react';
 
-import { t, tPlural } from '../app/i18n/ru';
+import { errorIdText, errorText, t, tPlural } from '../app/i18n/ru';
 import { SlideThumb } from '../components/SlideThumb';
 import { Button } from '../components/ui/Button';
 import { IconButton } from '../components/ui/IconButton';
@@ -9,6 +9,7 @@ import { DownloadIcon, GripIcon, PlusIcon } from '../components/ui/icons';
 import { FOCUS_RING } from '../components/ui/styles';
 import type { RowModel } from './layout';
 import { tileAspect } from './tiles';
+import type { RowSaveState } from './useCarouselSave';
 
 /** Tile column: 96 px on phones, 104 px from 1024 px (prd 3.22.6.4, 6.9). */
 const TILE = 'w-24 shrink-0 lg:w-[104px]';
@@ -38,12 +39,114 @@ type CarouselRowProps = {
   readonly editor: ReactNode;
   readonly editing: boolean;
   readonly onEdit: () => void;
-  readonly onSave: () => void;
+  /** Per-carousel «Сохранить» (prd 3.22.7.1). */
+  readonly save: RowSaveProps;
   readonly onOpenSlide: (index: number) => void;
   readonly onAdd: () => void;
   /** Caption row slot (prd 3.22.8, T63). */
   readonly caption?: ReactNode;
 };
+
+/** Save controls of a row (prd 3.22.7.1, `useCarouselSave`). */
+export type RowSaveProps = {
+  readonly state: RowSaveState;
+  /** Another carousel is being saved: «Сохранить» waits. */
+  readonly blocked: boolean;
+  readonly onSave: () => void;
+  /** Share step 2 «Сохранить в Фото» (a fresh click calls `navigator.share`). */
+  readonly onShare: () => void;
+  readonly onCancel: () => void;
+};
+
+/**
+ * «Сохранить» (text button from 1024 px, icon on phones); while saving «Готовим {i}/{k}» and
+ * «Отменить»; once the slides are ready to share, «Сохранить в Фото» (prd 3.22.7.1). A carousel
+ * excluded from saving has no number and cannot be saved (prd 3.22.6.8).
+ */
+function SaveControls({
+  row,
+  titleId,
+  save,
+}: {
+  row: RowModel;
+  titleId: string;
+  save: RowSaveProps;
+}) {
+  const { state } = save;
+  if (state.kind === 'running') {
+    const total = state.progress?.total ?? row.carousel.slides.length;
+    return (
+      <>
+        <span
+          className="px-1 text-[13px] text-soft tabular-nums"
+          aria-live="polite"
+          data-testid="row-save-progress"
+          data-done={state.progress?.done ?? 0}
+          data-total={total}
+        >
+          {t('save.row.preparing', { i: state.progress?.done ?? 0, k: total })}
+        </span>
+        <Button size="sm" variant="ghost" onClick={save.onCancel} data-testid="row-save-cancel">
+          {t('save.cancel')}
+        </Button>
+      </>
+    );
+  }
+  if (state.kind === 'ready') {
+    return (
+      <Button
+        size="sm"
+        variant="primary"
+        onClick={save.onShare}
+        aria-describedby={titleId}
+        data-testid="row-share"
+      >
+        {t('save.row.share')}
+      </Button>
+    );
+  }
+  const disabled = row.number === null || save.blocked;
+  return (
+    <>
+      <Button
+        size="sm"
+        onClick={save.onSave}
+        disabled={disabled}
+        aria-describedby={titleId}
+        className="max-lg:hidden"
+        data-testid="row-save"
+      >
+        <DownloadIcon />
+        {t('review.row.save')}
+      </Button>
+      <IconButton
+        label={t('review.row.saveLabel', { title: row.title })}
+        icon={<DownloadIcon />}
+        onClick={save.onSave}
+        disabled={disabled}
+        className="lg:hidden"
+        data-testid="row-save-icon"
+      />
+    </>
+  );
+}
+
+/** Why the last save of the row failed (prd 3.22.11: `E_EXPORT_FAILED` with its reason). */
+function SaveError({ state }: { state: RowSaveState }) {
+  if (state.kind !== 'failed') return null;
+  const id = errorIdText(state.error);
+  return (
+    <p
+      role="alert"
+      className="rounded-ctl bg-note px-3 py-2 text-[13px]"
+      data-testid="row-save-error"
+      data-code={state.error.code}
+    >
+      {errorText(state.error)}
+      {id !== null && <span className="ml-2 text-xs text-muted">{id}</span>}
+    </p>
+  );
+}
 
 function Strip({
   row,
@@ -95,7 +198,7 @@ function Strip({
 /**
  * One carousel of the selected group (prd 3.22.6.4): drag handle (prd 3.22.6.6), publication number
  * (or «Не сохраняется», dimmed, prd 3.22.6.8), short title and the slide count, «Изменить» and
- * «Сохранить»; the strip of slide previews at the format aspect with the dashed «Добавить фото»
+ * «Сохранить» (prd 3.22.7.1); the strip of slide previews at the format aspect with the dashed «Добавить фото»
  * tile (hidden at 20 slides, prd 3.19.3); the caption slot (prd 3.22.8).
  */
 export function CarouselRow({
@@ -108,7 +211,7 @@ export function CarouselRow({
   editor,
   editing,
   onEdit,
-  onSave,
+  save,
   onOpenSlide,
   onAdd,
   caption,
@@ -181,25 +284,10 @@ export function CarouselRow({
           >
             {t(editing ? 'review.row.done' : 'review.row.edit')}
           </Button>
-          <Button
-            size="sm"
-            onClick={onSave}
-            aria-describedby={titleId}
-            className="max-lg:hidden"
-            data-testid="row-save"
-          >
-            <DownloadIcon />
-            {t('review.row.save')}
-          </Button>
-          <IconButton
-            label={t('review.row.saveLabel', { title: row.title })}
-            icon={<DownloadIcon />}
-            onClick={onSave}
-            className="lg:hidden"
-            data-testid="row-save-icon"
-          />
+          <SaveControls row={row} titleId={titleId} save={save} />
         </div>
       </div>
+      <SaveError state={save.state} />
       {editing ? (
         editor
       ) : (

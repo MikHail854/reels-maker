@@ -8,7 +8,7 @@ import {
 } from '@trip-pack/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { defaultExportName, runExport, saveCarouselJobs } from './exportWiring';
+import { runExport, saveCarouselJobs } from './exportWiring';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -32,42 +32,6 @@ function item(id: string, capturedAt: number, tzOffsetMin: number | null): Media
     features: null,
   };
 }
-
-function planWith(itemIds: string[]): Pick<TripPlan, 'chapters'> {
-  return {
-    chapters: [
-      {
-        id: 'chapter:a',
-        title: 't',
-        place: null,
-        dateFrom: 0,
-        dateTo: 0,
-        itemIds,
-        videoIds: [],
-        carousel: null,
-        alternates: [],
-      },
-    ],
-  };
-}
-
-describe('defaultExportName', () => {
-  it('uses the local wall date of the capture place, not the browser zone (prd 2.4, T15)', () => {
-    // 2026-07-13 22:30 UTC is already 14 July in UTC+3; 2026-07-16 21:00 UTC is 16 July in UTC−2.
-    const items = [
-      item('a', Date.UTC(2026, 6, 13, 22, 30), 180),
-      item('b', Date.UTC(2026, 6, 16, 21), -120),
-    ];
-
-    const name = defaultExportName({ items, offsetResolver: () => 0 }, planWith(['a', 'b']));
-
-    expect(name).toBe('Trip_2026-07-14_2026-07-16');
-  });
-
-  it('returns the bare prefix when the plan has no dated item', () => {
-    expect(defaultExportName({ items: [], offsetResolver: () => 0 }, planWith([]))).toBe('Trip');
-  });
-});
 
 /** A chapter starting at its only photo, with a one-slide carousel. */
 function carouselChapter(id: string, title: string, photo: MediaItem): Chapter {

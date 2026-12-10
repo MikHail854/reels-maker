@@ -1,7 +1,8 @@
 /**
- * One save-all run of the app (prd 3.22.7.2–3.22.7.3, prd 3.22.7.5): builds the sources and the
- * HEIC-capable decoder from the session, calls export-web for the chosen target behind the app
- * error boundary (`runExport`) and always releases the decoder's workers after each run (also on
+ * Save runs of the app (prd 3.22.7): one carousel (`runCarouselSaveJob`, prd 3.22.7.1) or all of
+ * them (`runExportJob`, prd 3.22.7.2–3.22.7.3, prd 3.22.7.5). Both build the sources and the
+ * HEIC-capable decoder from the session, call export-web for the chosen target behind the app
+ * error boundary (`runExport`) and always release the decoder's workers after each run (also on
  * cancel/error, prd 3.13). A ZIP is downloaded part by part (parts split at carousel boundaries):
  * part 1 automatically, each further part in two clicks — `nextPart` builds (renders) it, then
  * `PreparedZipPart.download` starts its download under a fresh user gesture (a build takes
@@ -12,6 +13,10 @@ import { AppError, type AppliedPlan } from '@trip-pack/core';
 import {
   type CarouselJob,
   type ExportProgress,
+  type RenderInputs,
+  exportCarouselToDirectory,
+  exportCarouselToZip,
+  exportOneCarousel,
   exportSourcesFrom,
   exportTripToDirectory,
   startZipExport,
@@ -89,16 +94,25 @@ export type ExportJobResult =
     }
   | { readonly kind: 'directory'; readonly folderName: string; readonly fileCount: number };
 
-/** Starts the download of `part`; its object URL is revoked by the timer or on reset (prd 3.13). */
-function downloadPart(part: ZipPartResult, trackResource: ExportJobInput['trackResource']): void {
+/** Starts the download of `blob`; its object URL is revoked by the timer or on reset (prd 3.13). */
+function downloadBlobTracked(
+  blob: Blob,
+  fileName: string,
+  trackResource: ExportJobInput['trackResource'],
+): void {
   let untrackDownload: (() => void) | null = null;
-  const revoke = downloadBlob(part.blob, part.fileName, {
+  const revoke = downloadBlob(blob, fileName, {
     // a fired revoke leaves nothing to release on reset
     onRevoked: () => {
       untrackDownload?.();
     },
   });
   untrackDownload = trackResource(revoke);
+}
+
+/** Starts the download of a ZIP part (prd 3.22.7.5). */
+function downloadPart(part: ZipPartResult, trackResource: ExportJobInput['trackResource']): void {
+  downloadBlobTracked(part.blob, part.fileName, trackResource);
 }
 
 /** Holds the built part of `step` until its download is started from a click (prd 3.17.2). */
@@ -175,6 +189,35 @@ function zipStepResult(
   return { kind: 'zip', part: { index, partCount, fileName, fileCount }, totalFiles, nextPart };
 }
 
+/** Render inputs of a save run (everything but the carousels and the target). */
+type RunInputs = Pick<ExportJobInput, 'session' | 'applied' | 'signal' | 'onProgress'>;
+
+/**
+ * Builds the render inputs of a run (sources, HEIC-capable decoder, LUTs) and runs `work` with
+ * them behind the app error boundary; the decoder's workers are released when `work` ends.
+ */
+function withRenderInputs<T>(
+  input: RunInputs,
+  trackResource: ExportJobInput['trackResource'],
+  work: (common: RenderInputs, decoder: ExportDecoder) => Promise<T>,
+): Promise<T> {
+  const { session, applied, signal, onProgress } = input;
+  return runExport(async () => {
+    const heicNative = await heicNativeOnce();
+    const sources = exportSourcesFrom(session.items, session.ingest.files);
+    const decoder = createExportDecoder(sources, session.items, heicNative);
+    const common: RenderInputs = {
+      look: applied.plan.look,
+      sources,
+      decodeSource: decoder.decodeSource,
+      lutUrls: LUT_URLS,
+      signal,
+      onProgress,
+    };
+    return withDecoder(decoder, trackResource, () => work(common, decoder));
+  });
+}
+
 /**
  * Runs the save and, for a ZIP, builds part 1 and starts its download (object URL revoked
  * afterwards); the following parts are built by the result's `nextPart` (prd 3.22.7.5).
@@ -184,28 +227,65 @@ function zipStepResult(
  *   prd 3.12.4), `E_OUT_OF_MEMORY`, `E_INTERNAL` (logged once with an error id)
  */
 export function runExportJob(input: ExportJobInput): Promise<ExportJobResult> {
-  const { session, applied, destination, signal } = input;
-  return runExport(async () => {
-    const heicNative = await heicNativeOnce();
-    const sources = exportSourcesFrom(session.items, session.ingest.files);
-    const decoder = createExportDecoder(sources, session.items, heicNative);
-    const common = {
-      carousels: input.carousels,
-      look: applied.plan.look,
-      sources,
-      tripName: input.tripName,
-      decodeSource: decoder.decodeSource,
-      lutUrls: LUT_URLS,
-      signal,
-      onProgress: input.onProgress,
-    };
-    return withDecoder(decoder, input.trackResource, async (): Promise<ExportJobResult> => {
-      if (destination.kind === 'zip') {
-        const step = await startZipExport(common);
-        return zipStepResult(step, 0, decoder, input.trackResource);
-      }
-      const result = await exportTripToDirectory({ ...common, directory: destination.directory });
+  const { destination, trackResource } = input;
+  return withRenderInputs(input, trackResource, async (common, decoder) => {
+    const trip = { ...common, carousels: input.carousels, tripName: input.tripName };
+    if (destination.kind === 'zip') {
+      const step = await startZipExport(trip);
+      return zipStepResult(step, 0, decoder, trackResource);
+    }
+    const result = await exportTripToDirectory({ ...trip, directory: destination.directory });
+    return { kind: 'directory', folderName: result.folderName, fileCount: result.fileCount };
+  });
+}
+
+/**
+ * Target of a per-carousel save (prd 3.22.7.1): slide files to share (step 2 is
+ * `navigator.share` from a fresh click), a new sub-folder of a picked directory, or a ZIP.
+ */
+export type CarouselSaveDestination = { readonly kind: 'share' } | ExportDestination;
+
+/** Inputs of {@link runCarouselSaveJob}. */
+export type CarouselSaveInput = RunInputs & {
+  /** The carousel (`saveCarouselJobs` entry). */
+  readonly job: CarouselJob;
+  readonly destination: CarouselSaveDestination;
+  readonly trackResource: ExportJobInput['trackResource'];
+};
+
+/** Outcome of a per-carousel save. */
+export type CarouselSaveResult =
+  /** Rendered `01.jpg`… held for `navigator.share({ files })`; drop the array to release them. */
+  | { readonly kind: 'files'; readonly files: ReadonlyArray<File> }
+  | { readonly kind: 'directory'; readonly folderName: string; readonly fileCount: number }
+  /** `<NN title>.zip`; its download has started. */
+  | { readonly kind: 'zip'; readonly fileName: string; readonly fileCount: number };
+
+/**
+ * Saves one carousel (prd 3.22.7.1): renders its slides (3.17.1 sizes, the plan's format) into
+ * JPEG files for sharing, into a new `<NN title>` sub-folder of the picked directory (prd 3.12.6:
+ * ` (2)` on collision, nothing overwritten), or into `<NN title>.zip` whose download starts at
+ * once. Source files are only read (prd 3.12.5).
+ *
+ * @throws AppError `E_CANCELLED` (signal; directory: `details.folderName` once the folder exists),
+ *   `E_EXPORT_FAILED` (`details.reason`), `E_OUT_OF_MEMORY`, `E_INTERNAL` (logged once with an id)
+ */
+export function runCarouselSaveJob(input: CarouselSaveInput): Promise<CarouselSaveResult> {
+  const { destination, job, trackResource } = input;
+  return withRenderInputs(input, trackResource, async (common): Promise<CarouselSaveResult> => {
+    const options = { ...common, job };
+    if (destination.kind === 'share') {
+      return { kind: 'files', files: await exportOneCarousel(options) };
+    }
+    if (destination.kind === 'directory') {
+      const result = await exportCarouselToDirectory({
+        ...options,
+        directory: destination.directory,
+      });
       return { kind: 'directory', folderName: result.folderName, fileCount: result.fileCount };
-    });
+    }
+    const zip = await exportCarouselToZip(options);
+    downloadBlobTracked(zip.blob, zip.fileName, trackResource);
+    return { kind: 'zip', fileName: zip.fileName, fileCount: zip.fileCount };
   });
 }

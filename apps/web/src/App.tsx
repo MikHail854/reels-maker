@@ -8,16 +8,16 @@ import { AppHeader } from './components/AppHeader';
 import { ErrorBanner, WarningList } from './components/ErrorBanner';
 import { ScreenBoundary } from './components/ScreenBoundary';
 import { Button } from './components/ui/Button';
+import { SaveAllButton } from './review/SaveAllButton';
 import { useTripName } from './review/useReviewData';
 import { Pick } from './screens/Pick';
 import { Processing } from './screens/Processing';
 import { Unsupported } from './screens/Unsupported';
 
-// Result screens (render-web previews, export-web, licences) load after the first run (T21:
+// Result screens (render-web previews, licences; export-web loads with the save dialog) load after the first run (T21:
 // keeps the pick screen's bundle small).
 const Review = lazyScreen(() => import('./screens/Review').then((m) => m.Review));
 const Excluded = lazyScreen(() => import('./screens/Excluded').then((m) => m.Excluded));
-const Export = lazyScreen(() => import('./screens/Export').then((m) => m.Export));
 const About = lazyScreen(() => import('./screens/About').then((m) => m.About));
 
 /** Screen components by store screen. */
@@ -29,7 +29,6 @@ const SCREENS: ScreenComponents = {
   processing: Processing,
   review: Review,
   excluded: Excluded,
-  export: Export,
   about: About,
 };
 
@@ -70,16 +69,7 @@ function ReviewHeader() {
           >
             {t('review.header.excluded', { n: excluded })}
           </Button>
-          <Button
-            variant="primary"
-            className="order-last ml-1 max-sm:px-4"
-            onClick={() => {
-              go('export'); // the Export screen is the save entry until T64
-            }}
-            data-testid="save-all"
-          >
-            {t('review.saveAll')}
-          </Button>
+          <SaveAllButton className="order-last ml-1 max-sm:px-4" testId="save-all" />
         </>
       }
     />
@@ -104,18 +94,7 @@ function ExcludedHeader() {
           {t('excluded.backToTrip')}
         </Button>
       }
-      actions={
-        <Button
-          variant="primary"
-          className="order-last ml-1"
-          onClick={() => {
-            go('export'); // the Export screen is the save entry until T64
-          }}
-          data-testid="excluded-save-all"
-        >
-          {t('excluded.saveAll')}
-        </Button>
-      }
+      actions={<SaveAllButton className="order-last ml-1" testId="excluded-save-all" />}
     />
   );
 }
@@ -126,7 +105,7 @@ function Header() {
   const exporting = useApp((s) => s.exporting);
   if (screen === 'excluded') return <ExcludedHeader />;
   if (screen === 'review') return <ReviewHeader />;
-  // Leaving a run / an export would abort it (prd 3.12.3: the user is told partial files stay).
+  // Leaving a run / a save would abort it (prd 3.12.3: the user is told partial files stay).
   const showAbout =
     screen !== 'about' && screen !== 'unsupported' && screen !== 'processing' && !exporting;
   return (
@@ -150,7 +129,7 @@ function Header() {
 
 /**
  * Asks the browser to confirm leaving the page (tab close, reload, Android back out of the app)
- * while a trip run or an export is in flight; nothing is registered otherwise.
+ * while a trip run or a save is in flight; nothing is registered otherwise.
  */
 function useLeaveGuard(): void {
   const busy = useApp((s) => s.running || s.exporting);
