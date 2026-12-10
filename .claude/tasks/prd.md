@@ -701,7 +701,8 @@ intuitive product. The design boards are the visual source of truth; this sectio
       ranked: exact scene first, then exact dayPart; the variant `v` picks candidate `(hash(carouselKey + seed) + v) mod n`
       within the top tier, then continues into the next tiers when exhausted (a cycle over all candidates). Slots are
       filled with real data only (place 3.6.4, time/date of the cover, day count); a filled caption that breaks 8.2 is
-      skipped. No candidate → «{📍 or 📷} {date}» fallback (always valid).
+      skipped. No candidate → fallback «📍 {place}, {date}» or «📷 {date}» (exempt from the 40-char minimum; other
+      rules hold). Tiers: exact scene + exact dayPart, exact scene, exact dayPart, both `any`; hash = FNV-1a 32 of `key + seed` (T58).
    6. Offline only; no network, no LLM. The phrase bank text is an owner gate (sample captions on trips A, B, C).
 9. **Excluded screen (restyle of 3.11.3).** Header with «← К поездке», theme toggle, «Сохранить все»; sidebar
    «Исключённые», «{n} фото не попали в подборку. Ваши файлы не удаляются.», reasons with counts (existing groups); main =

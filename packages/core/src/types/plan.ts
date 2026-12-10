@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  CAPTION_TEXT_MAX,
   CAROUSEL_SIZE_MAX,
   COVER_OPTIONS_MAX,
   ENHANCE_BLACK_MAX,
@@ -308,6 +309,12 @@ export type ExcludedItem = DeepReadonly<z.output<typeof excludedItemSchema>>;
 /** The trip plan (prd 2.3). */
 export type TripPlan = DeepReadonly<z.output<typeof tripPlanSchema>>;
 
+/** Caption edits of one carousel (prd 3.22.8.1). */
+export const captionOverrideSchema = z.object({
+  text: z.string().min(1).max(CAPTION_TEXT_MAX).optional(),
+  variant: z.number().int().min(0).optional(),
+});
+
 /**
  * User edits of one carousel (a chapter or the summary), applied on top of a generated plan
  * (prd 2.3, prd 3.11.2). All fields optional; ids that no longer exist after regeneration are
@@ -320,7 +327,10 @@ export type TripPlan = DeepReadonly<z.output<typeof tripPlanSchema>>;
  * - `coverId`: the chosen cover (moved to slide 0);
  * - `modes`: itemId → forced `crop`/`fit`;
  * - `title`: renamed chapter / summary title;
- * - `excludedFromExport`: the whole carousel is skipped by export.
+ * - `excludedFromExport`: the whole carousel is skipped by export;
+ * - `caption` (prd 3.22.8.1): `text` — the user-edited caption (1..{@link CAPTION_TEXT_MAX} chars),
+ *   shown instead of the generated one; `variant` — index of the generated variant (int ≥ 0,
+ *   default 0). Plan overrides `version` stays 1.
  *
  * The schema validates shape and the `added` overlaps (prd 3.19.1) only. Precedence between
  * fields (e.g. a `coverId` that was also `removed`) and dropping of inconsistent or stale entries
@@ -336,6 +346,7 @@ export const carouselOverrideSchema = z
     modes: z.record(itemIdSchema, z.enum(SLIDE_MODES)).optional(),
     title: z.string().min(1).optional(),
     excludedFromExport: z.boolean().optional(),
+    caption: captionOverrideSchema.optional(), // prd 3.22.8.1
   })
   .superRefine((o, ctx) => {
     addDuplicateIssues(o.slideOrder ?? [], ctx, ['slideOrder'], 'slideOrder ids must be unique');
@@ -431,6 +442,8 @@ export const planOverridesSchema = z
 
 /** Edits of one carousel (prd 2.3). */
 export type CarouselOverride = DeepReadonly<z.output<typeof carouselOverrideSchema>>;
+/** Caption edits of one carousel (prd 3.22.8.1). */
+export type CaptionOverride = DeepReadonly<z.output<typeof captionOverrideSchema>>;
 /** Auto-enhance overrides (prd 3.20.5). */
 export type EnhanceOverride = DeepReadonly<z.output<typeof enhanceOverrideSchema>>;
 /** User overrides of a plan (prd 2.3). */

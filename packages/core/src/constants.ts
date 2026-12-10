@@ -164,3 +164,24 @@ export const TONE_HIST_BINS = 64; // prd 3.20.1
  * from crop computations. Not a PRD number.
  */
 export const RECT_EPSILON = 1e-9;
+
+/** Minimum / maximum length of a generated caption, in Unicode code points. */
+export const CAPTION_MIN_CHARS = 40; // prd 3.22.8.2
+export const CAPTION_MAX_CHARS = 140; // prd 3.22.8.2
+/** Allowed emoji count of a caption (a ZWJ sequence / flag counts as one). */
+export const CAPTION_EMOJI_MIN = 1; // prd 3.22.8.2
+export const CAPTION_EMOJI_MAX = 2; // prd 3.22.8.2
+/** At most this many «!» in a caption. */
+export const CAPTION_EXCLAMATIONS_MAX = 1; // prd 3.22.8.2
+/** People condition: slides with ≥ 1 face needed before a caption may say «мы». */
+export const CAPTION_PEOPLE_MIN_SLIDES = 2; // prd 3.22.8.2
+/** Maximum length of a user-edited caption (`CarouselOverride.caption.text`). */
+export const CAPTION_TEXT_MAX = 2200; // prd 3.22.8.1
+
+/** Carousel scene: minimum mean softmax probability of the winning label. */
+export const SCENE_MIN_MEAN = 0.35; // prd 3.22.8.4
+/** Carousel scene: minimum share of slides on which the winning label is the per-slide argmax. */
+export const SCENE_MIN_ARGMAX_SHARE = 0.4; // prd 3.22.8.4
+/** `night` scene needs the cover's local hour in [19, 23] ∪ [0, 5] (whole hours, inclusive). */
+export const SCENE_NIGHT_FROM_HOUR = 19; // prd 3.22.8.4
+export const SCENE_NIGHT_TO_HOUR = 5; // prd 3.22.8.4
