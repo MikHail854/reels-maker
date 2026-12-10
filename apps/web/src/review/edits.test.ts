@@ -5,7 +5,9 @@ import {
   IDENTITY_COLOR,
   isEnhanceEnabled,
   type PhotoItem,
+  parsePlanOverrides,
   type PlanOverrides,
+  reviewGroups,
   safeParsePlanOverrides,
   type Slide,
   SUMMARY_KEY,
@@ -18,6 +20,7 @@ import {
   carouselEnhanceOn,
   clearSuspect,
   confirmSuspects,
+  moveCarousel,
   moveSlide,
   removeSlide,
   replaceSlide,
@@ -31,6 +34,7 @@ import {
   setTripEnhance,
   tripEnhanceOn,
 } from './edits';
+import { may, planOf, UTC_START } from './testPlan';
 
 const KEY = 'chapter:a';
 
@@ -631,5 +635,89 @@ describe('setEnhanceStrength', () => {
 
     expect(setEnhanceStrength(half, Number.NaN)).toBe(half);
     expect(setEnhanceStrength(half, 0.52)).toBe(half);
+  });
+});
+
+describe('moveCarousel', () => {
+  /** Day 1: a, b, c; day 2: d, e. */
+  const plan = planOf(
+    [
+      { id: 'a', dateFrom: may(1, 8) },
+      { id: 'b', dateFrom: may(1, 12) },
+      { id: 'c', dateFrom: may(1, 18) },
+      { id: 'd', dateFrom: may(2, 8) },
+      { id: 'e', dateFrom: may(2, 12) },
+    ],
+    ['a-1'],
+  );
+  const layoutOf = (o: PlanOverrides) => reviewGroups(plan, o, UTC_START);
+  const groupKeys = (o: PlanOverrides) => layoutOf(o).groups.map((g) => [...g.carouselKeys]);
+
+  // prd 3.22.6.6: the group's full new order is written
+  it('writes the full new order of the group when a carousel moves within it', () => {
+    const next = moveCarousel(EMPTY_PLAN_OVERRIDES, layoutOf(EMPTY_PLAN_OVERRIDES), 'c', 0);
+
+    expect(next.carouselOrder).toEqual(['c', 'a', 'b']);
+    expect(groupKeys(next)).toEqual([
+      ['c', 'a', 'b'],
+      ['d', 'e'],
+    ]);
+  });
+
+  it('keeps the order of other groups when a carousel moves', () => {
+    const first = moveCarousel(EMPTY_PLAN_OVERRIDES, layoutOf(EMPTY_PLAN_OVERRIDES), 'e', 0);
+
+    const next = moveCarousel(first, layoutOf(first), 'a', 2);
+
+    expect(groupKeys(next)).toEqual([
+      ['b', 'c', 'a'],
+      ['e', 'd'],
+    ]);
+  });
+
+  // prd 3.22.6.6: dropping elsewhere is refused
+  it('returns the overrides unchanged when the target group is another group', () => {
+    const layout = layoutOf(EMPTY_PLAN_OVERRIDES);
+    const other = layout.groups[1]?.key ?? '';
+
+    const next = moveCarousel(EMPTY_PLAN_OVERRIDES, layout, 'a', 1, other);
+
+    expect(next).toBe(EMPTY_PLAN_OVERRIDES);
+  });
+
+  it('returns the overrides unchanged when the index is outside the group', () => {
+    const layout = layoutOf(EMPTY_PLAN_OVERRIDES);
+
+    const results = [3, -1].map((to) => moveCarousel(EMPTY_PLAN_OVERRIDES, layout, 'a', to));
+
+    expect(results).toEqual([EMPTY_PLAN_OVERRIDES, EMPTY_PLAN_OVERRIDES]);
+  });
+
+  it('returns the overrides unchanged for the summary, an unknown key or a no-op move', () => {
+    const layout = layoutOf(EMPTY_PLAN_OVERRIDES);
+
+    const results = [
+      moveCarousel(EMPTY_PLAN_OVERRIDES, layout, SUMMARY_KEY, 0),
+      moveCarousel(EMPTY_PLAN_OVERRIDES, layout, 'zzz', 0),
+      moveCarousel(EMPTY_PLAN_OVERRIDES, layout, 'b', 1),
+    ];
+
+    expect(results.every((r) => r === EMPTY_PLAN_OVERRIDES)).toBe(true);
+  });
+
+  // prd 3.22.6.6: carouselOrder keys unique; the result is valid overrides
+  it('produces overrides that pass parsePlanOverrides when moved repeatedly', () => {
+    let o: PlanOverrides = { ...EMPTY_PLAN_OVERRIDES, carouselOrder: ['gone', 'b'] };
+
+    o = moveCarousel(o, layoutOf(o), 'a', 2);
+    o = moveCarousel(o, layoutOf(o), 'e', 0);
+    o = moveCarousel(o, layoutOf(o), 'a', 0);
+
+    expect(parsePlanOverrides(o)).toEqual(o);
+    expect(new Set(o.carouselOrder).size).toBe(o.carouselOrder?.length);
+    expect(groupKeys(o)).toEqual([
+      ['a', 'b', 'c'],
+      ['e', 'd'],
+    ]);
   });
 });

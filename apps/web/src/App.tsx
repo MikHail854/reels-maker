@@ -8,6 +8,7 @@ import { AppHeader } from './components/AppHeader';
 import { ErrorBanner, WarningList } from './components/ErrorBanner';
 import { ScreenBoundary } from './components/ScreenBoundary';
 import { Button } from './components/ui/Button';
+import { useTripName } from './review/useReviewData';
 import { Pick } from './screens/Pick';
 import { Processing } from './screens/Processing';
 import { Unsupported } from './screens/Unsupported';
@@ -33,7 +34,57 @@ const SCREENS: ScreenComponents = {
 };
 
 /** Screens laid out with a sidebar (prd 3.22.9): wider main column and header row. */
-const WIDE_SCREENS: ReadonlySet<Screen> = new Set(['excluded']);
+const WIDE_SCREENS: ReadonlySet<Screen> = new Set(['excluded', 'review']);
+
+/** Screens that lay out their own full-width columns (Review sidebar, prd 3.22.6). */
+const FULL_SCREENS: ReadonlySet<Screen> = new Set(['review']);
+
+/**
+ * Header of the Review screen (prd 3.22.6.1, 6.9): product name, «Исключено · {n}», theme toggle
+ * and «Сохранить все» from 1024 px; on phones the trip name, theme toggle and «Сохранить все».
+ */
+function ReviewHeader() {
+  const go = useApp((s) => s.go);
+  const excluded = useApp((s) => s.plan?.excluded.length ?? 0);
+  const tripName = useTripName();
+  return (
+    <AppHeader
+      full
+      leading={
+        <p className="min-w-0 truncate text-base font-semibold tracking-[-0.01em]">
+          <span className="lg:hidden" data-testid="header-trip-name">
+            {tripName}
+          </span>
+          <span className="max-lg:hidden">{t('app.title')}</span>
+        </p>
+      }
+      actions={
+        <>
+          <Button
+            variant="ghost"
+            className="max-lg:hidden"
+            onClick={() => {
+              go('excluded');
+            }}
+            data-testid="nav-excluded"
+          >
+            {t('review.header.excluded', { n: excluded })}
+          </Button>
+          <Button
+            variant="primary"
+            className="order-last ml-1 max-sm:px-4"
+            onClick={() => {
+              go('export'); // the Export screen is the save entry until T64
+            }}
+            data-testid="save-all"
+          >
+            {t('review.saveAll')}
+          </Button>
+        </>
+      }
+    />
+  );
+}
 
 /** Header of the Excluded screen (prd 3.22.9): «← К поездке», theme toggle, «Сохранить все». */
 function ExcludedHeader() {
@@ -74,6 +125,7 @@ function Header() {
   const go = useApp((s) => s.go);
   const exporting = useApp((s) => s.exporting);
   if (screen === 'excluded') return <ExcludedHeader />;
+  if (screen === 'review') return <ReviewHeader />;
   // Leaving a run / an export would abort it (prd 3.12.3: the user is told partial files stay).
   const showAbout =
     screen !== 'about' && screen !== 'unsupported' && screen !== 'processing' && !exporting;
@@ -141,10 +193,25 @@ export function App({ screens = SCREENS, reload = () => location.reload() }: App
     <>
       <Header />
       <main
-        className={`mx-auto flex w-full flex-col gap-4 p-4 ${WIDE_SCREENS.has(screen) ? 'max-w-6xl' : 'max-w-3xl'}`}
+        className={
+          FULL_SCREENS.has(screen) && error === null
+            ? 'flex w-full flex-col'
+            : `mx-auto flex w-full flex-col gap-4 p-4 ${WIDE_SCREENS.has(screen) ? 'max-w-6xl' : 'max-w-3xl'}`
+        }
         data-screen={screen}
       >
-        {screen !== 'unsupported' && <WarningList warnings={warnings} onDismiss={dismissWarning} />}
+        {screen !== 'unsupported' && (
+          // Always mounted (polite live region); padded only on the full-width layout.
+          <div
+            className={
+              FULL_SCREENS.has(screen) && error === null
+                ? 'px-4 pt-4 lg:px-7 [&:has(>section:empty)]:hidden'
+                : 'contents'
+            }
+          >
+            <WarningList warnings={warnings} onDismiss={dismissWarning} />
+          </div>
+        )}
         {error !== null ? (
           <ErrorBanner
             error={error}

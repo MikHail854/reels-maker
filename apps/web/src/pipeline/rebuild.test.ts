@@ -167,6 +167,22 @@ describe('rebuild', () => {
     expect(next.plan.seed).toBe(42);
   });
 
+  it('echoes the new format into the plan and keeps the overrides when the format changes (prd 3.22.3)', () => {
+    const overrides: PlanOverrides = {
+      ...EMPTY_PLAN_OVERRIDES,
+      carousels: { 'chapter:trip/IMG_0.jpg:1:0': { title: 'Мой день' } },
+    };
+    const s = session(photos(2, 8), { seed: 1, carouselSize: 10 }, overrides);
+
+    const next = rebuilt(rebuild(s, { format: 'original' }));
+
+    expect(next.settings.format).toBe('original');
+    expect(next.plan.format).toBe('original');
+    expect(next.applied.plan.chapters[0]?.title).toBe('Мой день');
+    expect(next.overrides).toBe(overrides);
+    expect(next.items).toBe(s.items); // no re-analysis
+  });
+
   it('marks items outside a narrower date range out_of_range without re-ingest (prd 3.1.7, 3.9.4)', () => {
     const s = session(photos(2, 8));
 

@@ -179,7 +179,11 @@ test.describe('review edits', () => {
     await expect(page.getByTestId('export-done')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
     const root = download.suggestedFilename().replace(/\.zip$/, '');
     const entries = readStoredZip(await readFile(await download.path()));
-    expect(entries.filter((e) => e.name.startsWith(`${root}/carousels/`))).toHaveLength(slides);
+    // prd 3.22.7.3: <TripName>/<NN title>/NN.jpg, slides only
+    expect(entries.filter((e) => /^[^/]+\/\d{2,} [^/]+\/\d{2,}\.jpg$/.test(e.name))).toHaveLength(
+      slides,
+    );
+    expect(entries.every((e) => e.name.startsWith(`${root}/`))).toBe(true);
   });
 
   test('switches the auto-enhance and keeps the strength after a reload', async ({ page }) => {

@@ -1,6 +1,7 @@
 /**
  * Plan rebuilds without re-analysis (prd 3.9.4, prd §5: ≤ 2 s): settings changes (`carouselSize`,
- * `look`, `dateRange`, `seed` — "Пересобрать" = new seed, overrides kept, prd 3.11.4) and
+ * `look`, `format` (prd 3.22.3), `dateRange`, `seed` — "Пересобрать" = new seed, overrides kept,
+ * prd 3.11.4) and
  * override edits re-run only the pure core plan build on the session's features.
  *
  * A date range that reaches beyond the range the files were ingested with needs items that were
@@ -23,9 +24,9 @@ import { reportRunError } from './errors';
 import type { RunTripDeps } from './services';
 import { planOf, type TripSession } from './session';
 
-/** Settings a rebuild may change (prd 3.9.4). */
+/** Settings a rebuild may change (prd 3.9.4; `format`: prd 3.22.3, rebuilt at once). */
 export type SettingsChange = Partial<
-  Pick<TripSettingsInput, 'carouselSize' | 'look' | 'dateRange' | 'seed'>
+  Pick<TripSettingsInput, 'carouselSize' | 'look' | 'format' | 'dateRange' | 'seed'>
 >;
 
 /** Outcome of {@link rebuild}. */

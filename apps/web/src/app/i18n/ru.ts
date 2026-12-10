@@ -133,7 +133,7 @@ export const ru = {
   'review.counts': 'Фото: {photos} · Видео: {videos} · Исключено: {excluded}',
   'review.noCarousel': 'Меньше 3 удачных фото — карусель не собрана, фото сохранятся как оригиналы', // prd 3.6.5, 3.16.5
   'review.rename': 'Название главы',
-  'review.excludeFromExport': 'Не сохранять эту карусель',
+  'review.excludeFromExport': 'Не сохранять', // prd 3.22.6.8
   'review.carousel': 'Карусель: {n} фото',
   'review.slide': 'Слайд {n} из {total}',
   'review.cover': 'Обложка',
@@ -144,7 +144,7 @@ export const ru = {
   'review.coverOption': 'Сделать обложкой: слайд {n}', // prd 3.16.7
   'review.slide.fit': 'Целиком с размытым фоном',
   'review.slide.toFit': 'Показать целиком с размытым фоном',
-  'review.slide.toCrop': 'Кадрировать 4:5',
+  'review.slide.toCrop': 'Кадрировать {format}', // prd 3.22.3: the plan's slide format
   'review.slide.replace': 'Заменить',
   'review.slide.remove': 'Убрать из карусели',
   // --- Auto-enhance (prd 3.20.7) ---
@@ -321,6 +321,64 @@ export const ru = {
   'about.link.gplText': 'Текст GPL-3.0',
   'about.link.oflText': 'Текст SIL OFL 1.1',
   'about.notice.font': 'Шрифт интерфейса, хранится на этом сайте.',
+
+  // --- Review redesign (T61, prd 3.22.6) ---
+  'review.header.excluded': 'Исключено · {n}', // prd 3.22.6.1
+  'review.saveAll': 'Сохранить все', // prd 3.22.6.1
+  'review.tripSettings': 'Настройки поездки', // prd 3.22.6.2
+  'review.stats.files.one': '{n} файл',
+  'review.stats.files.few': '{n} файла',
+  'review.stats.files.many': '{n} файлов',
+  'review.stats.best.one': '{n} лучший',
+  'review.stats.best.few': '{n} лучших',
+  'review.stats.best.many': '{n} лучших',
+  'review.stats.filesBest': '{files} → {best}', // prd 3.22.6.2
+  'review.stats.groups.one': '{n} глава',
+  'review.stats.groups.few': '{n} главы',
+  'review.stats.groups.many': '{n} глав',
+  'review.stats.carousels.one': '{n} карусель',
+  'review.stats.carousels.few': '{n} карусели',
+  'review.stats.carousels.many': '{n} каруселей',
+  'review.stats.groupsCarousels': '{groups} · {carousels}', // prd 3.22.6.2
+  'review.groups': 'Дни поездки',
+  'review.group.nav': 'День {n} · {title}',
+  'review.group.empty': 'Мало хороших кадров для карусели', // prd 3.22.6.3
+  'review.group.photos': 'Фото за день: {n}', // prd 3.22.6.3, 6.10: photos only
+  'review.format': 'Формат', // prd 3.22.3
+  'review.format.4:5': '4:5',
+  'review.format.3:4': '3:4',
+  'review.format.1:1': '1:1',
+  'review.format.original': 'Без обрезки',
+  'review.format.originalHint': 'Instagram покажет все слайды в пропорциях первого', // prd 3.22.3
+  'review.row.slides.one': '{n} слайд',
+  'review.row.slides.few': '{n} слайда',
+  'review.row.slides.many': '{n} слайдов',
+  'review.row.edit': 'Изменить', // prd 3.22.6.4
+  'review.row.done': 'Готово',
+  'review.row.save': 'Сохранить', // prd 3.22.7.1
+  'review.row.saveLabel': 'Сохранить «{title}»',
+  'review.row.notSaved': 'Не сохраняется', // prd 3.22.6.8
+  'review.row.number': 'Номер публикации {n}',
+  'review.row.handle': 'Перетащить, чтобы изменить порядок публикации', // prd 3.22.6.6
+  'review.row.handleHint': 'Alt + ↑ или ↓ — переместить внутри дня',
+  'review.row.moved': '«{title}»: место {n} из {total}',
+  'review.row.moveRefused': 'Карусель можно переместить только внутри своего дня',
+  'review.editor.label': 'Редактор карусели «{title}»',
+  'review.suspects.group': 'Возможно, документы: {n}',
+  'tripName.format': '{place}, {months}', // prd 3.22.7.4
+  'tripName.fallback': 'Поездка',
+  'month.0': 'январь',
+  'month.1': 'февраль',
+  'month.2': 'март',
+  'month.3': 'апрель',
+  'month.4': 'май',
+  'month.5': 'июнь',
+  'month.6': 'июль',
+  'month.7': 'август',
+  'month.8': 'сентябрь',
+  'month.9': 'октябрь',
+  'month.10': 'ноябрь',
+  'month.11': 'декабрь',
 
   // --- Design foundation (T56, prd 3.22) ---
   'theme.toDark': 'Тёмная тема',

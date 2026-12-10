@@ -1,53 +1,45 @@
-import {
-  CAROUSEL_SIZE_MAX,
-  isEnhanceEnabled,
-  type MediaItem,
-  SUMMARY_KEY,
-  type TripPlan,
-} from '@trip-pack/core';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { CAROUSEL_SIZE_MAX, isEnhanceEnabled, type TripPlan } from '@trip-pack/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { FEATURES } from '../app/features';
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import { AddPhotosDrawer } from '../components/AddPhotosDrawer';
 import { AlternatesDrawer } from '../components/AlternatesDrawer';
-import { type CardModel, ChapterCard } from '../components/ChapterCard';
+import { CarouselEditor } from '../components/CarouselEditor';
 import { PhotoViewer, type ViewerAction } from '../components/PhotoViewer';
-import { TripSettingsForm } from '../components/TripSettingsForm';
-import type { TripSession } from '../pipeline/session';
+import { Button } from '../components/ui/Button';
+import { ChevronRightIcon } from '../components/ui/icons';
+import { FOCUS_RING } from '../components/ui/styles';
+import { DEBUG_MODE, debugReport, downloadDebugReport } from '../debug/debugMode';
 import {
   type AddCandidate,
   type AddContext,
   alternateCandidates,
   tripCandidates,
 } from '../review/addCandidates';
-import {
-  chapterDates,
-  chapterSuspects,
-  excludedCounts,
-  nearDuplicateIds,
-  visibleUndated,
-} from '../review/chapterInfo';
+import { chapterSuspects, nearDuplicateIds, visibleUndated } from '../review/chapterInfo';
 import {
   addSlide,
   type CarouselKey,
   clearSuspect,
   confirmSuspects,
-  enhanceStrength,
+  moveCarousel,
   removeSlide,
   replaceSlide,
   setCover,
-  setEnhanceStrength,
   setItemEnhance,
   setSlideMode,
-  setTripEnhance,
-  tripEnhanceOn,
 } from '../review/edits';
+import { GroupChips } from '../review/GroupChips';
+import { type ChapterSuspects, GroupView } from '../review/GroupView';
+import { type EntryModel, reviewModel, type RowModel, selectedEntry } from '../review/layout';
 import type { ImageAdjust } from '../review/mediaService';
+import type { ReviewStats } from '../review/navText';
+import { Sidebar } from '../review/Sidebar';
+import { TripSettingsButton } from '../review/TripSettingsButton';
+import { useStartWall, useTripName } from '../review/useReviewData';
 import { type AddSource, editableOf, listOf, type ViewerSource } from '../review/viewerSource';
-import { DEBUG_MODE, debugReport, downloadDebugReport } from '../debug/debugMode';
-import { NAV_BUTTON } from './navButton';
-import { FEATURES } from '../app/features';
 
 type Drawer = { readonly key: CarouselKey; readonly from: string };
 type Viewer = { readonly source: ViewerSource; readonly index: number };
@@ -55,167 +47,137 @@ type Viewer = { readonly source: ViewerSource; readonly index: number };
 type AfterViewer = {
   readonly drawer?: Drawer | null;
   readonly adder?: CarouselKey | null;
-  /** Carousel that became full: focus its first slide (its «Добавить фото» button is gone). */
+  /** Carousel that became full: focus its first slide (its «Добавить фото» tile is gone). */
   readonly refocus?: CarouselKey;
 };
 
-/** Slider writes are debounced so dragging does not rebuild the plan on every step (UI value). */
-const STRENGTH_DEBOUNCE_MS = 200;
+/** Focus fallback after the picker closed at 20 slides: the carousel's first slide. */
+function focusFirstSlide(key: CarouselKey): void {
+  const row = [...document.querySelectorAll<HTMLElement>('[data-testid="carousel-row"]')].find(
+    (el) => el.dataset['key'] === key,
+  );
+  row?.querySelector<HTMLElement>('[data-testid="slide-open"]')?.focus();
+}
 
-/**
- * Review toolbar of the auto-enhance (prd 3.20.7): the trip switch «Автоулучшение» (prd 3.20.5:
- * clears every carousel / photo switch) and the slider «Сила» 0–100 % in steps of 10; slider
- * writes are debounced and flushed on release / unmount.
- */
-function EnhanceToolbar() {
-  const setOverrides = useApp((s) => s.setOverrides);
-  const on = useApp((s) => tripEnhanceOn(s.overrides));
-  const stored = useApp((s) => Math.round(enhanceStrength(s.overrides) * 100));
-  const [draft, setDraft] = useState<number | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pending = useRef<number | null>(null);
-  const switchId = useId();
-  const sliderId = useId();
-  const percent = draft ?? stored;
+/** Suspects of the entry's chapters (prd 3.11.6), chapters without any left out. */
+function entrySuspects(plan: TripPlan, entry: EntryModel | null): ChapterSuspects[] {
+  if (entry === null) return [];
+  return entry.chapterIds.flatMap((chapterId) => {
+    const chapter = plan.chapters.find((c) => c.id === chapterId);
+    const ids = chapter === undefined ? [] : chapterSuspects(chapter, plan);
+    return ids.length === 0 ? [] : [{ chapterId, ids }];
+  });
+}
 
-  const flush = useCallback(() => {
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = null;
-    const value = pending.current;
-    pending.current = null;
-    if (value === null) return;
-    setOverrides((o) => setEnhanceStrength(o, value / 100));
-    setDraft(null);
-  }, [setOverrides]);
-
-  useEffect(() => flush, [flush]);
-
-  const change = (value: number): void => {
-    setDraft(value);
-    pending.current = value;
-    if (timer.current !== null) clearTimeout(timer.current);
-    timer.current = setTimeout(flush, STRENGTH_DEBOUNCE_MS);
-  };
-
+/** Undated / skipped-files notes (prd 3.1.2, 2.3). */
+function Notes({ plan }: { plan: TripPlan }) {
+  const skippedOther = useApp((s) => s.session?.ingest.skippedOtherCount ?? 0);
+  const undated = visibleUndated(plan).length;
+  if (skippedOther === 0 && undated === 0) return null;
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-neutral-300 p-3"
-      data-testid="enhance-toolbar"
-    >
-      <div className="flex items-center gap-2">
-        <input
-          id={switchId}
-          type="checkbox"
-          role="switch"
-          checked={on}
-          onChange={(e) => {
-            const enabled = e.target.checked;
-            setOverrides((o) => setTripEnhance(o, enabled));
-          }}
-          className="h-4 w-4"
-          data-testid="trip-enhance"
-        />
-        <label htmlFor={switchId} className="text-sm font-medium">
-          {t('review.enhance.trip')}
-        </label>
-      </div>
-      <div className="flex min-w-48 flex-1 items-center gap-2">
-        <label htmlFor={sliderId} className="text-sm">
-          {t('review.enhance.strength')}
-        </label>
-        <input
-          id={sliderId}
-          type="range"
-          min={0}
-          max={100}
-          step={10}
-          value={percent}
-          aria-valuetext={t('review.enhance.strengthValue', { n: percent })}
-          onChange={(e) => {
-            change(Number(e.target.value));
-          }}
-          onPointerUp={flush}
-          onKeyUp={flush}
-          onBlur={flush}
-          className="min-w-0 flex-1"
-          data-testid="enhance-strength"
-        />
-        <output htmlFor={sliderId} className="w-12 text-right text-sm tabular-nums">
-          {t('review.enhance.strengthValue', { n: percent })}
-        </output>
-      </div>
+    <div className="flex flex-col gap-1 rounded-btn bg-note px-4 py-3 text-[13px] text-soft">
+      {skippedOther > 0 && (
+        <p data-testid="skipped-other">{t('summary.skippedOther', { n: skippedOther })}</p>
+      )}
+      {undated > 0 && <p data-testid="undated-warning">{t('review.undated', { n: undated })}</p>}
     </div>
   );
 }
 
-/** Focus fallback after the picker closed at 20 slides: the carousel's first slide. */
-function focusFirstSlide(key: CarouselKey): void {
-  const card = [...document.querySelectorAll<HTMLElement>('[data-key]')].find(
-    (el) => el.dataset['key'] === key,
+/** «Начать заново», «О программе» and (debug builds) the debug report. */
+function SecondaryLinks() {
+  const session = useApp((s) => s.session);
+  const go = useApp((s) => s.go);
+  const reset = useApp((s) => s.reset);
+  return (
+    <div className="-ml-3 flex flex-wrap gap-1">
+      <Button variant="ghost" size="sm" onClick={reset} data-testid="restart">
+        {t('app.restart')}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          go('about');
+        }}
+        data-testid="nav-about"
+      >
+        {t('app.nav.about')}
+      </Button>
+      {DEBUG_MODE && session !== null && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            downloadDebugReport(debugReport(session));
+          }}
+          data-testid="debug-report"
+        >
+          {t('review.debugReport')}
+        </Button>
+      )}
+    </div>
   );
-  card?.querySelector<HTMLElement>('[data-testid="slide-open"]')?.focus();
 }
 
-/** Card models: the summary first (when present), then chapters (prd 3.11.1). */
-function cardModels(
-  plan: TripPlan,
-  session: TripSession,
-  items: ReadonlyMap<string, MediaItem>,
-  skip: ReadonlySet<string>,
-): CardModel[] {
-  const excluded = excludedCounts(plan, items);
-  const summary: CardModel[] =
-    plan.summary === null
-      ? []
-      : [
-          {
-            key: SUMMARY_KEY,
-            isSummary: true,
-            title: plan.summary.title,
-            dates: null,
-            counts: null,
-            carousel: plan.summary.carousel,
-            excludedFromExport: skip.has(SUMMARY_KEY),
-            photoIds: [],
-            suspects: [],
-          },
-        ];
-  const chapters = plan.chapters.map((c): CardModel => ({
-    key: c.id,
-    isSummary: false,
-    title: c.title,
-    dates: chapterDates(c, items, session.offsetResolver),
-    counts: {
-      photos: c.itemIds.length,
-      videos: c.videoIds.length,
-      excluded: excluded.get(c.id) ?? 0,
-    },
-    carousel: c.carousel,
-    excludedFromExport: skip.has(c.id),
-    photoIds: c.itemIds,
-    suspects: chapterSuspects(c, plan),
-  }));
-  return [...summary, ...chapters];
+/** Phones and tablets (prd 3.22.6.9): the bottom bar «Исключено · {n}» →. */
+function BottomBar({ excluded }: { excluded: number }) {
+  const go = useApp((s) => s.go);
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-page lg:hidden">
+      <button
+        type="button"
+        onClick={() => {
+          go('excluded');
+        }}
+        className={`flex h-[52px] w-full items-center justify-between px-4 text-sm font-medium text-nav-fg ${FOCUS_RING}`}
+        data-testid="nav-excluded-mobile"
+      >
+        {t('review.header.excluded', { n: excluded })}
+        <ChevronRightIcon />
+      </button>
+    </div>
+  );
+}
+
+/** Trip stats of the sidebar (prd 3.22.6.2, photos only per 3.22.6.10). */
+function useStats(model: ReturnType<typeof reviewModel> | null): ReviewStats {
+  const items = useApp((s) => s.session?.items);
+  const files = useMemo(() => (items ?? []).filter((i) => i.kind === 'photo').length, [items]);
+  return {
+    files,
+    best: model?.bestCount ?? 0,
+    groups: model?.groupCount ?? 0,
+    carousels: model?.carouselCount ?? 0,
+  };
 }
 
 /**
- * Review screen (prd 3.11): the "Итоги поездки" card and the chapters with their carousel editors,
- * suspects and photos; global settings + «Пересобрать» (prd 3.11.4); the full-screen preview
- * (prd 3.11.5), the alternates drawer and the «Добавить фото» picker (prd 3.19.3); skipped-files / undated notes; links to Excluded and
- * Export.
+ * Review screen (prd 3.22.6): the sidebar (trip name, stats, «Настройки поездки», «Итоги поездки»
+ * and the day groups) or the group chips on phones; the selected group with the «Формат» selector
+ * and its carousels in publication order (drag / Alt+↑↓ within the group, prd 3.22.6.6), each
+ * with «Изменить» (the carousel editor, prd 3.11.2) and «Сохранить»; the full-screen preview (prd
+ * 3.11.5), the alternates drawer and the «Добавить фото» picker (prd 3.19.3). Video items are not
+ * shown (prd 3.22.6.10).
  */
 export function Review() {
   const plan = useApp((s) => s.plan);
   const session = useApp((s) => s.session);
-  const skipCarousels = useApp((s) => s.applied?.skipCarousels);
+  const overrides = useApp((s) => s.overrides);
+  const picked = useApp((s) => s.reviewGroup);
+  const selectReviewGroup = useApp((s) => s.selectReviewGroup);
   const setOverrides = useApp((s) => s.setOverrides);
-  const rebuildNewSeed = useApp((s) => s.rebuildNewSeed);
   const go = useApp((s) => s.go);
-  const reset = useApp((s) => s.reset);
+  const startWall = useStartWall();
+  const tripName = useTripName();
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [drawer, setDrawer] = useState<Drawer | null>(null);
   /** Carousel whose «Добавить фото» picker is open (prd 3.19.3). */
   const [adder, setAdder] = useState<CarouselKey | null>(null);
+  /** Carousel whose editor («Изменить») is open. */
+  const [editing, setEditing] = useState<CarouselKey | null>(null);
+  /** Polite announcement of a carousel move (prd 3.22.6.6). */
+  const [announce, setAnnounce] = useState('');
   /**
    * Drawer change applied after the viewer has closed (so focus moves from the viewer to the next
    * dialog): open the replace drawer for a slide, or close a drawer after a choice.
@@ -228,13 +190,12 @@ export function Review() {
     () => new Map((session?.items ?? []).map((i) => [i.id, i])),
     [session?.items],
   );
-  const cards = useMemo(
-    () =>
-      plan === null || session === null
-        ? []
-        : cardModels(plan, session, items, new Set(skipCarousels ?? [])),
-    [plan, session, items, skipCarousels],
+  const model = useMemo(
+    () => (plan === null ? null : reviewModel(plan, overrides, startWall)),
+    [plan, overrides, startWall],
   );
+  const stats = useStats(model);
+  const entry = model === null ? null : selectedEntry(model.entries, picked);
   const nearDups = useMemo(
     () => (plan === null ? new Set<string>() : nearDuplicateIds(plan)),
     [plan],
@@ -282,7 +243,7 @@ export function Review() {
     focusFirstSlide(key);
   }, [adder, viewer]);
 
-  if (plan === null || session === null || addContext === null) return null;
+  if (plan === null || session === null || addContext === null || model === null) return null;
 
   const orderOf = (key: CarouselKey): string[] =>
     editableOf(plan, key)?.carousel?.slides.map((s) => s.itemId) ?? [];
@@ -297,6 +258,20 @@ export function Review() {
     const order = orderOf(key);
     setOverrides((o) => addSlide(o, key, order, candidate.itemId, candidate.how));
     return order.length + 1 >= CAROUSEL_SIZE_MAX;
+  };
+
+  /** prd 3.22.6.6: moves within the group; a drop outside it is refused (announced). */
+  const move = (key: CarouselKey, toIndex: number | null): void => {
+    const rows = entry?.rows ?? [];
+    const row = rows.find((r) => r.key === key);
+    if (row === undefined || entry === null) return;
+    if (toIndex === null) {
+      setAnnounce(t('review.row.moveRefused'));
+      return;
+    }
+    const layout = model.layout;
+    setOverrides((o) => moveCarousel(o, layout, key, toIndex, entry.key));
+    setAnnounce(t('review.row.moved', { title: row.title, n: toIndex + 1, total: rows.length }));
   };
 
   const addActions = (source: AddSource, id: string): ViewerAction[] => {
@@ -357,11 +332,12 @@ export function Review() {
         },
       });
     }
-    if (slide !== undefined) {
+    if (slide !== undefined && plan.format !== 'original') {
+      // prd 3.22.3: no crop/fit toggle for «Без обрезки»
       const fit = slide.mode === 'fit';
       actions.push({
         id: 'mode',
-        label: t(fit ? 'review.slide.toCrop' : 'review.slide.toFit'),
+        label: fit ? t('review.slide.toCrop', { format: plan.format }) : t('review.slide.toFit'),
         onSelect: () => {
           setOverrides((o) => setSlideMode(o, key, id, fit ? 'crop' : 'fit'));
         },
@@ -426,8 +402,26 @@ export function Review() {
         })()
       : undefined;
 
-  const undated = visibleUndated(plan).length;
-  const skippedOther = session.ingest.skippedOtherCount;
+  const renderEditor = (row: RowModel) => (
+    <CarouselEditor
+      carouselKey={row.key}
+      carousel={row.carousel}
+      look={plan.look}
+      format={plan.format}
+      title={row.title}
+      excludedFromExport={row.excluded}
+      onOpenSlide={(index) => {
+        setViewer({ source: { kind: 'slides', key: row.key }, index });
+      }}
+      onReplace={(itemId) => {
+        setDrawer({ key: row.key, from: itemId });
+      }}
+      onAdd={() => {
+        setAdder(row.key);
+      }}
+    />
+  );
+
   const drawerAlternates = drawer === null ? [] : (editableOf(plan, drawer.key)?.alternates ?? []);
   const adderCount = adder === null ? 0 : orderOf(adder).length;
   const viewerIds =
@@ -436,95 +430,64 @@ export function Review() {
       : viewer.source.kind === 'add'
         ? (addLists?.ids[viewer.source.tab] ?? [])
         : listOf(plan, viewer.source);
+  const selectedKey = entry?.key ?? null;
+  const select = (key: string): void => {
+    selectReviewGroup(key);
+    setEditing(null);
+  };
 
   return (
-    <section className="flex flex-col gap-4" data-testid="screen-review">
-      <h1 className="text-2xl font-semibold">{t('review.title')}</h1>
+    <section className="flex flex-col lg:flex-row lg:items-stretch" data-testid="screen-review">
       <p className="sr-only" data-testid="review-chapters" data-count={plan.chapters.length}>
         {t('processing.partial.chapters', { n: plan.chapters.length })}
       </p>
-      {(skippedOther > 0 || undated > 0) && (
-        <div className="flex flex-col gap-1 text-sm text-neutral-700">
-          {skippedOther > 0 && (
-            <p data-testid="skipped-other">{t('summary.skippedOther', { n: skippedOther })}</p>
-          )}
-          {undated > 0 && (
-            <p className="text-amber-800" data-testid="undated-warning">
-              {t('review.undated', { n: undated })}
-            </p>
-          )}
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={NAV_BUTTON}
-          onClick={() => {
-            go('export');
-          }}
-          data-testid="nav-export"
-        >
-          {t('export.title')}
-        </button>
-        <button
-          type="button"
-          className={NAV_BUTTON}
-          onClick={() => {
-            go('excluded');
-          }}
-          data-testid="nav-excluded"
-        >
-          {t('review.nav.excluded', { n: plan.excluded.length })}
-        </button>
-        <button type="button" className={NAV_BUTTON} onClick={reset} data-testid="restart">
-          {t('app.restart')}
-        </button>
-        {DEBUG_MODE && (
-          <button
-            type="button"
-            className={NAV_BUTTON}
-            onClick={() => {
-              downloadDebugReport(debugReport(session));
-            }}
-            data-testid="debug-report"
-          >
-            {t('review.debugReport')}
-          </button>
-        )}
-      </div>
-      {FEATURES.autoEnhance && <EnhanceToolbar />}
-      <details className="rounded-lg border border-neutral-300 p-3" data-testid="review-settings">
-        <summary className="cursor-pointer font-medium">{t('review.settings')}</summary>
-        <div className="mt-3 flex flex-col gap-4">
-          <TripSettingsForm />
-          <button
-            type="button"
-            className={NAV_BUTTON}
-            onClick={() => {
-              rebuildNewSeed();
-            }}
-            data-testid="rebuild"
-          >
-            {t('settings.rebuild')}
-          </button>
-        </div>
-      </details>
-      {cards.map((model) => (
-        <ChapterCard
-          key={model.key}
-          model={model}
-          look={plan.look}
-          onOpen={(source, index) => {
-            setViewer({ source, index });
-          }}
-          onReplace={(key, from) => {
-            setDrawer({ key, from });
-          }}
-          onAdd={(key) => {
-            setAdder(key);
-          }}
+      <aside className="hidden lg:sticky lg:top-16 lg:block lg:h-[calc(100dvh-4rem)] lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-line lg:pt-7 lg:pr-4 lg:pb-7 lg:pl-7">
+        <Sidebar
+          tripName={tripName}
+          stats={stats}
+          entries={model.entries}
+          selectedKey={selectedKey}
+          onSelect={select}
+          footer={<SecondaryLinks />}
         />
-      ))}
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col gap-6 px-4 pt-4 pb-24 lg:px-9 lg:py-7">
+        <div className="flex flex-col gap-2 lg:hidden">
+          <GroupChips entries={model.entries} selectedKey={selectedKey} onSelect={select} />
+          <TripSettingsButton className="-ml-3 self-start" />
+        </div>
+        <Notes plan={plan} />
+        <p className="sr-only" aria-live="polite" data-testid="review-announce">
+          {announce}
+        </p>
+        {entry !== null && (
+          <GroupView
+            key={entry.key}
+            entry={entry}
+            look={plan.look}
+            format={plan.format}
+            suspects={entrySuspects(plan, entry)}
+            editingKey={editing}
+            onEdit={setEditing}
+            renderEditor={renderEditor}
+            onOpenSlide={(key, index) => {
+              setViewer({ source: { kind: 'slides', key }, index });
+            }}
+            onOpenSuspect={(chapterId, index) => {
+              setViewer({ source: { kind: 'suspects', key: chapterId }, index });
+            }}
+            onAdd={setAdder}
+            onSave={() => {
+              go('export'); // placeholder until the per-carousel save of prd 3.22.7.1 (T64)
+            }}
+            onMove={move}
+          />
+        )}
+        <div className="lg:hidden">
+          <SecondaryLinks />
+        </div>
+      </div>
+      <BottomBar excluded={plan.excluded.length} />
       {drawer !== null && (
         <AlternatesDrawer
           alternates={drawerAlternates}

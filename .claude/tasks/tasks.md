@@ -648,7 +648,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.5 and 3.22.9 behaviours; ETA rule unit-tested; existing e2e selectors updated.
 
 ## Task 58: core — captions
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 54, Task 55
 **Files:**
 - NEW: `packages/core/src/captions/{scene,slots,generate,styleRules}.ts`
@@ -656,7 +656,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.8.1–8.5 tested: deterministic, variants cycle, no place → no `{place}` templates, `мы` only with people, fallback valid, every generated caption passes the style rules.
 
 ## Task 60: export-web — save layout, no originals
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 54, Task 57
 **Files:**
 - DELETE: `packages/export-web/src/exportOriginals.ts` (+ tests)
@@ -665,7 +665,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Done when:** prd 3.22.7.1–7.3, 7.5 tested in browser mode; 3.12.6 directory safety tests still pass.
 
 ## Task 61: web — Review redesign
-**Status:** TODO
+**Status:** DONE
 **Depends on:** Task 54, Task 56, Task 57
 **Files:**
 - EDIT: `apps/web/src/screens/Review.tsx` (split: `review/Sidebar.tsx`, `review/CarouselRow.tsx`, `review/GroupChips.tsx`)
@@ -695,6 +695,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Depends on:** Task 58, Task 61
 **Files:**
 - NEW: `apps/web/src/review/CaptionField.tsx`; EDIT: `review/edits.ts` (caption builders), `pipeline/services.ts` (bank + scene matrix load)
+**Notes:** from T58 — SceneModel from `loadScenesAsset()` as `{ labels: a.sceneLabels, embeddings: CAPTION_SCENE_LABELS.map(l => a.sceneEmbeddings[l]), logitScale: a.logitScale }`; `captionContext({plan (applied), key, items, fallbackOffsetMin, sceneModel})` memoized per plan; `captionFor(ctx, bank, override.caption)`; import caption types by name from one package (core and assets both export `CaptionBank` etc.).
 **Done when:** prd 3.22.8.1 (edit debounce, clear, other variant, copy + toast); unit tests for builders.
 
 ## Task 64: web — save dialog + per-carousel save
@@ -711,6 +712,7 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 **Files:**
 - EDIT: `apps/web/e2e/*.spec.ts` — prd 3.22.12 scenarios; add `@axe-core/playwright` (dev)
 - EDIT: `docs/roadmap.md`, `.claude/CLAUDE.md`, prd 2.4/3.11/3.12 cross-refs
+**Notes:** from T61 reviews — e2e with real pointer drag of carousel rows; mobile 360 px (6.9: GroupChips selected state, 96 px strips, bottom bar «Исключено · {n}», no horizontal overflow); Sidebar stats, selected-group highlight, «Итоги поездки» first; export core `placeName`/`hasPlaceName` and use it in `apps/web/src/review/layout.ts` `hasPlace` instead of the duplicated rule. From T58/T60 reviews (LOW) — styleRules emoji regex counts ©®™‼ without VS16; caption zod max counts UTF-16 units; disable «Сохранить все» (T64) when no carousels (empty trip folder otherwise); ZIP progress per part → show «часть k».
 **Done when:** lint/typecheck/test/e2e green; dead code removed (knip/grep for originals, Export screen); owner eye-check gate.
 
 ---
@@ -776,9 +778,9 @@ Main branch: feature hidden by `FEATURES.autoEnhance = false` (`apps/web/src/app
 | 54 | core: day groups + publication order | MVP-1.8 | 36 | DONE | 100% |
 | 57 | render + export: format sizes | MVP-1.8 | 36 | DONE | 100% |
 | 65 | web: Processing + Excluded | MVP-1.8 | 36 | DONE | 100% |
-| 58 | core: captions | MVP-1.8 | 37 | TODO | 0% |
-| 60 | export-web: save layout, no originals | MVP-1.8 | 37 | TODO | 0% |
-| 61 | web: Review redesign | MVP-1.8 | 37 | TODO | 0% |
+| 58 | core: captions | MVP-1.8 | 37 | DONE | 100% |
+| 60 | export-web: save layout, no originals | MVP-1.8 | 37 | DONE | 100% |
+| 61 | web: Review redesign | MVP-1.8 | 37 | DONE | 100% |
 | 62 | web: Pick + trip settings | MVP-1.8 | 38 | TODO | 0% |
 | 59 | eval: captions on trips A, B, C | MVP-1.8 | 38 | TODO | 0% |
 | 63 | web: caption row | MVP-1.8 | 39 | TODO | 0% |

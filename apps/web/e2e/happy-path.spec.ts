@@ -1,14 +1,13 @@
 /**
  * Happy path (T21): pick a synthetic trip → processing → review (chapters + «Итоги поездки») →
- * export ZIP → parse the download: one 1080×1350 JPEG per slide, no EXIF/APP1 (prd 3.12), the kept
- * originals byte-identical under `<TripName>/originals/` (prd 3.17.2, default on), and no request
+ * export ZIP → parse the download: one 1080×1350 JPEG per slide, no EXIF/APP1 (prd 3.12), laid out
+ * as `<TripName>/<NN title>/NN.jpg` with no originals (prd 3.22.7.3, 3.22.7.5), and no request
  * leaves the origin. Also the excluded bin + restore (prd 3.11.3).
  *
  * Needs the shipped models (git-ignored); skipped without them — the degraded path is covered by
  * errors.spec.ts.
  */
 import { readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
 
 import { expect, test } from '@playwright/test';
 
@@ -23,28 +22,20 @@ import { writeSyntheticTrip } from './fixtures/syntheticTrip';
 import { jpegInfo, readStoredZip, type ZipEntry } from './fixtures/zip';
 
 /**
- * prd 3.17.2: the ZIP (one part for this small trip) holds the kept originals under
- * `<TripName>/originals/NN_<chapter>/<fileName>`, byte for byte equal to the picked files.
+ * prd 3.22.7.3: every entry is `<TripName>/<NN title>/NN.jpg` — the summary `00 Итоги поездки`
+ * first, no `carousels/` or `originals/` level (prd 3.22.7.5: originals dropped).
  */
-async function expectOriginals(
-  entries: ReadonlyArray<ZipEntry>,
-  root: string,
-  files: ReadonlyArray<string>,
-): Promise<void> {
-  const originals = entries.filter((e) => e.name.startsWith(`${root}/originals/`));
-  expect(originals.length).toBeGreaterThan(0);
-  expect(entries).toHaveLength(
-    originals.length + entries.filter((e) => e.name.startsWith(`${root}/carousels/`)).length,
-  );
-  const sources = new Map(files.map((path) => [basename(path), path]));
-  for (const entry of originals) {
-    const [top, folder, chapter, name, ...rest] = entry.name.split('/');
-    expect({ top, folder, rest }).toEqual({ top: root, folder: 'originals', rest: [] });
-    expect(chapter).toMatch(/^\d{2}_./);
-    const source = sources.get(name ?? '');
-    expect(source, entry.name).toBeDefined();
-    expect(Buffer.compare(entry.data, await readFile(source ?? '')), entry.name).toBe(0);
+function expectSaveLayout(entries: ReadonlyArray<ZipEntry>, root: string): void {
+  const folders: string[] = [];
+  for (const entry of entries) {
+    const [top, folder, file, ...rest] = entry.name.split('/');
+    expect({ top, rest }, entry.name).toEqual({ top: root, rest: [] });
+    expect(folder, entry.name).toMatch(/^\d{2} ./);
+    expect(file, entry.name).toMatch(/^\d{2}\.jpg$/);
+    if (folders.at(-1) !== folder) folders.push(folder ?? '');
   }
+  expect(folders[0]).toBe('00 Итоги поездки');
+  expect(folders).toEqual([...folders].sort());
 }
 
 test.describe('happy path', () => {
@@ -84,9 +75,9 @@ test.describe('happy path', () => {
     expect(download.suggestedFilename()).toMatch(/\.zip$/);
     const root = download.suggestedFilename().replace(/\.zip$/, '');
     const entries = readStoredZip(zip);
-    const jpegs = entries.filter((e) => e.name.startsWith(`${root}/carousels/`));
-    expect(jpegs).toHaveLength(slides);
-    for (const entry of jpegs) {
+    expectSaveLayout(entries, root);
+    expect(entries).toHaveLength(slides);
+    for (const entry of entries) {
       const info = jpegInfo(entry.data);
       expect({ name: entry.name, w: info.widthPx, h: info.heightPx }).toEqual({
         name: entry.name,
@@ -95,7 +86,6 @@ test.describe('happy path', () => {
       });
       expect(info.appMarkers, entry.name).not.toContain(0xe1);
     }
-    await expectOriginals(entries, root, trip.files);
     expect(foreign).toEqual([]);
   });
 

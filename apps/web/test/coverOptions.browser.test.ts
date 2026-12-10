@@ -10,6 +10,7 @@ import {
   IDENTITY_COLOR,
   type PlanOverrides,
   type Slide,
+  type SlideFormat,
 } from '@trip-pack/core';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -18,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../src/app/i18n/ru';
 import { appStore } from '../src/app/store';
 import { CarouselEditor } from '../src/components/CarouselEditor';
-import { setCover } from '../src/review/edits';
+import { setCover, setExcludedFromExport } from '../src/review/edits';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -44,7 +45,7 @@ function carousel(slides: ReadonlyArray<string>, coverOptions: ReadonlyArray<str
 }
 
 /** Renders the editor and records every overrides edit it makes. */
-function mount(c: Carousel): { el: HTMLElement; edits: Updater[] } {
+function mount(c: Carousel, format: SlideFormat = '4:5'): { el: HTMLElement; edits: Updater[] } {
   const edits: Updater[] = [];
   appStore.setState({
     setOverrides: (updater: Updater) => {
@@ -62,6 +63,9 @@ function mount(c: Carousel): { el: HTMLElement; edits: Updater[] } {
         carouselKey: KEY,
         carousel: c,
         look: 'natural',
+        format,
+        title: 'Стамбул',
+        excludedFromExport: false,
         onOpenSlide: () => undefined,
         onReplace: () => undefined,
         onAdd: () => undefined,
@@ -143,5 +147,40 @@ describe('CarouselEditor cover options', () => {
     const group = el.querySelector('[data-testid="cover-options"]');
 
     expect(group).toBeNull();
+  });
+});
+
+describe('CarouselEditor', () => {
+  // prd 3.22.3: «Без обрезки» has no per-slide crop/fit toggle
+  it('hides the crop/fit toggle when the format is original', () => {
+    const { el } = mount(carousel(['a', 'b'], []), 'original');
+
+    const toggles = el.querySelectorAll('[data-testid="slide-mode"]');
+
+    expect(toggles).toHaveLength(0);
+  });
+
+  // prd 3.22.3
+  it('shows the crop/fit toggle per slide when the format is fixed', () => {
+    const { el } = mount(carousel(['a', 'b'], []), '1:1');
+
+    const toggles = el.querySelectorAll('[data-testid="slide-mode"]');
+
+    expect(toggles).toHaveLength(2);
+  });
+
+  // prd 3.22.6.8: «Не сохранять» lives inside the editor
+  it('writes excludedFromExport when «Не сохранять» is checked', () => {
+    const { el, edits } = mount(carousel(['a', 'b'], []));
+    const box = el.querySelector<HTMLInputElement>('[data-testid="exclude-from-export"]');
+
+    act(() => {
+      box?.click();
+    });
+
+    expect(edits).toHaveLength(1);
+    expect(edits[0]?.(EMPTY_PLAN_OVERRIDES)).toEqual(
+      setExcludedFromExport(EMPTY_PLAN_OVERRIDES, KEY, true),
+    );
   });
 });

@@ -39,18 +39,21 @@ export type AppHeaderProps = {
   readonly leading?: ReactNode;
   /** Wide layout (screens with a sidebar): the header row matches the wide main column. */
   readonly wide?: boolean;
+  /** Full-width layout (Review, prd 3.22.6): no max width, 28 px side padding from 1024 px. */
+  readonly full?: boolean;
 };
 
 /**
  * App header (prd 3.22.1): 56 px on phones / 64 px from `sm`, bottom border `line`; product name
  * (or the screen's `leading` element) on the left, actions and the theme toggle on the right.
  */
-export function AppHeader({ actions, leading, wide = false }: AppHeaderProps) {
+export function AppHeader({ actions, leading, wide = false, full = false }: AppHeaderProps) {
   const [theme, toggle] = useTheme();
+  const width = full ? 'lg:px-7' : wide ? 'max-w-6xl' : 'max-w-3xl';
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-page">
       <div
-        className={`mx-auto flex h-14 w-full items-center justify-between gap-2 px-4 sm:h-16 ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}
+        className={`mx-auto flex h-14 w-full items-center justify-between gap-2 px-4 sm:h-16 ${width}`}
       >
         {leading ?? <p className="text-base font-semibold tracking-[-0.01em]">{t('app.title')}</p>}
         <div className="flex items-center gap-1">

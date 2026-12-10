@@ -98,11 +98,12 @@ describe('createAppStore', () => {
     const state = store.getState();
 
     expect(state.screen).toBe('pick');
-    // prd 2.1: carouselSize 10, look natural, all dates, random seed
+    // prd 2.1: carouselSize 10, look natural, all dates, random seed; prd 3.22.3: format 4:5
     expect(state.settings).toEqual({
       dateRange: null,
       carouselSize: 10,
       look: 'natural',
+      format: '4:5',
       seed: 101,
     });
   });
@@ -521,6 +522,28 @@ describe('changeSettings', () => {
     expect(store.getState().error).toBe(failure);
   });
 
+  it('rebuilds at once and stores the format when the slide format changes', async () => {
+    // prd 3.22.3: a format change rebuilds the plan immediately, overrides kept
+    const rebuilt = fakeSession({ settings: { format: '1:1' } });
+    const rebuild = vi.fn((): RebuildResult => ({ kind: 'rebuilt', session: rebuilt }));
+    const { store } = await reviewedStore({ rebuild });
+
+    const outcome = store.getState().changeSettings({ format: '1:1' });
+
+    expect(outcome).toBe('rebuilt');
+    expect(rebuild).toHaveBeenCalledWith(expect.anything(), { format: '1:1' });
+    expect(store.getState().settings.format).toBe('1:1');
+    expect(store.getState().session).toBe(rebuilt);
+  });
+
+  it('stores the format for the next run when no trip has run yet', () => {
+    const store = makeStore();
+
+    store.getState().changeSettings({ format: 'original' });
+
+    expect(store.getState().settings.format).toBe('original');
+  });
+
   it('rebuilds with a new seed and the same overrides when "Пересобрать" is pressed', async () => {
     // prd 3.11.4: new seed, overrides kept (rebuild keeps session.overrides)
     const rebuild = vi.fn((session: TripSession): RebuildResult => ({ kind: 'rebuilt', session }));
@@ -666,6 +689,26 @@ describe('reset', () => {
     store.getState().reset();
 
     expect(revoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('selectReviewGroup', () => {
+  it('stores the picked review entry when a group is selected', () => {
+    // prd 3.22.6.4: one group at a time, kept in the store
+    const store = makeStore();
+
+    store.getState().selectReviewGroup('day:2');
+
+    expect(store.getState().reviewGroup).toBe('day:2');
+  });
+
+  it('clears the picked entry when the app is reset', () => {
+    const store = makeStore();
+    store.getState().selectReviewGroup('day:2');
+
+    store.getState().reset();
+
+    expect(store.getState().reviewGroup).toBeNull();
   });
 });
 

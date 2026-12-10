@@ -15,12 +15,16 @@
  *   and the page asks before unloading, prd 3.12.3).
  * - `session`, `applied` (effective plan + `skipCarousels`), `plan` (= `applied.plan`),
  *   `overrides` (prd 2.3).
+ * - `reviewGroup`: the review entry picked in the sidebar / chips (prd 3.22.6.2–6.4: a day group
+ *   key or `SUMMARY_KEY`); `null` = the default (first group). The screen falls back to the
+ *   default when the picked group no longer exists; cleared with the trip.
  * - `error`: blocking AppError (prd §4; `E_INTERNAL` carries `details.errorId`); `warnings`:
  *   deduplicated warnings (`E_TOO_MANY_FILES`, `E_MODEL_LOAD_FAILED` embedding/faces,
  *   `E_STORAGE_QUOTA` per reason, `E_INTERNAL` of a failed overrides save).
  *
  * Actions: `setPicked`, `startTrip`, `cancel`, `changeSettings`, `rebuildNewSeed`, `setOverrides`,
- * `whenOverridesSaved`, `dismissWarning`, `clearValidation`, `trackResource`, `setExporting`, `reset`.
+ * `whenOverridesSaved`, `dismissWarning`, `clearValidation`, `trackResource`, `setExporting`,
+ * `selectReviewGroup`, `reset`.
  *
  * Components select minimal slices; with Zustand 5 a selector must not build new objects/arrays
  * on every call (use `useShallow` for tuples).
@@ -35,6 +39,8 @@ import {
   type Look,
   type PlanOverrides,
   resetIdentityMemo,
+  SLIDE_FORMAT_DEFAULT,
+  type SlideFormat,
   type TripPlan,
   tripSettingsSchema,
 } from '@trip-pack/core';
@@ -70,6 +76,8 @@ export type RequestSettings = {
   /** 3..20 (prd 2.1). */
   readonly carouselSize: number;
   readonly look: Look;
+  /** Slide format (prd 3.22.3); a change rebuilds the plan at once. */
+  readonly format: SlideFormat;
   /** uint32 (prd 2.1). */
   readonly seed: number;
 };
@@ -128,6 +136,8 @@ export type AppState = {
   readonly overrides: PlanOverrides;
   readonly error: AppError | null;
   readonly warnings: ReadonlyArray<WarningEntry>;
+  /** Review entry picked in the sidebar (group key or `SUMMARY_KEY`); null = the first group. */
+  readonly reviewGroup: string | null;
 };
 
 /** Actions of the app store. */
@@ -153,6 +163,8 @@ export type AppActions = {
   trackResource: (dispose: () => void) => () => void;
   /** Marks an export as running / finished (Export screen `run` / `finally`). */
   setExporting: (exporting: boolean) => void;
+  /** Picks the review entry shown in the main area (prd 3.22.6.4). */
+  selectReviewGroup: (key: string) => void;
   /** Back to `pick` with nothing selected; everything released (prd 3.13). */
   reset: () => void;
   /**
@@ -167,7 +179,13 @@ export type AppActions = {
 export type AppStore = AppState & AppActions;
 
 function initialSettings(seed: number): RequestSettings {
-  return { dateRange: null, carouselSize: CAROUSEL_SIZE_DEFAULT, look: 'natural', seed };
+  return {
+    dateRange: null,
+    carouselSize: CAROUSEL_SIZE_DEFAULT,
+    look: 'natural',
+    format: SLIDE_FORMAT_DEFAULT, // prd 3.22.3
+    seed,
+  };
 }
 
 /** Empty run / result part of the state. */
@@ -183,6 +201,7 @@ const NO_RUN = {
   error: null,
   warnings: [],
   validation: null,
+  reviewGroup: null,
 } as const satisfies Partial<AppState>;
 
 function sessionState(session: TripSession) {
@@ -195,6 +214,7 @@ function sessionState(session: TripSession) {
       dateRange: session.settings.dateRange,
       carouselSize: session.settings.carouselSize,
       look: session.settings.look,
+      format: session.settings.format,
       seed: session.settings.seed,
     },
   };
@@ -434,6 +454,9 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       },
       setExporting: (exporting) => {
         if (get().exporting !== exporting) set({ exporting });
+      },
+      selectReviewGroup: (key) => {
+        if (get().reviewGroup !== key) set({ reviewGroup: key });
       },
       reportError: (error, context) => {
         if (get().error !== null) return;

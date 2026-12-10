@@ -25,7 +25,9 @@ import {
   CAROUSEL_SIZE_MAX,
   type CarouselOverride,
   ENHANCE_STRENGTH_STEP,
+  groupOfCarousel,
   type PlanOverrides,
+  type ReviewLayout,
   type SlideMode,
 } from '@trip-pack/core';
 
@@ -307,6 +309,35 @@ export function setExcludedFromExport(
     if (excluded) d.excludedFromExport = true;
     else delete d.excludedFromExport;
   });
+}
+
+/**
+ * Moves carousel `key` to position `toIndex` of its day group (publication order, prd 3.22.6.6):
+ * writes the group's full new order to `carouselOrder` (entries of other groups are kept, so
+ * their order is unchanged). Refused — `o` returned unchanged — for the summary or an unknown key
+ * (not in a group), an index outside the group, a no-op move, or when `targetGroupKey` (the group
+ * a drag ended over) is not the carousel's own group.
+ *
+ * @param layout the review layout of the current plan and overrides (`reviewGroups`)
+ */
+export function moveCarousel(
+  o: PlanOverrides,
+  layout: ReviewLayout,
+  key: CarouselKey,
+  toIndex: number,
+  targetGroupKey?: string,
+): PlanOverrides {
+  const group = groupOfCarousel(layout, key);
+  if (group === null) return o;
+  if (targetGroupKey !== undefined && targetGroupKey !== group.key) return o; // prd 3.22.6.6
+  const order = [...group.carouselKeys];
+  const from = order.indexOf(key);
+  if (from === toIndex || toIndex < 0 || toIndex >= order.length) return o;
+  order.splice(from, 1);
+  order.splice(toIndex, 0, key);
+  const inGroup = new Set(order);
+  const others = (o.carouselOrder ?? []).filter((k) => !inGroup.has(k));
+  return { ...o, carouselOrder: [...others, ...order] };
 }
 
 /** «Это документ — исключить» / «Исключить все» (prd 3.11.6): → `confirmedSuspects`. */

@@ -1,29 +1,37 @@
-import { IDENTITY_COLOR, type Look, type Slide } from '@trip-pack/core';
-import { useMemo, useState } from 'react';
+import { IDENTITY_COLOR, type Look, type Slide, type SlideFormat } from '@trip-pack/core';
+import { type CSSProperties, useMemo, useState } from 'react';
 
 import { t } from '../app/i18n/ru';
+import { tileAspect } from '../review/tiles';
 import type { BitmapLoader } from '../review/useLazyCanvas';
 import { useLazyCanvas } from '../review/useLazyCanvas';
 import { useMediaService } from '../review/useMediaService';
 
 const TILE_BUTTON =
-  'relative block w-full overflow-hidden rounded-md bg-neutral-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600';
+  'relative block w-full overflow-hidden rounded-ctl bg-sel focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink';
 
 type LazyImageProps = {
   readonly load: BitmapLoader | null;
   /** Tailwind aspect / fit classes of the canvas. */
   readonly className: string;
+  readonly style?: CSSProperties;
   readonly testId: string;
 };
 
 /** Lazily loaded canvas (prd §5) with a loading / error overlay. */
-function LazyImage({ load, className, testId }: LazyImageProps) {
+function LazyImage({ load, className, style, testId }: LazyImageProps) {
   const { ref, state } = useLazyCanvas(load);
   return (
     <>
-      <canvas ref={ref} className={className} data-testid={testId} data-state={state} />
+      <canvas
+        ref={ref}
+        className={className}
+        style={style}
+        data-testid={testId}
+        data-state={state}
+      />
       {state === 'error' && (
-        <span className="absolute inset-0 flex items-center justify-center p-1 text-center text-xs text-red-800">
+        <span className="absolute inset-0 flex items-center justify-center p-1 text-center text-xs text-soft">
           {t('error.E_DECODE_FAILED')}
         </span>
       )}
@@ -34,6 +42,8 @@ function LazyImage({ load, className, testId }: LazyImageProps) {
 type SlideThumbProps = {
   readonly slide: Slide;
   readonly look: Look;
+  /** Slide format of the plan (prd 3.22.3): preview render size and tile aspect. */
+  readonly format: SlideFormat;
   /** Accessible name of the button (e.g. «Слайд 2 из 10»). */
   readonly label: string;
   readonly onOpen: () => void;
@@ -48,14 +58,30 @@ type SlideThumbProps = {
   readonly before?: boolean;
 };
 
-/** Loader of `slideKey` (a JSON slide) with `look`; null without a service. */
-function useSlideLoader(slideKey: string | null, look: Look): BitmapLoader | null {
+/** Loader of `slideKey` (a JSON slide) with `look` in `format`; null without a service. */
+function useSlideLoader(
+  slideKey: string | null,
+  look: Look,
+  format: SlideFormat,
+): BitmapLoader | null {
   const service = useMediaService();
   return useMemo<BitmapLoader | null>(() => {
     if (service === null || slideKey === null) return null;
     const parsed = JSON.parse(slideKey) as Slide;
-    return (signal) => service.slidePreview(parsed, look, signal);
-  }, [service, slideKey, look]);
+    return (signal) => service.slidePreview(parsed, look, signal, format); // prd 3.22.3
+  }, [service, slideKey, look, format]);
+}
+
+/**
+ * Canvas classes + style of a slide tile (prd 3.22.6.4): the format aspect, or for `original` the
+ * photo's oriented aspect within the tile height range (the render is fitted, never cropped).
+ */
+function useTileStyle(itemId: string, format: SlideFormat) {
+  const service = useMediaService();
+  const item = service?.item(itemId) ?? null;
+  const aspect = tileAspect(format, item?.width, item?.height);
+  const fit = format === 'original' ? 'object-contain' : 'object-cover';
+  return { className: `block w-full ${fit}`, style: { aspectRatio: String(aspect) } };
 }
 
 /**
@@ -67,6 +93,7 @@ function useSlideLoader(slideKey: string | null, look: Look): BitmapLoader | nul
 export function SlideThumb({
   slide,
   look,
+  format,
   label,
   onOpen,
   testId = 'slide-open',
@@ -75,9 +102,10 @@ export function SlideThumb({
 }: SlideThumbProps) {
   const [armed, setArmed] = useState(false);
   if (before && !armed) setArmed(true); // derived state: keep the identity canvas once created
-  const load = useSlideLoader(JSON.stringify(slide), look);
+  const load = useSlideLoader(JSON.stringify(slide), look, format);
   const identityKey = armed ? JSON.stringify({ ...slide, color: IDENTITY_COLOR }) : null;
-  const loadIdentity = useSlideLoader(identityKey, look);
+  const loadIdentity = useSlideLoader(identityKey, look, format);
+  const tile = useTileStyle(slide.itemId, format);
   return (
     <button
       type="button"
@@ -86,18 +114,15 @@ export function SlideThumb({
       className={TILE_BUTTON}
       data-testid={testId}
       data-before={before}
+      data-format={format}
     >
-      <LazyImage load={load} className="block aspect-[4/5] w-full" testId={canvasTestId} />
+      <LazyImage load={load} {...tile} testId={canvasTestId} />
       {armed && (
         <span
           className={`absolute inset-0 ${before ? 'opacity-100' : 'opacity-0'}`}
           aria-hidden="true"
         >
-          <LazyImage
-            load={loadIdentity}
-            className="block aspect-[4/5] w-full"
-            testId={`${canvasTestId}-before`}
-          />
+          <LazyImage load={loadIdentity} {...tile} testId={`${canvasTestId}-before`} />
         </span>
       )}
     </button>
