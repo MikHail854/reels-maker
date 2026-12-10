@@ -222,3 +222,16 @@ Findings for the owner gate:
   трудом»), `street-05` («…даже ожидание зелёного света выглядит интересно»), `food-07` (dry
   description). Non-Russian geo names (e.g. a Latin district name on a transit day) pass into
   `{place}` as is.
+
+### After the owner-gate fixes (T67, prd 3.22.8.7) — 2026-12-10
+
+Same spec, `EVAL_OUT=fixtures/private/eval/<trip>/t67.json`. Defaults now come from `captionsForPlan`.
+
+| Trip | Carousels | Distinct v0 templates (T59 → T67) | `food` carousels (T59 → T67) | `any` (T59 → T67) | Fallback v0 | Style violations |
+|---|---|---|---|---|---|---|
+| A (Kemer) | 23 | 14 → **23** | 9 → **5** | 2 → 6 | 0 | 0 |
+| B (Osaka) | 10 | 7 → **10** | 6 → **3** | 3 → 6 | 0 | 0 |
+| C (Astana) | 11 | 7 → **11** | 1 → 1 | 5 → 5 | 0 | 0 |
+
+No repeated default within any trip; no `{time}` slot left. Carousels that lost `food` fall back to the
+`any` templates (weak evidence), as intended by 3.22.8.7.3.
