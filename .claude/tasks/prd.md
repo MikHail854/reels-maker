@@ -604,7 +604,7 @@ intuitive product. The design boards are the visual source of truth; this sectio
    - The selector «Формат» (segmented 4:5 · 3:4 · 1:1 · Без обрезки) sits above the carousels of Review and is repeated in the
      save-all dialog; both edit the same setting. A change rebuilds the plan immediately (no «Применить»), overrides are kept,
      the value is persisted with the other settings. No 16:9; 9:16 comes with reels (MVP-2).
-4. **Pick screen.** Header (product name, theme toggle). Title «Выберите фото и видео поездки», line «Файлы не покидают
+4. **Pick screen.** Header (product name, theme toggle). Title «Выберите фото и видео поездки», line «Файлы не покидают ваше
    устройство», buttons «Выбрать папку» (primary) and «Выбрать файлы», drop zone «Или перетащите сюда файлы и папки», footer
    «До 3000 фото и видео: jpg, heic, png, webp, mp4, mov» + «Дополнительно» (date range, 3.21). Carousel size and look move
    to the trip settings of Review (defaults 10 / natural on first run).

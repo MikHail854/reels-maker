@@ -31,7 +31,7 @@ test.describe('app shell', () => {
   test('shows the privacy note on the pick screen when opened', async ({ page }) => {
     await page.goto('/');
 
-    await expect(page.getByTestId('privacy-note')).toHaveText('Файлы не покидают устройство');
+    await expect(page.getByTestId('privacy-note')).toHaveText('Файлы не покидают ваше устройство');
   });
 
   test('blocks connections to other origins from the page and from workers', async ({ page }) => {
