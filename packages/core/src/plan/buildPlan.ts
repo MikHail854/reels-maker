@@ -87,6 +87,7 @@ export type BuildPlanInput = {
 /** Per-photo analysis state while building. */
 type PhotoState = {
   readonly photo: PhotoItem;
+  readonly nonAestheticQuality: number;
   readonly quality: number;
   /** `aestheticNorm` 0..1 (per-trip rank, prd 3.15.4), `null` without aesthetic. */
   readonly aesthetic: number | null;
@@ -158,6 +159,7 @@ export type PhotoTerms = {
 
 /** Scores of one photo exactly as {@link buildPlan} uses them. */
 export type PhotoScore = {
+  readonly nonAestheticQuality: number;
   /** Quality 0..1 (prd 3.5). */
   readonly quality: number;
   /** Cover score 0..1 including the subject-kind factor (prd 3.7.2, prd 3.15.3). */
@@ -187,13 +189,16 @@ export function photoScorer(
     const subjectSharp = subjectSharpNorm(f?.sharpnessTileMax ?? null, p50);
     const aesthetic = aestheticNorm(f?.aesthetic ?? null);
     const quality = f === null ? QUALITY_NO_METRICS : qualityScore(f, subjectSharp, aesthetic);
+    const nonAestheticQuality =
+      f === null || aesthetic === null ? quality : qualityScore(f, subjectSharp, null);
     const faces = f?.faces ?? null;
     const hasFace = faces !== null && faces.count > 0;
     const identity = identities?.byId.get(photo.id) ?? null;
     const { kind, factor, facelessPeople } = photoKind(f, identity); // prd 3.15.3, 3.16.3
     return {
       quality,
-      cover: coverScore({ quality, aesthetic, kindFactor: factor }),
+      nonAestheticQuality,
+      cover: coverScore({ nonAestheticQuality, quality, aesthetic, kindFactor: factor }),
       terms: {
         sharpnessNorm: sharpnessNorm(f?.sharpness ?? null, p95),
         subjectSharpNorm: subjectSharp,
@@ -249,11 +254,12 @@ function classifyPhotos(photos: ReadonlyArray<PhotoItem>, o: PlanOverrides): Pho
   const cleared = new Set(o.clearedSuspects);
   const confirmed = new Set(o.confirmedSuspects);
   return photos.map((photo) => {
-    const { quality, terms } = score(photo);
+    const { quality, nonAestheticQuality, terms } = score(photo);
     const verdict = classifyJunk(photo, terms.subjectSharpNorm);
     const state: PhotoState = {
       photo,
       quality,
+      nonAestheticQuality,
       aesthetic: terms.aesthetic,
       excluded: null,
       duplicateOf: null,
@@ -321,6 +327,7 @@ function toCandidate(
     id: s.photo.id,
     order,
     quality: s.quality,
+    nonAestheticQuality: s.nonAestheticQuality,
     aesthetic: s.aesthetic, // prd 3.15.4
     embedding: f?.embedding ?? null,
     dHash: f?.dHash ?? null,
@@ -437,19 +444,15 @@ function toCarousel(ctx: Context, key: string, ids: ReadonlyArray<string>): Caro
   return { coverId: first.itemId, slides, coverOptions };
 }
 
-/**
- * Per-chapter quality floor (prd 3.18.2): `F_chapter(c) = min(F_trip, P50(c))`, where `P50(c)` is
- * the nearest-rank P50 of the strengths (cover scores) of the chapter's carousel candidates. A
- * chapter weaker than the trip median still gets its better half; a strong chapter is cut at
- * `F_trip`. `null` (no floor) when `F_trip` is `null` (no trip candidates).
- */
+/** Relax the trip median to local P40, retaining up to three viable candidates. */
 function chapterFloor(
   tripFloor: number | null,
   candidates: ReadonlyArray<CarouselCandidate>,
 ): number | null {
   if (tripFloor === null) return null;
-  const own = strengthFloor(candidates.map(coverScore), CHAPTER_FLOOR_PERCENTILE);
-  return own === null ? tripFloor : Math.min(tripFloor, own);
+  const scores = candidates.map(coverScore).sort((a, b) => b - a);
+  const own = strengthFloor(scores, 0.4) ?? tripFloor;
+  return Math.max(0.3, Math.min(tripFloor, own, scores[CAROUSEL_MIN_SLIDES - 1] ?? own));
 }
 
 /**

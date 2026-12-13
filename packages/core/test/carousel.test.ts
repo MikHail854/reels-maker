@@ -131,8 +131,8 @@ describe('similarity', () => {
     expect(similarity(a, b)).toBe(1 - 16 / 64);
   });
 
-  it('is 0 when there is nothing to compare', () => {
-    expect(similarity(cand(0), cand(1))).toBe(0);
+  it('is neutral when there is nothing to compare', () => {
+    expect(similarity(cand(0), cand(1))).toBe(0.5);
   });
 });
 
@@ -332,6 +332,23 @@ describe('selectChapterCarousel', () => {
 });
 
 describe('mmrSelect', () => {
+  it('shifts from quality to novelty at picks four and seven', () => {
+    const axis = unitVector(0, 8);
+    const seed = cand(0, { embedding: axis });
+    const pool = [
+      cand(1, { quality: 0.95, embedding: embeddingWithCosine(axis, 0.8) }),
+      cand(2, { quality: 0.78, embedding: embeddingWithCosine(axis, 0.3) }),
+      cand(3, { quality: 0.62, embedding: unitVector(1, 8) }),
+    ];
+    const pick = (n: number) =>
+      mmrSelect(
+        Array.from({ length: n }, () => seed),
+        pool,
+        1,
+      )[0]?.id;
+    expect([2, 3, 5, 6].map(pick)).toEqual(['p1', 'p2', 'p2', 'p3']);
+  });
+
   // prd 2.1 (seed tie-breaks), prd 3.7.3
   it('breaks exact score ties by the seeded tieRank', () => {
     const pool = [cand(1, { tieRank: 5 }), cand(2, { tieRank: 3 })];

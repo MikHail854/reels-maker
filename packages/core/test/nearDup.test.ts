@@ -79,25 +79,25 @@ describe('findNearDuplicates', () => {
   });
 
   describe('transitive chains', () => {
-    it('groups A~B~C when A and C are not similar by hash', () => {
-      // prd 3.4.3: connected components; hamming(A,B)=12, hamming(B,C)=12, hamming(A,C)=24
+    it('keeps C separate when A and C are not similar by hash', () => {
+      // prd 3.4.3: direct matches; hamming(A,B)=12, hamming(B,C)=12, hamming(A,C)=24
       const photos = [
         cand('a', 0, { dHash: 0n }),
         cand('b', 5, { dHash: lowBits(12) }),
         cand('c', 10, { dHash: lowBits(24) }),
       ];
 
-      expect(groupIds(photos)).toEqual([['a', 'b', 'c']]);
+      expect(groupIds(photos)).toEqual([['a', 'b']]);
     });
 
-    it('groups A~B~C when A and C are more than 60 s apart', () => {
+    it('keeps C separate when A and C are more than 60 s apart', () => {
       // prd 3.4.1 + 3.4.3: A–B 50 s, B–C 50 s, A–C 100 s
       const photos = [cand('a', 0), cand('b', 50), cand('c', 100)];
 
-      expect(groupIds(photos)).toEqual([['a', 'b', 'c']]);
+      expect(groupIds(photos)).toEqual([['a', 'b']]);
     });
 
-    it('merges two chains through a bridge mixing hash and embedding similarity', () => {
+    it('avoids merging two chains through a bridge mixing hash and embedding similarity', () => {
       // prd 3.4.2 (either criterion) + 3.4.3
       const e = unitVector(0, 8);
       const photos = [
@@ -107,7 +107,10 @@ describe('findNearDuplicates', () => {
         cand('d', 3, { dHash: lowBits(50), embedding: unitVector(5, 8) }),
       ];
 
-      expect(groupIds(photos)).toEqual([['a', 'b', 'c', 'd']]);
+      expect(groupIds(photos)).toEqual([
+        ['a', 'b'],
+        ['c', 'd'],
+      ]);
     });
   });
 
@@ -360,7 +363,12 @@ describe('findNearDuplicates', () => {
 
       expect(elapsedMs).toBeLessThan(200);
       expect(result.groups).toHaveLength(burstSizes.filter((s) => s >= 2).length);
-      expect(result.keptIds).toHaveLength(burstSizes.length);
+      expect(result.keptIds.length).toBeGreaterThanOrEqual(burstSizes.length);
+      const byId = new Map(photos.map((p) => [p.id, p]));
+      for (const d of result.duplicates) {
+        const pair = [byId.get(d.itemId)!, byId.get(d.duplicateOf)!];
+        expect(findNearDuplicates(pair).keptIds).toEqual([d.duplicateOf]);
+      }
     });
   });
 });

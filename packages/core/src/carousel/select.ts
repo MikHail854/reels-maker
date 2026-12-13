@@ -48,6 +48,8 @@ export type CarouselCandidate = {
   readonly order: number;
   /** Quality 0..1 (prd 3.5). */
   readonly quality: number;
+  /** Quality computed with the aesthetic metric omitted. */
+  readonly nonAestheticQuality?: number;
   /**
    * `aestheticNorm` 0..1 — percentile rank of the raw score within the trip (prd 3.15.4) — or
    * `null` when the model was unavailable (prd 3.2.6).
@@ -71,7 +73,10 @@ export type CarouselCandidate = {
 };
 
 /** Inputs of {@link coverScore}; `kindFactor` defaults to 1 (no penalty). */
-export type CoverInput = Pick<CarouselCandidate, 'quality' | 'aesthetic'> & {
+export type CoverInput = Pick<
+  CarouselCandidate,
+  'quality' | 'aesthetic' | 'nonAestheticQuality'
+> & {
   readonly kindFactor?: number;
 };
 
@@ -83,7 +88,8 @@ export function coverScore(c: CoverInput): number {
   const base =
     c.aesthetic === null
       ? c.quality
-      : COVER_WEIGHT_AESTHETIC * c.aesthetic + COVER_WEIGHT_QUALITY * c.quality;
+      : COVER_WEIGHT_AESTHETIC * c.aesthetic +
+        COVER_WEIGHT_QUALITY * (c.nonAestheticQuality ?? c.quality);
   return base * (c.kindFactor ?? 1);
 }
 
@@ -121,7 +127,7 @@ function hamming64(a: bigint, b: bigint): number {
 
 /**
  * Similarity of two candidates (prd 3.7.3): `cosine(embedding)` when both have embeddings of the
- * same dimension, else `1 − hamming(dHash) / 64`, else 0 (nothing to compare).
+ * same dimension, else `1 − hamming(dHash) / 64`, else 0.5 (unknown).
  */
 export function similarity(a: CarouselCandidate, b: CarouselCandidate): number {
   return slideSimilarity(a, b).sim;
@@ -141,7 +147,7 @@ function slideSimilarity(
     const h = hamming64(a.dHash, b.dHash);
     return { sim: 1 - h / DHASH_BITS, tooSimilar: h <= SLIDE_MAX_HAMMING };
   }
-  return { sim: 0, tooSimilar: false };
+  return { sim: 0.5, tooSimilar: false };
 }
 
 /** Cosine of two L2-normalized embeddings, `null` when either is missing or dimensions differ. */
@@ -220,11 +226,12 @@ export function mmrSelect<T extends CarouselCandidate>(
   const picked = [...selected];
   const result: T[] = [];
   while (result.length < count) {
+    const lambda = picked.length < 3 ? 0.8 : picked.length < 6 ? 0.7 : MMR_LAMBDA;
     let best = -1;
     let bestScore = -Infinity;
     pool.forEach((c, i) => {
       if (taken[i] !== 0 || !canTake(c, picked)) return;
-      const score = MMR_LAMBDA * c.quality * c.kindFactor - (1 - MMR_LAMBDA) * (maxSim[i] ?? 0);
+      const score = lambda * c.quality * c.kindFactor - (1 - lambda) * (maxSim[i] ?? 0);
       const tie = best >= 0 && score === bestScore && c.tieRank < (pool[best] as T).tieRank;
       if (score > bestScore || tie) {
         best = i;

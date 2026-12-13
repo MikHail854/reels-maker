@@ -151,7 +151,8 @@ describe('explainPlan', () => {
     const rb = rowOf(rows, b.id);
     expect(ra?.terms.aesthetic).toBe(0.5); // the only scored photo of the trip
     expect(ra?.cover).toBeCloseTo(
-      COVER_WEIGHT_AESTHETIC * 0.5 + COVER_WEIGHT_QUALITY * (ra?.quality ?? NaN),
+      COVER_WEIGHT_AESTHETIC * 0.5 +
+        COVER_WEIGHT_QUALITY * qualityScore(a.features!, ra?.terms.subjectSharpNorm ?? null, null),
       10,
     );
     expect(rb?.terms.aesthetic).toBeNull();
@@ -281,7 +282,10 @@ describe('explainPlan', () => {
     const row = rowOf(explainPlan(data, buildPlan(data)), photo.id);
 
     expect(row?.terms).toMatchObject({ subjectKind: 'food', kindFactor: 0.75 });
-    const base = COVER_WEIGHT_AESTHETIC * 0.5 + COVER_WEIGHT_QUALITY * (row?.quality ?? NaN);
+    const base =
+      COVER_WEIGHT_AESTHETIC * 0.5 +
+      COVER_WEIGHT_QUALITY *
+        qualityScore(photo.features!, row?.terms.subjectSharpNorm ?? null, null);
     expect(row?.cover).toBeCloseTo(base * 0.75, 10); // single scored photo → aestheticNorm 0.5
   });
 

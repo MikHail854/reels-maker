@@ -127,7 +127,9 @@ describe('photoScorer aesthetic', () => {
       12,
     );
     expect(cover).toBeCloseTo(
-      (COVER_WEIGHT_AESTHETIC * 0.5 + COVER_WEIGHT_QUALITY * quality) * terms.kindFactor,
+      (COVER_WEIGHT_AESTHETIC * 0.5 +
+        COVER_WEIGHT_QUALITY * qualityScore(photo.features!, terms.subjectSharpNorm, null)) *
+        terms.kindFactor,
       12,
     );
   });

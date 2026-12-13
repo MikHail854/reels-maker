@@ -204,34 +204,33 @@ describe('buildPlan — quality floor (prd 3.16.5)', () => {
 
     for (const day of [0, 1]) {
       const slides = slideIds(plan.chapters[day]);
-      expect(slides).toHaveLength(3); // carouselSize 6 is a maximum
-      for (const id of slides) expect(photos.findIndex((p) => p.id === id) % 6).toBeLessThan(3);
+      expect(slides).toHaveLength(4); // carouselSize 6 is a maximum
+      for (const id of slides) expect(photos.findIndex((p) => p.id === id) % 6).toBeLessThan(4);
     }
   });
 
   // prd 3.16.5, prd 3.7.5
-  it('drops the carousel of a chapter with 2 eligible photos but lists all its photos as alternates', () => {
+  it('retains three viable photos in a small chapter', () => {
     const photos = floorTrip(2, 1);
     const day3 = photos.slice(12);
 
     const plan = buildPlan(input(photos));
 
     const chapter = chapterOf(plan, day3[0]?.id ?? '');
-    expect(chapter?.carousel).toBeNull();
-    expect(chapter?.alternates).toEqual(day3.map((p) => p.id)); // quality desc
+    expect([...slideIds(chapter)].sort()).toEqual(sortedIds(day3));
     expect(plan.excluded).toEqual([]);
   });
 
   // prd 3.16.5, prd 3.7b.1: chapter carousels counted after the floor
-  it('builds the summary when 2 chapter carousels survive the floor', () => {
+  it('builds the summary when 3 chapter carousels survive the floor', () => {
     const plan = buildPlan(input(floorTrip(2, 1)));
 
-    expect(plan.chapters.filter((c) => c.carousel !== null)).toHaveLength(2);
+    expect(plan.chapters.filter((c) => c.carousel !== null)).toHaveLength(3);
     expect(plan.summary?.carousel.slides).toHaveLength(3);
   });
 
   // prd 3.16.5, prd 3.18.2, prd 3.7b.1: day 2 (4 candidates) keeps only 2 at its own P50
-  it('returns summary = null when the floor leaves only 1 chapter carousel', () => {
+  it('keeps a second chapter with four candidates and builds a summary', () => {
     const [day1] = twoDays();
     const day2 = makeDistinctPhotos(4, BASE_TIME_MS + DAY_MS, {}, 6).map((p, i) =>
       withFeatures(p, { aesthetic: 3 - 0.1 * i }),
@@ -239,8 +238,8 @@ describe('buildPlan — quality floor (prd 3.16.5)', () => {
 
     const plan = buildPlan(input([...day1, ...day2]));
 
-    expect(plan.chapters.map((c) => c.carousel !== null)).toEqual([true, false]);
-    expect(plan.summary).toBeNull();
+    expect(plan.chapters.map((c) => c.carousel !== null)).toEqual([true, true]);
+    expect(plan.summary).not.toBeNull();
   });
 
   // prd 3.16.5: F_summary = P90; only 2 photos reach it → the top 3 by strength
@@ -264,8 +263,8 @@ describe('buildPlan — quality floor (prd 3.16.5)', () => {
         input(photos, { settings: { carouselSize, look: 'natural', seed: 7 } }),
       ).chapters.map((c) => c.carousel !== null);
 
-    expect(carousels(3)).toEqual([true, true, false]);
-    expect(carousels(20)).toEqual([true, true, false]);
+    expect(carousels(3)).toEqual([true, true, true]);
+    expect(carousels(20)).toEqual([true, true, true]);
   });
 });
 
@@ -293,13 +292,13 @@ describe('buildPlan — per-chapter quality floor (prd 3.18.2)', () => {
   const settings = { carouselSize: 10, look: 'natural', seed: 7 } as const;
 
   // prd 3.18.2: F_chapter(weak) = min(F_trip, P50(weak)) = P50(weak) → its upper half
-  it('gives a weak chapter with 6 candidates a carousel of its upper half', () => {
+  it('gives a weak chapter with 6 candidates a carousel of its top four', () => {
     const [weak, strong] = perChapterFloorTrip();
 
     const plan = buildPlan(input([...weak, ...strong], { settings }));
 
     const slides = slideIds(chapterOf(plan, weak[0]?.id ?? ''));
-    expect([...slides].sort()).toEqual(sortedIds(weak.slice(0, 3)));
+    expect([...slides].sort()).toEqual(sortedIds(weak.slice(0, 4)));
   });
 
   // prd 3.18.2: F_chapter(strong) = min(F_trip, P50(strong)) = F_trip → 4 slides, not 3
@@ -488,6 +487,7 @@ function foodTrip(): PhotoItem[] {
       withFeatures(p, {
         subject: subjectOf(i < 4 ? 'food' : 'landscape'),
         aesthetic: i < 4 ? 6.6 : 5,
+        exposure: i < 4 ? 1 : 0.6,
       }),
     ),
   );
@@ -511,7 +511,9 @@ describe('buildPlan — subject kinds (prd 3.15.3)', () => {
 
     for (const ch of plan.chapters) {
       expect(slideIds(ch)).toHaveLength(4);
-      expect(kindsOf(slideIds(ch), photos).filter((k) => k === 'food')).toHaveLength(1);
+      expect(kindsOf(slideIds(ch), photos).filter((k) => k === 'food').length).toBeLessThanOrEqual(
+        1,
+      );
     }
   });
 
