@@ -847,6 +847,10 @@ From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the
 
 ---
 
+## Task 80: web — accumulating pick with a source list
+**PRD:** 3.27 · **Files:** `apps/web/src/app/pickSources.ts`, `app/store.ts`, `components/PickSourceList.tsx`, `screens/Pick.tsx`, `app/i18n/ru.ts`
+Picks add up; sources are listed and removable; repeated files are skipped; early warning above 3000 media files.
+
 ## Summary
 
 | # | Task | Phase | Wave | Status | Progress |
@@ -929,4 +933,5 @@ From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the
 | 77 | web: main-thread long tasks | MVP-1.10 | 47 | DONE | 100% |
 | 78 | perf: re-measure (Astana) | MVP-1.10 | 48 | DONE | 100% |
 | 79 | hardening: hostile files, headers, CI | MVP-1.11 | 49 | IN_REVIEW | 90% |
+| 80 | web: accumulating pick, source list | MVP-1.12 | 50 | DONE | 100% |
 | | **TOTAL** | | | | **88%** |

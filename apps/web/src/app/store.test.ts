@@ -122,19 +122,83 @@ describe('createAppStore', () => {
   });
 });
 
+// prd 3.27: picks accumulate
+describe('pick selection', () => {
+  const loose: PickedFile = { file: new File(['x'], 'a.jpg'), relativePath: 'a.jpg' };
+
+  it('keeps the earlier files when more files are added', () => {
+    const store = makeStore();
+    const files = picked(2);
+
+    expect(store.getState().addPicked(files)).toBe(2);
+    expect(store.getState().addPicked([loose])).toBe(1);
+
+    expect(store.getState().picked).toEqual([...files, loose]);
+    expect(store.getState().pickSources.map((s) => s.folder)).toEqual(['trip', null]);
+  });
+
+  it('reports no new files and keeps the selection when the same files are added again', () => {
+    const store = makeStore();
+    const files = picked(2);
+    store.getState().addPicked(files);
+    const before = store.getState().picked;
+
+    expect(store.getState().addPicked(files)).toBe(0);
+
+    expect(store.getState().picked).toBe(before);
+  });
+
+  it('reports the unreadable entries of the latest pick only', () => {
+    const store = makeStore();
+    store.getState().addPicked([loose], 2);
+
+    store.getState().addPicked([loose], 1);
+    expect(store.getState().pickSkippedUnreadable).toBe(1);
+
+    store.getState().addPicked(picked(1));
+    expect(store.getState().pickSkippedUnreadable).toBe(0);
+  });
+
+  it('is empty when the last source is removed', () => {
+    const store = makeStore();
+    store.getState().addPicked([loose], 1);
+
+    store.getState().removePickSource(store.getState().pickSources[0]?.id ?? -1);
+
+    expect(store.getState()).toMatchObject({
+      pickSources: [],
+      picked: [],
+      pickSkippedUnreadable: 0,
+    });
+  });
+
+  it('keeps the sources when the run is cancelled', () => {
+    const { runTrip } = controllableRunTrip();
+    const store = makeStore({ runTrip });
+    store.getState().addPicked(picked(2));
+    const before = store.getState().pickSources;
+    void store.getState().startTrip();
+
+    store.getState().cancel();
+
+    expect(store.getState().screen).toBe('pick');
+    expect(store.getState().pickSources).toBe(before);
+  });
+});
+
 describe('startTrip', () => {
   it('runs the pipeline with the picked files and current settings when started', () => {
     const { runTrip, last } = controllableRunTrip();
     const store = makeStore({ runTrip });
     const files = picked(3);
-    store.getState().setPicked(files);
+    store.getState().addPicked(files);
     store.getState().changeSettings({ carouselSize: 5 });
 
     void store.getState().startTrip();
 
     expect(store.getState().screen).toBe('processing');
     expect(store.getState().running).toBe(true);
-    expect(last().options.picked).toBe(files);
+    expect(last().options.picked).toEqual(files);
     expect(last().options.settings).toMatchObject({ carouselSize: 5, seed: 101 });
   });
 

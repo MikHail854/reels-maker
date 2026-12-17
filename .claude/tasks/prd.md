@@ -909,6 +909,18 @@ owner's dashboard steps: `docs/security.md`.
 6. **Headers:** + `Permissions-Policy` (unused device features off), `Cross-Origin-Resource-Policy: same-origin`,
    HSTS one year. CI: `pnpm audit --prod --audit-level high`; pnpm `minimumReleaseAge` 3 days.
 
+### 3.27 Accumulating pick (MVP-1.12, owner 2026-12-18)
+Owner: files and folders of one trip may lie in different places and cannot be picked in one go.
+1. Every folder pick, multi-select and drop **adds** to the selection instead of replacing it.
+2. Under the drop zone: a list of sources, each with its file count and a remove button. A source is one picked or dropped
+   folder; separately picked files share one source «Отдельные файлы». «Очистить выбор» empties the list.
+3. A file already selected (same path, size, modification time) is not added twice; when a pick brings nothing new, the
+   screen says «Эти файлы уже выбраны». The same folder picked again extends its source; a different folder with the same
+   name is a new source. Copies under other paths are left to the exact-duplicate rule (3.1.4).
+4. With a selection the buttons read «Добавить папку» / «Добавить файлы» and «Начать» is the only primary button.
+5. More than 3000 photos/videos selected → a warning on the pick screen before the run (the limit itself: 3.1.3).
+Out of scope: adding files to an already built trip from Review.
+
 ## 4. Error table
 
 | Code | When | Severity | Message (RU UI) |

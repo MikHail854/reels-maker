@@ -7,7 +7,8 @@
  * State (see {@link AppState}):
  * - `screen` + `go(screen)` / `goHome()`: routing (`review`/`excluded` need a session, else
  *   `pick`; `unsupported` is final).
- * - `picked` (+ `pickSkippedUnreadable`): the files of the next / current run (prd 3.1.1).
+ * - `pickSources` and the flat `picked` derived from it (+ `pickSkippedUnreadable`): the files of
+ *   the next / current run (prd 3.1.1); picks accumulate (prd 3.27).
  * - `settings`: request settings (prd 2.1) — always valid; an invalid change sets `validation`
  *   (a dictionary key) and leaves `settings` unchanged.
  * - `running`, `progress`, `draft`: the run in flight (prd §5: live progress, partial results).
@@ -23,7 +24,7 @@
  *   deduplicated warnings (`E_TOO_MANY_FILES`, `E_MODEL_LOAD_FAILED` embedding/faces,
  *   `E_STORAGE_QUOTA` per reason, `E_INTERNAL` of a failed overrides save).
  *
- * Actions: `setPicked`, `startTrip`, `cancel`, `changeSettings`, `rebuildNewSeed`, `setOverrides`,
+ * Actions: `addPicked`, `removePickSource`, `clearPicked`, `beginPickReading`, `startTrip`, `cancel`, `changeSettings`, `rebuildNewSeed`, `setOverrides`,
  * `whenOverridesSaved`, `dismissWarning`, `clearValidation`, `trackResource`, `setExporting`,
  * `selectReviewGroup`, `undo`, `redo`, `reset`.
  *
@@ -71,6 +72,7 @@ import {
   topStepId,
   undo as undoHistory,
 } from './history';
+import { addToSources, filesOfSources, type PickSource, removeSource } from './pickSources';
 import { throttleProgress } from './progress';
 import type { MessageKey } from './i18n/ru';
 
@@ -137,8 +139,13 @@ export const DEFAULT_STORE_DEPS: StoreDeps = {
 export type AppState = {
   readonly screen: Screen;
   readonly missing: ReadonlyArray<EssentialFeature>;
+  readonly pickSources: ReadonlyArray<PickSource>;
+  /** All files of `pickSources`. */
   readonly picked: ReadonlyArray<PickedFile>;
+  /** Unreadable files/folders of the latest pick; 0 after a source is removed. */
   readonly pickSkippedUnreadable: number;
+  /** Drops being read; kept here because a read outlives the pick screen («О программе»). */
+  readonly pickReading: number;
   readonly settings: RequestSettings;
   readonly validation: MessageKey | null;
   readonly running: boolean;
@@ -175,7 +182,13 @@ export type AppActions = {
   go: (screen: Screen) => void;
   /** Start page; the review of the open trip when there is one, so its analysis is kept. */
   goHome: () => void;
-  setPicked: (picked: ReadonlyArray<PickedFile>, skippedUnreadable?: number) => void;
+  /** Adds files to the selection (prd 3.27.1); returns how many of them were new. */
+  addPicked: (files: ReadonlyArray<PickedFile>, skippedUnreadable?: number) => number;
+  /** Removes one source with its files (prd 3.27.2). */
+  removePickSource: (id: number) => void;
+  clearPicked: () => void;
+  /** Marks a drop as being read (no run starts meanwhile); call the result once when it ends. */
+  beginPickReading: () => () => void;
   /** Runs the pipeline on `picked` (default: the stored selection) with the current settings. */
   startTrip: (picked?: ReadonlyArray<PickedFile>) => Promise<void>;
   /** Aborts the run (workers terminated by the pipeline), releases resources → `pick`. */
@@ -230,6 +243,13 @@ function initialSettings(seed: number): RequestSettings {
     seed,
   };
 }
+
+/** Empty selection of the pick screen. */
+const NO_FILES: Pick<AppState, 'pickSources' | 'picked' | 'pickSkippedUnreadable'> = {
+  pickSources: [],
+  picked: [],
+  pickSkippedUnreadable: 0,
+};
 
 /** Empty run / result part of the state. */
 const NO_RUN = {
@@ -432,6 +452,7 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       const id = runId;
       const run = new AbortController();
       controller = run;
+      if (pickedArg !== undefined) set({ pickSources: addToSources([], pickedArg) });
       set({ ...NO_RUN, picked, screen: 'processing', running: true });
       const progress = throttleProgress((p) => {
         if (id === runId) set({ progress: p });
@@ -491,7 +512,7 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       }
       if (result.kind === 'reingest') {
         set({ settings: result.settings, validation: null });
-        void startTrip(get().picked, session.overrides);
+        void startTrip(undefined, session.overrides);
         return 'reingest';
       }
       set({
@@ -577,15 +598,32 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       ...NO_RUN,
       screen: missing.length > 0 ? 'unsupported' : 'pick',
       missing,
-      picked: [],
-      pickSkippedUnreadable: 0,
+      ...NO_FILES,
+      pickReading: 0,
       settings: initialSettings(d.randomSeed()),
       go,
       goHome: () => {
         go(get().session === null ? 'pick' : 'review');
       },
-      setPicked: (picked, skippedUnreadable = 0) => {
-        set({ picked, pickSkippedUnreadable: skippedUnreadable });
+      addPicked: (files, skippedUnreadable = 0) => {
+        const { pickSources, picked } = get();
+        const next = addToSources(pickSources, files);
+        const all = next === pickSources ? picked : filesOfSources(next);
+        set({ pickSources: next, picked: all, pickSkippedUnreadable: skippedUnreadable });
+        return all.length - picked.length;
+      },
+      removePickSource: (id) => {
+        const next = removeSource(get().pickSources, id);
+        set({ ...NO_FILES, pickSources: next, picked: filesOfSources(next) });
+      },
+      clearPicked: () => {
+        set(NO_FILES);
+      },
+      beginPickReading: () => {
+        set({ pickReading: get().pickReading + 1 });
+        return () => {
+          set({ pickReading: get().pickReading - 1 });
+        };
       },
       startTrip: (picked) => startTrip(picked),
       cancel: () => {
@@ -633,8 +671,7 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
         set({
           ...NO_RUN,
           screen: 'pick',
-          picked: [],
-          pickSkippedUnreadable: 0,
+          ...NO_FILES,
           settings: initialSettings(d.randomSeed()),
         });
       },

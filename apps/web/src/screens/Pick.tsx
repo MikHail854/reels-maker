@@ -1,14 +1,17 @@
-import { pickedFromDataTransfer, pickedFromFileList } from '@trip-pack/media-web';
-import { type DragEvent, useId, useRef, useState } from 'react';
+import { MAX_MEDIA_FILES } from '@trip-pack/core';
+import { type PickedFile, pickedFromDataTransfer, pickedFromFileList } from '@trip-pack/media-web';
+import { type DragEvent, useId, useMemo, useRef, useState } from 'react';
 
 import { dateRangeFromDays, daysFromDateRange } from '../app/dateRange';
 import { DEV_TOOLS } from '../app/devTools';
 import { t } from '../app/i18n/ru';
+import { countMediaFiles } from '../app/pickSources';
 import { useApp } from '../app/store';
 import { reportRunError } from '../pipeline/errors';
 import { ClearAnalysisButton } from '../components/ClearAnalysisButton';
 import { DateRangeSection, SettingsValidation } from '../components/DateRangeSection';
 import { PageLinks } from '../components/PageLinks';
+import { PickSourceList } from '../components/PickSourceList';
 import { Button } from '../components/ui/Button';
 
 /** prd §5: mobile web is supported up to 500 files. */
@@ -56,44 +59,68 @@ function PickDateRange() {
 
 /**
  * Pick screen (prd 3.1.1, 3.22.4, §5): title, privacy line, «Выбрать папку» (primary) /
- * «Выбрать файлы», drop zone, footer with the limits and «Дополнительно» (date range, prd 3.21).
+ * «Выбрать файлы», drop zone, the accumulated sources (prd 3.27), footer with the limits and
+ * «Дополнительно» (date range, prd 3.21).
  * Carousel size and look live in the trip settings of Review (prd 3.22.6.5).
  */
 export function Pick() {
   const picked = useApp((s) => s.picked);
   const skippedUnreadable = useApp((s) => s.pickSkippedUnreadable);
   const invalid = useApp((s) => s.validation !== null);
-  const setPicked = useApp((s) => s.setPicked);
+  const sources = useApp((s) => s.pickSources);
+  const addPicked = useApp((s) => s.addPicked);
+  const removePickSource = useApp((s) => s.removePickSource);
+  const clearPicked = useApp((s) => s.clearPicked);
   const startTrip = useApp((s) => s.startTrip);
+  const filesButton = useRef<HTMLButtonElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
-  const [reading, setReading] = useState(false);
+  const reading = useApp((s) => s.pickReading > 0);
+  const beginPickReading = useApp((s) => s.beginPickReading);
+  /** Picks in a row that brought nothing new; the count re-keys the message for screen readers. */
+  const [nothingNew, setNothingNew] = useState(0);
   const [clearing, setClearing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [mobile] = useState(isCoarsePointer);
   const [folderPick] = useState(supportsFolderPick);
 
-  const onInput = (files: FileList | null) => {
-    if (files !== null && files.length > 0) setPicked(pickedFromFileList(files));
+  const hasFiles = picked.length > 0;
+  const folderLabel = t(hasFiles ? 'pick.addFolder' : 'pick.folder');
+  const filesLabel = t(hasFiles ? 'pick.addFiles' : 'pick.files');
+  const mediaCount = useMemo(() => countMediaFiles(picked), [picked]);
+
+  const add = (files: ReadonlyArray<PickedFile>, skipped = 0) => {
+    const added = addPicked(files, skipped);
+    setNothingNew((n) => (files.length > 0 && added === 0 ? n + 1 : 0));
+  };
+
+  const onInput = (input: HTMLInputElement) => {
+    const files = pickedFromFileList(input.files ?? []);
+    input.value = ''; // else picking the same files after removing them fires no `change`
+    if (files.length > 0) add(files);
+  };
+
+  /** The pressed button disappears with its source: keep the keyboard focus on the screen. */
+  const afterRemoval = () => {
+    setNothingNew(0);
+    filesButton.current?.focus();
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragOver(false);
-    setReading(true);
+    const endReading = beginPickReading();
     // Entries must be taken synchronously inside the handler (media-web pick.ts).
     pickedFromDataTransfer(event.dataTransfer)
       .then((result) => {
         if (result.files.length > 0 || result.skippedUnreadableCount > 0) {
-          setPicked(result.files, result.skippedUnreadableCount);
+          add(result.files, result.skippedUnreadableCount);
         }
       })
       .catch((error: unknown) => {
         reportRunError(error, 'drop pick'); // logged once with an id; the selection is kept
       })
-      .finally(() => {
-        setReading(false);
-      });
+      .finally(endReading);
   };
 
   return (
@@ -128,19 +155,20 @@ export function Pick() {
         <div className="flex flex-wrap justify-center gap-2">
           {folderPick && (
             <Button
-              variant="primary"
+              variant={hasFiles ? 'secondary' : 'primary'}
               onClick={() => folderInput.current?.click()}
               data-testid="pick-folder"
             >
-              {t('pick.folder')}
+              {folderLabel}
             </Button>
           )}
           <Button
-            variant={folderPick ? 'secondary' : 'primary'}
+            ref={filesButton}
+            variant={folderPick || hasFiles ? 'secondary' : 'primary'}
             onClick={() => filesInput.current?.click()}
             data-testid="pick-files"
           >
-            {t('pick.files')}
+            {filesLabel}
           </Button>
         </div>
         <p className="text-sm text-soft">{t('pick.drop')}</p>
@@ -152,11 +180,11 @@ export function Pick() {
           type="file"
           multiple
           tabIndex={-1}
-          aria-label={t('pick.folder')}
+          aria-label={folderLabel}
           className="sr-only"
           data-testid="input-folder"
           onChange={(e) => {
-            onInput(e.target.files);
+            onInput(e.target);
           }}
         />
         <input
@@ -165,20 +193,40 @@ export function Pick() {
           multiple
           accept={ACCEPT}
           tabIndex={-1}
-          aria-label={t('pick.files')}
+          aria-label={filesLabel}
           className="sr-only"
           data-testid="input-files"
           onChange={(e) => {
-            onInput(e.target.files);
+            onInput(e.target);
           }}
         />
       </div>
+
+      {hasFiles && (
+        <PickSourceList
+          sources={sources}
+          onRemove={(id) => {
+            removePickSource(id);
+            afterRemoval();
+          }}
+        />
+      )}
 
       <div aria-live="polite" className="flex flex-col gap-1 text-sm empty:hidden">
         {reading && <p>{t('pick.reading')}</p>}
         {picked.length > 0 && (
           <p className="font-medium" data-testid="picked-count" data-count={picked.length}>
             {t('pick.selected', { n: picked.length })}
+          </p>
+        )}
+        {nothingNew > 0 && (
+          <p key={`nothing-new-${String(nothingNew)}`} data-testid="pick-nothing-new">
+            {t('pick.nothingNew')}
+          </p>
+        )}
+        {mediaCount > MAX_MEDIA_FILES && (
+          <p className="text-amber-800 dark:text-amber-300" data-testid="pick-too-many">
+            {t('pick.tooMany', { n: mediaCount, max: MAX_MEDIA_FILES })}
           </p>
         )}
         {skippedUnreadable > 0 && (
@@ -197,7 +245,7 @@ export function Pick() {
         )}
       </div>
 
-      {picked.length > 0 && (
+      {hasFiles && (
         <div className="flex flex-wrap gap-2">
           <Button
             variant="primary"
@@ -209,9 +257,12 @@ export function Pick() {
           </Button>
           <Button
             variant="ghost"
+            disabled={reading}
             onClick={() => {
-              setPicked([], 0);
+              clearPicked();
+              afterRemoval();
             }}
+            data-testid="pick-clear"
           >
             {t('pick.clear')}
           </Button>

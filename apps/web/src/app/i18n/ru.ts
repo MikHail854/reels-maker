@@ -89,6 +89,18 @@ export const ru = {
   'pick.privacy': 'Файлы не покидают ваше устройство',
   'pick.folder': 'Выбрать папку',
   'pick.files': 'Выбрать файлы',
+  // prd 3.27: picks accumulate
+  'pick.addFolder': 'Добавить папку',
+  'pick.addFiles': 'Добавить файлы',
+  'pick.sources': 'Что выбрано',
+  'pick.looseFiles': 'Отдельные файлы',
+  'pick.sourceCount.one': '{n} файл',
+  'pick.sourceCount.few': '{n} файла',
+  'pick.sourceCount.many': '{n} файлов',
+  'pick.removeSource': 'Убрать из выбора: {name}, {count}',
+  'pick.nothingNew': 'Эти файлы уже выбраны',
+  'pick.tooMany':
+    'Фото и видео: {n}. Если после отсева дублей останется больше {max}, возьмём первые {max} по времени съёмки',
   'pick.drop': 'Или перетащите сюда файлы и папки',
   'pick.reading': 'Читаем список файлов…',
   'pick.selected': 'Выбрано файлов: {n}',

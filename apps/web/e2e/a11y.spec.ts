@@ -127,6 +127,19 @@ test.describe('accessibility (axe)', () => {
     }
   });
 
+  test('has no serious violations on the pick screen with selected sources', async ({ page }) => {
+    // prd 3.27.2: the source list with its remove buttons
+    await page.goto('/');
+    const trip = await writeSyntheticTrip(page);
+    await pickFiles(page, trip.files);
+    await expect(page.getByTestId('pick-source')).toHaveCount(1);
+
+    await useTheme(page, 'light');
+    await expectAccessible(page, 'pick with sources, light');
+    await useTheme(page, 'dark');
+    await expectAccessible(page, 'pick with sources, dark');
+  });
+
   test('has no serious violations on the processing screen', async ({ page }) => {
     // The model requests never answer, so the run stays on the processing screen.
     await page.route('**/models/**', () => undefined);

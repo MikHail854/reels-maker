@@ -355,6 +355,19 @@ window.REPORT_DATA = {
         { id: 78, name: "perf: re-measure (Astana)", title: "Повторный замер скорости", what: "Проверка на вашей поездке: насколько быстрее стала обработка.", status: "done", progress: 100, notes: "Wave 48. Headless 61.9 -> 57.1 s, headed 66.7 -> 60.0 s like-for-like; owner run was 125.9 s in own Chrome. docs/perf.md.", updatedAt: "2026-12-17T18:00:00" },
         { id: 79, name: "hardening: hostile files, headers, CI", title: "Защита от вредоносных файлов и атак", what: "Подложенный скрипт, «бомба» или испорченный снимок исключаются и не вешают вкладку; усилены заголовки сайта и проверка зависимостей.", status: "in_review", progress: 90, notes: "Wave 49. prd 3.26, docs/security.md. Code review iter 1: findings fixed. Checked on trip C (Astana): metadata of all 416 photos identical to the old reader, no false exclusions, analysis 58.9 s. Lint and the full E2E suite green. No second review after the fixes.", updatedAt: "2026-12-17T19:00:00" }
       ]
+    },
+    {
+      id: "TP-MVP1.12",
+      title: "Trip Pack — MVP-1.12 accumulating pick (prd 3.27)",
+      titleRu: "Версия 1.12: файлы из разных папок",
+      status: "done", endDate: "2026-12-18",
+      startDate: "2026-12-18",
+      stages: [
+        { title: "Выбор накапливается, источники видны списком", taskIds: [80], note: "Папки и файлы из разных мест добавляются по очереди." }
+      ],
+      tasks: [
+        { id: 80, name: "web: accumulating pick, source list", title: "Выбор из нескольких папок", what: "Каждая новая папка или файлы добавляются к уже выбранным; список показывает, что выбрано, и любой источник можно убрать.", status: "done", progress: 100, notes: "Wave 50. prd 3.27. Code review APPROVED iter 1, findings fixed.", updatedAt: "2026-12-18T01:00:00" }
+      ]
     }
   ]
 };
