@@ -11,6 +11,7 @@
 import { malformed } from './bytes';
 import { type HeifMeta, heifItem, itemSpatialExtent, readHeifMeta } from './heifMeta';
 import { heifTransformPlan } from './orientation';
+import { assertPhotoPixels } from './pixelLimit';
 
 /** Image size after the transforms of the primary item. */
 export type HeifSize = {
@@ -20,10 +21,15 @@ export type HeifSize = {
   readonly rotationDeg: number;
 };
 
-/** Display size of a parsed HEIF primary item (see {@link readHeifSize}). */
+/**
+ * Display size of a parsed HEIF primary item (see {@link readHeifSize}).
+ *
+ * @throws AppError `E_FILE_TOO_LARGE` when the coded size (before `clap`) exceeds the pixel limit
+ */
 export function heifDisplaySize(meta: HeifMeta, itemId: number = meta.primaryId): HeifSize {
   const item = heifItem(meta, itemId);
   const ispe = itemSpatialExtent(item) ?? malformed('item has no ispe');
+  assertPhotoPixels(ispe); // a tiny `clap` must not hide a huge coded image (prd 3.26.1)
   const plan = heifTransformPlan(item.properties, ispe.widthPx, ispe.heightPx);
   const rotationDeg =
     item.properties.reduce((s, p) => (p.type === 'irot' ? s + p.ccwDeg : s), 0) % 360;
@@ -35,6 +41,6 @@ export function heifDisplaySize(meta: HeifMeta, itemId: number = meta.primaryId)
  *
  * @throws AppError `E_DECODE_FAILED` when the boxes are malformed or the size is missing
  */
-export async function readHeifSize(file: Blob): Promise<HeifSize> {
-  return heifDisplaySize(await readHeifMeta(file));
+export async function readHeifSize(file: Blob, prefix?: DataView): Promise<HeifSize> {
+  return heifDisplaySize(await readHeifMeta(file, prefix));
 }

@@ -53,6 +53,7 @@ export const MAX_CONSECUTIVE_FACE_FAILURES = 3;
 export type FacesClient = {
   /** `degraded` from the start (load failed) or once any mid-run failure set {@link warning}. */
   readonly status: 'ready' | 'degraded';
+  readonly activity?: WorkerPool<FacesWorkerApi>['activity'];
   /**
    * Face model identity for the analysis cache key; null when the models never loaded. Stays set
    * after a mid-run degrade: null faces produced while degraded must not be cached under it.
@@ -174,6 +175,9 @@ function degradedClient(warning: AppError): FacesClient {
 
 /** Ready client: per-item failures give null + warning; a circuit breaker stops the pool. */
 class ReadyClient implements FacesClient {
+  get activity() {
+    return this.pool.activity;
+  }
   private readonly state = new Degradation();
   private failures = 0;
   private broken = false;

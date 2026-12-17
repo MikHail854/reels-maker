@@ -39,5 +39,23 @@ export const LIBHEIF_RECYCLE_AFTER = 20;
 /** One libheif decode must finish within this (T2: full decode p95 ≈ 2.6 s). */
 export const LIBHEIF_TIMEOUT_MS = 60_000;
 
+/** One `createImageBitmap` decode must finish within this (prd 3.26.3: hostile progressive JPEGs). */
+export const RASTER_DECODE_TIMEOUT_MS = 60_000;
+
+/**
+ * Photos above this many pixels are decoded one at a time (prd 3.26.1): several 200 MP frames at
+ * once would exhaust the tab's memory. 48 MP phone photos stay parallel.
+ */
+export const LARGE_PHOTO_PIXELS = 64_000_000;
+
+/** Largest embedded EXIF thumbnail we decode; a bigger one is ignored (prd 3.26.1). */
+export const MAX_EXIF_THUMB_PIXELS = 4_000_000;
+
+/** Most bytes of a photo given to the EXIF parser (real EXIF: tens of KB; prd 3.26.2). */
+export const MAX_EXIF_BYTES = 1024 * 1024;
+
+/** Reading one video's metadata must finish within this (prd 3.26.3). */
+export const VIDEO_META_TIMEOUT_MS = 60_000;
+
 /** Never enqueue to a decoder while its queue holds more than this (reels-conventions §4). */
 export const MAX_DECODE_QUEUE = 4;

@@ -10,13 +10,14 @@
  */
 import { AppError } from '@trip-pack/core';
 
-import { HEVC_DECODER_SLOTS, type Semaphore } from './async';
+import { HEVC_DECODER_SLOTS, type Semaphore, throwIfAborted } from './async';
 import { malformed } from './bytes';
 import { type VideoDecoderClass, decodeKeyChunks, supportedHevcConfig } from './hevcDecode';
 import {
   type HeifGrid,
   type HeifItem,
   type HeifMeta,
+  MAX_ITEM_BYTES,
   heifItem,
   itemHvcC,
   itemSpatialExtent,
@@ -31,16 +32,25 @@ import {
   heifTransformPlan,
   scaledSize,
 } from './orientation';
+import { assertPhotoPixels } from './pixelLimit';
 
 /** Max bytes of a `grid` descriptor item. */
 const MAX_GRID_BYTES = 64;
 /** Max tiles of a grid (iPhone: 48; 4K×4K of 128 px tiles = 1024). */
 export const MAX_GRID_TILES = 1024;
 
+/**
+ * Downscale filter of a HEIC decode. `fast`: one browser resize (analysis, whose metrics are tuned
+ * on it). `high`: no aliasing, for images the user looks at.
+ */
+export type DownscaleQuality = 'fast' | 'high';
+
 /** Options of {@link decodeHeifWithWebCodecs}. */
 export type HeifWebCodecsOptions = {
   readonly signal?: AbortSignal | undefined;
   readonly timeoutMs?: number | undefined;
+  /** Default `fast`. */
+  readonly quality?: DownscaleQuality | undefined;
   /** Injectable `VideoDecoder` (tests). */
   readonly Decoder?: VideoDecoderClass | undefined;
   /** HEVC decoder slots shared with video posters; default {@link HEVC_DECODER_SLOTS}. */
@@ -58,6 +68,50 @@ type TileLayout = {
 
 function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+/** Read adjacent HEVC items together. Keep their individual boundaries for VideoDecoder. */
+async function readTiles(
+  file: Blob,
+  meta: HeifMeta,
+  tiles: readonly HeifItem[],
+  signal?: AbortSignal,
+) {
+  let budget = file.size;
+  const ranges = tiles.map((tile) => {
+    const length = itemDataLength(meta, tile.id, file.size);
+    budget -= length;
+    if (budget < 0) malformed('grid tile data exceeds the file size');
+    if (length > MAX_ITEM_BYTES) malformed('item data too large');
+    const loc = tile.location;
+    const offset = loc?.method === 0 && loc.extents.length === 1 ? loc.extents[0]!.offset : null;
+    return { id: tile.id, offset, length };
+  });
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  for (let i = 0; i < ranges.length;) {
+    throwIfAborted(signal);
+    const { id, offset, length } = ranges[i]!;
+    if (offset === null) {
+      chunks.push(await readItemData(file, meta, id));
+      i++;
+      continue;
+    }
+    let end = offset + length;
+    let next = i + 1;
+    while (next < ranges.length) {
+      const r = ranges[next]!;
+      if (r.offset !== end || end + r.length - offset > 8 * 1024 * 1024) break;
+      end += r.length;
+      next++;
+    }
+    const buffer = await file.slice(offset, end).arrayBuffer();
+    if (buffer.byteLength !== end - offset) malformed('item extent truncated');
+    for (; i < next; i++) {
+      const r = ranges[i]!;
+      chunks.push(new Uint8Array(buffer, r.offset! - offset, r.length));
+    }
+  }
+  return chunks;
 }
 
 async function tileLayout(file: Blob, meta: HeifMeta): Promise<TileLayout> {
@@ -79,6 +133,9 @@ async function tileLayout(file: Blob, meta: HeifMeta): Promise<TileLayout> {
   }
   const first = tiles[0] ?? malformed('no tiles');
   const size = itemSpatialExtent(first) ?? malformed('tile has no ispe');
+  // The grid descriptor and the tiles carry their own sizes, apart from the checked `ispe`.
+  assertPhotoPixels(grid);
+  assertPhotoPixels(size);
   const hvcC = itemHvcC(first) ?? malformed('tile has no hvcC');
   for (const t of tiles) {
     const s = itemSpatialExtent(t);
@@ -98,6 +155,24 @@ async function tileLayout(file: Blob, meta: HeifMeta): Promise<TileLayout> {
 /** Integer edge of tile `i` (no seams between neighbours). */
 function edge(i: number, tilePx: number, scale: number): number {
   return Math.round(i * tilePx * scale);
+}
+
+/**
+ * Halves `stage` `times` times. The browser draws a video frame with plain bilinear sampling, which
+ * skips source pixels below 1/2 (jagged edges, broken small text); at exactly 1/2 the same sampling
+ * averages 2×2 px, so nothing is lost.
+ */
+function halve(stage: OffscreenCanvas, times: number): OffscreenCanvas {
+  let current = stage;
+  for (let i = 0; i < times; i++) {
+    const next = new OffscreenCanvas(current.width / 2, current.height / 2);
+    const ctx = context2d(next);
+    ctx.imageSmoothingQuality = 'low'; // bilinear
+    ctx.drawImage(current, 0, 0, next.width, next.height);
+    current.width = 0; // free the backing store now
+    current = next;
+  }
+  return current;
 }
 
 /**
@@ -129,39 +204,50 @@ export async function decodeHeifWithWebCodecs(
   const { grid } = layout;
   const plan = heifTransformPlan(primary.properties, grid.widthPx, grid.heightPx);
   const scale = downscaleFactor(plan.widthPx, plan.heightPx, longSidePx);
-  // Overlapping extents could make the tiles' total exceed the file: budget = file size.
-  let budget = file.size;
-  for (const t of layout.tiles) {
-    budget -= itemDataLength(meta, t.id, file.size);
-    if (budget < 0) malformed('grid tile data exceeds the file size');
-  }
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
-  for (const t of layout.tiles) chunks.push(await readItemData(file, meta, t.id));
+  const chunks = await readTiles(file, meta, layout.tiles, options.signal);
   const stageSize = scaledSize(grid.widthPx, grid.heightPx, scale);
-  const stage = new OffscreenCanvas(stageSize.widthPx, stageSize.heightPx);
-  const release = await (options.slots ?? HEVC_DECODER_SLOTS).acquire(options.signal);
+  const high = options.quality === 'high';
+  // `high`: tiles are drawn at 1/2 scale or more, then halved to the stage size.
+  const halvings = high ? Math.floor(Math.log2(1 / scale)) : 0;
+  const stage = new OffscreenCanvas(
+    stageSize.widthPx * 2 ** halvings,
+    stageSize.heightPx * 2 ** halvings,
+  );
+  // `high` maps the grid onto the whole stage, so turning it upright does not resample it again.
+  const scaleX = high ? stage.width / grid.widthPx : scale;
+  const scaleY = high ? stage.height / grid.heightPx : scale;
+  let small = stage;
   try {
-    const ctx = context2d(stage);
-    ctx.imageSmoothingQuality = 'medium';
-    await decodeKeyChunks(
-      chunks,
-      config,
-      (frame, i) => {
-        const col = i % grid.columns;
-        const row = Math.floor(i / grid.columns);
-        const x0 = edge(col, layout.tileWidthPx, scale);
-        const y0 = edge(row, layout.tileHeightPx, scale);
-        const w = edge(col + 1, layout.tileWidthPx, scale) - x0;
-        const h = edge(row + 1, layout.tileHeightPx, scale) - y0;
-        // Edge tiles extend past the output size; the canvas bounds crop them (grid semantics).
-        ctx.drawImage(frame, x0, y0, w, h);
-      },
-      { signal: options.signal, timeoutMs: options.timeoutMs, Decoder: options.Decoder },
-    );
+    const release = await (options.slots ?? HEVC_DECODER_SLOTS).acquire(options.signal);
+    try {
+      const ctx = context2d(stage);
+      ctx.imageSmoothingQuality = 'medium';
+      await decodeKeyChunks(
+        chunks,
+        config,
+        (frame, i) => {
+          const col = i % grid.columns;
+          const row = Math.floor(i / grid.columns);
+          const x0 = edge(col, layout.tileWidthPx, scaleX);
+          const y0 = edge(row, layout.tileHeightPx, scaleY);
+          const w = edge(col + 1, layout.tileWidthPx, scaleX) - x0;
+          const h = edge(row + 1, layout.tileHeightPx, scaleY) - y0;
+          // Edge tiles extend past the output size; the canvas bounds crop them (grid semantics).
+          ctx.drawImage(frame, x0, y0, w, h);
+        },
+        { signal: options.signal, timeoutMs: options.timeoutMs, Decoder: options.Decoder },
+      );
+    } finally {
+      release();
+    }
+    small = halve(stage, halvings);
+    const srcScale = stageSize.widthPx / grid.widthPx;
+    const srcScaleY = high ? stageSize.heightPx / grid.heightPx : srcScale;
+    const out = drawOriented(small, plan, srcScale, scale, srcScaleY);
+    return out.transferToImageBitmap();
   } finally {
-    release();
+    // Free the backing stores now, also on abort or error.
+    stage.width = 0;
+    small.width = 0;
   }
-  const out = drawOriented(stage, plan, stageSize.widthPx / grid.widthPx, scale);
-  stage.width = 0; // free the backing store now
-  return out.transferToImageBitmap();
 }

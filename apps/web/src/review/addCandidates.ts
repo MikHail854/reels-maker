@@ -42,7 +42,7 @@ export type CandidateGroup =
 
 /** What the candidate lists are derived from (the applied plan of the store). */
 export type AddContext = {
-  readonly plan: Pick<TripPlan, 'chapters' | 'summary' | 'suspects' | 'excluded'>;
+  readonly plan: Pick<TripPlan, 'chapters' | 'trips' | 'summary' | 'suspects' | 'excluded'>;
   /** Trip items by id (photo / video kind, capture time). */
   readonly items: ReadonlyMap<string, Pick<MediaItem, 'kind' | 'capturedAt'>>;
   readonly overrides: Pick<PlanOverrides, 'confirmedSuspects'>;
@@ -139,6 +139,8 @@ export function tripCandidates(ctx: AddContext, key: CarouselKey): CandidateGrou
       badge: { kind: 'excluded', reason },
     }));
   const groups = chapterGroups(ctx, slides);
+  const local = ctx.plan.trips?.find((t) => t.key === key);
+  if (local) return groups.filter((g) => g.kind === 'chapter' && local.chapterIds.includes(g.id));
   return excluded.length === 0 ? groups : [...groups, { kind: 'excluded', candidates: excluded }];
 }
 

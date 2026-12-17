@@ -16,19 +16,22 @@
  */
 import { AppError, isAppError, type PhotoFormat } from '@trip-pack/core';
 
-import { throwIfAborted } from './async';
+import { guard, throwIfAborted } from './async';
 import {
+  MAX_EXIF_THUMB_PIXELS,
+  RASTER_DECODE_TIMEOUT_MS,
   THUMB_ASPECT_TOLERANCE,
   THUMB_MIN_LONG_SIDE_PX,
   TIER1_MAX_LONG_SIDE_PX,
   TIER2_LONG_SIDE_PX,
 } from './decodeConstants';
-import { ensureExifrPatched, exifrThumbnail } from './exifr';
+import { exifrThumbnail } from './exifr';
 import type { HeicDecoder } from './heic';
-import { type HeifMeta, readHeifMeta } from './heifMeta';
-import { assertNotForeignIsoBmff, orientedSize, readPhotoSize } from './imageSize';
+import type { HeifMeta } from './heifMeta';
+import { orientedSize, readCheckedHeifMeta, readPhotoSize, sniffPhotoFormat } from './imageSize';
 import { downscaleFactor, drawOriented, exifOrientationPlan, scaledSize } from './orientation';
 import { readPhotoMeta } from './photoMeta';
+import { assertPhotoPixels, largeDecodeSlot } from './pixelLimit';
 
 /** A photo to decode. */
 export type PhotoSource = {
@@ -50,6 +53,8 @@ export type Tier1Result = {
   readonly source: Tier1Source;
   /** The 512 image when `source === 'from512'` and `keepTier2` was set; else null. */
   readonly tier2: ImageBitmap | null;
+  /** Decode the primary with the same checked HEIF metadata after a thumbnail hit. */
+  readonly decodePrimary?: () => Promise<ImageBitmap>;
 };
 
 /** Options of the decode functions. */
@@ -104,7 +109,14 @@ async function uprightSize(src: PhotoSource, orientation: () => Promise<number>)
 }
 
 /** Decodes a JPEG/PNG/WebP with EXIF orientation applied by the browser, long side ≤ `longSidePx`. */
-async function decodeRaster(file: Blob, upright: Size, longSidePx: number): Promise<ImageBitmap> {
+async function decodeRaster(
+  file: Blob,
+  upright: Size,
+  longSidePx: number,
+  signal: AbortSignal | undefined,
+): Promise<ImageBitmap> {
+  assertPhotoPixels(upright);
+  const release = await largeDecodeSlot(upright, signal);
   const target = scaledSize(
     upright.widthPx,
     upright.heightPx,
@@ -112,14 +124,20 @@ async function decodeRaster(file: Blob, upright: Size, longSidePx: number): Prom
   );
   try {
     // resizeWidth/Height refer to the oriented output (T2).
-    return await createImageBitmap(file, {
+    const decoding = createImageBitmap(file, {
       resizeWidth: target.widthPx,
       resizeHeight: target.heightPx,
       resizeQuality: 'medium',
       imageOrientation: 'from-image',
     });
+    return await guard(decoding, {
+      timeoutMs: RASTER_DECODE_TIMEOUT_MS, // prd 3.26.3
+      disposeLate: (bitmap) => bitmap.close(),
+    });
   } catch (e) {
     throw decodeError(e);
+  } finally {
+    release();
   }
 }
 
@@ -161,12 +179,16 @@ export async function decodeExifThumbnail(
   maxLongSidePx: number,
   minLongSidePx: number = THUMB_MIN_LONG_SIDE_PX,
 ): Promise<ImageBitmap | null> {
-  ensureExifrPatched();
   const bytes = await exifrThumbnail(file).catch(() => undefined);
   if (!bytes || bytes.length === 0) return null;
+  const thumb = new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' });
   let raw: ImageBitmap;
   try {
-    raw = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }));
+    // A few KB can declare 65535 × 65535 px: read the size before the browser allocates it.
+    if ((await sniffPhotoFormat(thumb)) !== 'jpeg') return null;
+    const declared = await readPhotoSize(thumb, 'jpeg');
+    if (declared.widthPx * declared.heightPx > MAX_EXIF_THUMB_PIXELS) return null; // prd 3.26.1
+    raw = await createImageBitmap(thumb);
   } catch {
     return null; // a broken thumbnail never fails the photo: fall back to a decode
   }
@@ -187,11 +209,6 @@ export async function decodeExifThumbnail(
 function requireHeic(options: ImageDecodeOptions): HeicDecoder {
   if (!options.heic) throw new AppError('E_INTERNAL', 'HEIC source without a HEIC decoder');
   return options.heic;
-}
-
-async function heicMeta(file: Blob): Promise<HeifMeta> {
-  await assertNotForeignIsoBmff(file); // AVIF named .heic → E_DECODE_FAILED ('Not a HEIF image')
-  return readHeifMeta(file);
 }
 
 /**
@@ -216,13 +233,16 @@ async function tier2With(
   throwIfAborted(options.signal);
   if (src.format === 'heic') {
     const heic = requireHeic(options);
-    const meta = parsed ?? (await heicMeta(src.file));
+    const meta = parsed ?? (await readCheckedHeifMeta(src.file));
     const { bitmap } = await heic.decode(src.file, longSide, { signal: options.signal, meta });
     return keepUnlessAborted(bitmap, options.signal);
   }
   const size = await uprightSize(src, lazyOrientation(src));
   throwIfAborted(options.signal);
-  return keepUnlessAborted(await decodeRaster(src.file, size, longSide), options.signal);
+  return keepUnlessAborted(
+    await decodeRaster(src.file, size, longSide, options.signal),
+    options.signal,
+  );
 }
 
 async function fromTier2(
@@ -256,7 +276,7 @@ export async function decodeTier1(
   throwIfAborted(options.signal);
   if (src.format === 'heic') {
     const heic = requireHeic(options);
-    const meta = await heicMeta(src.file);
+    const meta = await readCheckedHeifMeta(src.file);
     const thumb = await heic
       .decodeThumbnail(src.file, tier1LongSide, { signal: options.signal, meta })
       .catch((e: unknown) => {
@@ -264,7 +284,12 @@ export async function decodeTier1(
         return null; // a broken thumbnail item → decode the primary image
       });
     if (thumb)
-      return { bitmap: keepUnlessAborted(thumb, options.signal), source: 'heifThumb', tier2: null };
+      return {
+        bitmap: keepUnlessAborted(thumb, options.signal),
+        source: 'heifThumb',
+        tier2: null,
+        ...(options.keepTier2 ? { decodePrimary: () => tier2With(src, options, meta) } : {}),
+      };
     return fromTier2(src, options, tier1LongSide, meta);
   }
   if (src.format === 'jpeg') {

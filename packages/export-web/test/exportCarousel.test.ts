@@ -52,6 +52,18 @@ function options(extra: Partial<CarouselExportOptions> = {}): CarouselExportOpti
 
 const created: FileSystemDirectoryHandle[] = [];
 
+it('keeps a clip between photos with continuous numbering and a video MIME type', async () => {
+  const slides = [...ROME.slides];
+  slides.splice(1, 0, {
+    itemId: 'movie',
+    encodeClip: () => Promise.resolve(new Blob(['clip'], { type: 'video/mp4' })),
+  });
+  const files = await exportOneCarousel(options({ job: { ...ROME, slides } }));
+  expect(files.map((file) => file.name)).toEqual(['01.jpg', '02.mp4', '03.jpg', '04.jpg']);
+  expect(files[1]?.type).toBe('video/mp4');
+  expect(await files[1]?.text()).toBe('clip');
+});
+
 async function testDir(label: string): Promise<FileSystemDirectoryHandle> {
   const dir = await opfsTestDir(label);
   created.push(dir);

@@ -25,9 +25,8 @@
  *   (produced after a mid-run degrade) and `faces = null` under a real face identity (tier-2
  *   fields are dropped, so the next run re-runs tier 2). A cached photo without tier 2 — or without
  *   `tone`, cached before prd 3.20.1 — re-runs only tier 2. Writes stop on cancel (`putFeatures` takes no signal).
- * - **Resources** (prd 3.13): all services are created per run and disposed when it ends — on
- *   success, error and cancel (workers terminated, HEIC decoder disposed); every bitmap has one
- *   owner and is closed on every path.
+ * - **Resources** (prd 3.13): every bitmap has one owner. Cancellation and failures dispose all
+ *   workers. On success only the embedding worker may move to a bounded desktop standby slot.
  */
 import {
   ANALYSIS_VERSION,
@@ -43,10 +42,11 @@ import {
 } from '@trip-pack/core';
 import type { ItemError } from '@trip-pack/media-web';
 
-import type { AnalysisDecoder } from './analysisDecoder';
+import type { AnalysisDecoder, DecodeBackendKind } from './analysisDecoder';
 import { type AnalysisCache, openAnalysisCache } from './cache';
 import type { EmbeddingClient } from './embedClient';
 import type { FacesClient } from './facesClient';
+import type { WorkerPool } from './pool';
 import type { Tier1Metrics, Tier2Metrics } from './metrics';
 
 /** Partial results are published after this many finished items (progressive plan, planning §2.8). */
@@ -71,6 +71,8 @@ export function analysisModelTag(ids: ModelIdentities): string {
 export type MetricsService = {
   /** Max analyses in flight (pool size); bounds the items analyzed concurrently. */
   readonly size: number;
+  readonly activity?: WorkerPool<unknown>['activity'];
+  warmup?(count: number): void;
   /** dHash + hist (prd 3.2.1). Takes ownership of `bitmap`. */
   tier1(bitmap: ImageBitmap, signal: AbortSignal): Promise<Tier1Metrics>;
   /** Sharpness, exposure, colorfulness, tone (prd 3.2.2, 3.20.1). Takes ownership of `bitmap`. */
@@ -89,8 +91,10 @@ export type AnalysisServices = {
   readonly metrics: MetricsService;
   /** Starts the embedding worker (never rejects; degraded client on failure). */
   readonly startEmbedding: () => Promise<EmbeddingClient>;
+  /** Accept an idle worker after successful runs only. A false result leaves disposal to us. */
+  readonly retainEmbedding?: (client: EmbeddingClient) => boolean;
   /** Starts the face pool; rejects only with `E_CANCELLED`. */
-  readonly startFaces: (signal: AbortSignal) => Promise<FacesClient>;
+  readonly startFaces: (signal: AbortSignal, photoCount?: number) => Promise<FacesClient>;
 };
 
 /** Progress of {@link analyzeTrip}: finished items (cached, analyzed or failed) of `total`. */
@@ -144,6 +148,35 @@ export type AnalysisStats = {
   readonly tier2: number;
 };
 
+type AnalysisTask =
+  | 'cacheRead'
+  | 'loadClip'
+  | 'loadFaces'
+  | 'clip'
+  | 'faces'
+  | 'metrics1'
+  | 'metrics2'
+  | 'poster'
+  | PhotoItem['format'];
+
+/** Per-task latency includes queuing. Concurrent tasks overlap, so totals are not wall time. */
+export type AnalysisTimings = Partial<
+  Record<AnalysisTask, { calls: number; totalMs: number; maxMs: number }>
+>;
+
+export type AnalysisRuntime = {
+  readonly concurrency?: AnalysisDecoder['concurrency'];
+  readonly clipThreads: number;
+  readonly clip?: EmbeddingClient['activity'];
+  readonly metrics?: MetricsService['activity'];
+  readonly faces?: FacesClient['activity'];
+  readonly heicPaths: AnalysisDecoder['heicPaths'];
+  readonly hevcQueue?: AnalysisDecoder['hevcQueue'];
+  readonly posterStats?: AnalysisDecoder['posterStats'];
+  /** Decode worker or main thread (prd 3.25.1.5). */
+  readonly decodeBackend?: DecodeBackendKind | undefined;
+};
+
 /** Result of {@link analyzeTrip}. */
 export type AnalyzeTripResult = {
   /** The input items in input order, `features` filled (null: decode failed / no poster). */
@@ -163,6 +196,9 @@ export type AnalyzeTripResult = {
   /** `E_MODEL_LOAD_FAILED` (embedding / faces) and `E_STORAGE_QUOTA` warnings (prd §4). */
   readonly warnings: ReadonlyArray<AppError>;
   readonly stats: AnalysisStats;
+  readonly timings: AnalysisTimings;
+  readonly pixelCacheHits: number;
+  readonly runtime: AnalysisRuntime;
 };
 
 /** True when the item needs tier 2 at all: a photo that is not tier-1 junk (prd 3.2.2, 3.3.1). */
@@ -280,6 +316,22 @@ class Run {
   readonly posterErrors: ItemError[] = [];
   readonly warnings: AppError[] = [];
   readonly stats = { fromCache: 0, tier1: 0, tier2: 0 };
+  readonly timings: AnalysisTimings = {};
+  pixelCacheHits = 0;
+  runtime: AnalysisRuntime = { clipThreads: 0, heicPaths: undefined };
+
+  async measure<T>(task: AnalysisTask, work: () => Promise<T>): Promise<T> {
+    const start = performance.now();
+    try {
+      return await work();
+    } finally {
+      const ms = performance.now() - start;
+      const entry = (this.timings[task] ??= { calls: 0, totalMs: 0, maxMs: 0 });
+      entry.calls++;
+      entry.totalMs += ms;
+      entry.maxMs = Math.max(entry.maxMs, ms);
+    }
+  }
   done = 0;
   private sinceUpdate = 0;
 
@@ -331,7 +383,7 @@ function withItemId(error: AppError, itemId: string): AppError {
 }
 
 /** Started model clients. */
-type Clients = { readonly embedding: EmbeddingClient; readonly faces: FacesClient };
+type Clients = { readonly embedding: EmbeddingClient | null; readonly faces: FacesClient | null };
 
 /** Services of one run; the model clients start lazily on the first item that needs them. */
 type Ctx = {
@@ -364,8 +416,8 @@ async function tier1Features(ctx: Ctx, bitmap: ImageBitmap): Promise<ItemFeature
     throw error;
   });
   const [metrics, ml] = await Promise.all([
-    ctx.services.metrics.tier1(bitmap, ctx.signal),
-    embedding.analyze(copy, ctx.signal),
+    ctx.run.measure('metrics1', () => ctx.services.metrics.tier1(bitmap, ctx.signal)),
+    ctx.run.measure('clip', () => embedding!.analyze(copy, ctx.signal)),
   ]);
   ctx.run.stats.tier1 += 1;
   return {
@@ -399,8 +451,8 @@ async function tier2Features(
     throw error;
   });
   const [metrics, faces] = await Promise.all([
-    ctx.services.metrics.tier2(bitmap, ctx.signal),
-    facesClient.analyze(copy, ctx.signal),
+    ctx.run.measure('metrics2', () => ctx.services.metrics.tier2(bitmap, ctx.signal)),
+    ctx.run.measure('faces', () => facesClient!.analyze(copy, ctx.signal)),
   ]);
   ctx.run.stats.tier2 += 1;
   return { ...base, ...metrics, faces };
@@ -440,12 +492,29 @@ async function analyzePhoto(
   let tier2: ImageBitmap | null = null;
   try {
     if (work === 'tier1' || base === undefined) {
-      const t1 = await decoder.tier1(item, file, wantTier2, ctx.signal);
+      const t1 = await ctx.run.measure(item.format, () =>
+        decoder.tier1(item, file, wantTier2, ctx.signal),
+      );
       tier2 = t1.tier2;
-      base = await tier1Features(ctx, t1.bitmap);
+      if (wantTier2 && t1.decodePrimary) {
+        // The HEVC decoder can work while CLIP reads the embedded thumbnail.
+        // Keep both bitmaps in the same file slot and finish both branches before advancing.
+        const [scene, primary] = await Promise.allSettled([
+          tier1Features(ctx, t1.bitmap),
+          ctx.run.measure(item.format, t1.decodePrimary),
+        ]);
+        if (primary.status === 'fulfilled') tier2 = primary.value;
+        else if (isFatal(toAppError(primary.reason))) throw primary.reason;
+        if (scene.status === 'rejected') throw scene.reason;
+        if (primary.status === 'rejected') throw primary.reason;
+        base = scene.value;
+      } else {
+        base = await tier1Features(ctx, t1.bitmap);
+      }
       if (!wantTier2) return base;
     }
-    const bitmap = tier2 ?? (await decoder.tier2(item, file, ctx.signal));
+    const bitmap =
+      tier2 ?? (await ctx.run.measure(item.format, () => decoder.tier2(item, file, ctx.signal)));
     tier2 = null; // ownership moves to tier2Features
     return await tier2Features(ctx, base, bitmap);
   } finally {
@@ -461,7 +530,9 @@ async function analyzePhoto(
  */
 async function analyzeVideo(ctx: Ctx, item: VideoItem): Promise<ItemFeatures | null> {
   try {
-    const poster = await ctx.services.decoder.poster(item, fileOf(ctx, item), ctx.signal);
+    const poster = await ctx.run.measure('poster', () =>
+      ctx.services.decoder.poster(item, fileOf(ctx, item), ctx.signal),
+    );
     if (poster === null) {
       ctx.writer.addPosterless(item.id);
       return null;
@@ -547,14 +618,18 @@ async function readCache(
   items: ReadonlyArray<MediaItem>,
   ids: ModelIdentities,
 ): Promise<Pending[]> {
-  const cachedById = await cache.getFeatures(items.map((i) => i.id));
-  const posterless = await cache.getPosterless(
-    items.filter((i) => i.kind === 'video' && !cachedById.has(i.id)).map((i) => i.id),
-  );
+  const keys = items.map((i) => i.id);
+  const records = await cache.getAnalysis?.(keys);
+  const cachedById = records?.features ?? (await cache.getFeatures(keys));
+  const posterless =
+    records?.posterless ??
+    (await cache.getPosterless(
+      items.filter((i) => i.kind === 'video' && !cachedById.has(i.id)).map((i) => i.id),
+    ));
   const pending: Pending[] = [];
   for (const item of items) {
     const cached = cachedById.get(item.id);
-    if (posterless.has(item.id)) continue; // prd 3.2.3: kept with features = null
+    if (item.kind === 'video' && posterless.has(item.id)) continue; // prd 3.2.3
     const work = workFor(item, cached, ids);
     if (work === 'none' && cached !== undefined) run.features.set(item.id, cached);
     else pending.push(cached === undefined ? { item, work } : { item, work, cached });
@@ -603,25 +678,39 @@ function raceAbort<T extends { dispose(): void }>(
   });
 }
 
-/** Starts both model clients; cancel does not wait for a model load (late clients disposed). */
+/** Only start models needed by cache misses. Late clients are disposed on cancellation. */
 async function startClients(
   services: AnalysisServices,
   signal: AbortSignal,
   run: Run,
+  pending: readonly Pending[],
 ): Promise<Clients> {
+  const needEmbedding = pending.some((p) => p.work === 'tier1');
+  const photoCount = pending.reduce((n, p) => n + Number(needsTier2(p.item)), 0);
+  // Give model downloads priority. Overlap worker startup with the slower model.
+  const ready = <T>(client: T): T => {
+    if (!signal.aborted) services.metrics.warmup?.(pending.length);
+    return client;
+  };
   const [embedding, faces] = await Promise.allSettled([
-    raceAbort(services.startEmbedding(), signal),
-    raceAbort(services.startFaces(signal), signal),
+    needEmbedding
+      ? run.measure('loadClip', () => raceAbort(services.startEmbedding(), signal)).then(ready)
+      : null,
+    photoCount
+      ? run
+          .measure('loadFaces', () => raceAbort(services.startFaces(signal, photoCount), signal))
+          .then(ready)
+      : null,
   ]);
   if (embedding.status === 'rejected' || faces.status === 'rejected') {
-    if (embedding.status === 'fulfilled') embedding.value.dispose();
-    if (faces.status === 'fulfilled') faces.value.dispose();
+    if (embedding.status === 'fulfilled') embedding.value?.dispose();
+    if (faces.status === 'fulfilled') faces.value?.dispose();
     const failed: unknown =
       embedding.status === 'rejected' ? embedding.reason : (faces as PromiseRejectedResult).reason;
     throw signal.aborted ? cancelled() : toAppError(failed);
   }
-  embedding.value.onDegraded(run.warn);
-  faces.value.onDegraded(run.warn);
+  embedding.value?.onDegraded(run.warn);
+  faces.value?.onDegraded(run.warn);
   return { embedding: embedding.value, faces: faces.value };
 }
 
@@ -672,9 +761,13 @@ class ClientStarter {
    * reads the cache of the actual tag and writes there from now on (module doc: cache policy).
    */
   private async start(writer: CacheWriter): Promise<Clients> {
-    const clients = await startClients(this.services, this.signal, this.run);
+    const clients = await startClients(this.services, this.signal, this.run, this.pending);
     this.clients = clients;
-    const actual = { embedding: clients.embedding.identity, faces: clients.faces.identity };
+    // Unused models retain the cache identity. A loaded but degraded model reports null.
+    const actual = {
+      embedding: clients.embedding ? clients.embedding.identity : this.expected.ids.embedding,
+      faces: clients.faces ? clients.faces.identity : this.expected.ids.faces,
+    };
     if (analysisModelTag(actual) === analysisModelTag(this.expected.ids)) return clients;
     const next = await openFor(this.options, this.run, actual);
     this.opened.push(next.cache);
@@ -702,10 +795,12 @@ async function analyzePending(
   signal: AbortSignal,
 ): Promise<void> {
   const services = options.createServices();
+  let remaining = pending.length;
   const stop = new AbortController();
   const onAbort = (): void => stop.abort();
   signal.addEventListener('abort', onAbort, { once: true });
   const starter = new ClientStarter(options, run, services, expected, pending, stop.signal);
+  let finished = false;
   const writer = new CacheWriter(expected.cache, expected.ids, signal);
   const ctx: Ctx = {
     run,
@@ -718,18 +813,35 @@ async function analyzePending(
   };
   try {
     try {
-      await forEachLimited(pending, services.metrics.size, stop, (p) =>
-        analyzeItem(ctx, p.item, p.work, p.cached),
-      );
+      await forEachLimited(pending, services.metrics.size, stop, async (p) => {
+        await analyzeItem(ctx, p.item, p.work, p.cached);
+        services.decoder.finished?.(p.item.kind === 'video', --remaining);
+      });
       writer.flush();
     } finally {
       await writer.drain();
     }
     if (signal.aborted) throw cancelled();
+    finished = true;
   } finally {
     signal.removeEventListener('abort', onAbort);
-    starter.clients?.embedding.dispose();
-    starter.clients?.faces.dispose();
+    const embedding = starter.clients?.embedding;
+    run.pixelCacheHits = embedding?.pixelCacheHits ?? 0;
+    // Bounded: the client resolves pending replies when its worker is gone.
+    await services.decoder.flush?.().catch(() => undefined);
+    run.runtime = {
+      decodeBackend: services.decoder.backendKind?.(),
+      concurrency: services.decoder.concurrency,
+      clipThreads: embedding?.threads ?? 0,
+      heicPaths: services.decoder.heicPaths,
+      hevcQueue: services.decoder.hevcQueue,
+      posterStats: services.decoder.posterStats,
+      clip: embedding?.activity,
+      metrics: services.metrics.activity,
+      faces: starter.clients?.faces?.activity,
+    };
+    if (embedding && !(finished && services.retainEmbedding?.(embedding))) embedding.dispose();
+    starter.clients?.faces?.dispose();
     services.metrics.dispose();
     services.decoder.dispose();
     // The expected-tag cache belongs to analyzeTrip (closed there once); these were opened here.
@@ -749,7 +861,9 @@ export async function analyzeTrip(options: AnalyzeTripOptions): Promise<AnalyzeT
   const run = new Run(options);
   const expected = await openFor(options, run, options.expected);
   try {
-    const pending = await readCache(run, expected.cache, options.items, options.expected);
+    const pending = await run.measure('cacheRead', () =>
+      readCache(run, expected.cache, options.items, options.expected),
+    );
     run.stats.fromCache = options.items.length - pending.length;
     run.done = run.stats.fromCache;
     run.progress();
@@ -765,5 +879,8 @@ export async function analyzeTrip(options: AnalyzeTripOptions): Promise<AnalyzeT
     posterErrors: run.posterErrors,
     warnings: run.warnings,
     stats: { ...run.stats },
+    timings: run.timings,
+    pixelCacheHits: run.pixelCacheHits,
+    runtime: run.runtime,
   };
 }

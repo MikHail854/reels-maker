@@ -10,8 +10,13 @@ export const PARTIAL_HASH_CHUNK_BYTES = 64 * 1024; // prd 3.1.4
 
 async function readEnds(file: Blob): Promise<Uint8Array<ArrayBuffer>> {
   try {
-    const head = await file.slice(0, PARTIAL_HASH_CHUNK_BYTES).arrayBuffer();
-    const tail = await file.slice(Math.max(0, file.size - PARTIAL_HASH_CHUNK_BYTES)).arrayBuffer();
+    const tailStart = Math.max(0, file.size - PARTIAL_HASH_CHUNK_BYTES);
+    const end = file.slice(tailStart).arrayBuffer();
+    // Small files hash the same bytes twice, but only need one read.
+    const [head, tail] = await Promise.all([
+      tailStart === 0 ? end : file.slice(0, PARTIAL_HASH_CHUNK_BYTES).arrayBuffer(),
+      end,
+    ]);
     const out = new Uint8Array(head.byteLength + tail.byteLength);
     out.set(new Uint8Array(head), 0);
     out.set(new Uint8Array(tail), head.byteLength);

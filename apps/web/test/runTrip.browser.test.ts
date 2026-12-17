@@ -168,6 +168,10 @@ describe('runTrip (fixture trip, browser)', () => {
     });
 
     expect(safeParseTripPlan(session.plan).ok).toBe(true);
+    expect(session.timings?.tasks.clip?.calls).toBe(session.stats.tier1);
+    expect(session.timings?.tasks.faces?.calls).toBe(session.stats.tier2);
+    expect(session.timings?.tasks.poster?.calls).toBe(trip.videos.length);
+    expect(session.timings?.totalMs).toBeGreaterThan(0);
     expect(safeParseTripPlan(session.applied.plan).ok).toBe(true);
     const { plan } = session.applied;
     expect(plan.chapters.filter((c) => c.carousel !== null).length).toBeGreaterThanOrEqual(2);
@@ -197,13 +201,49 @@ describe('runTrip (fixture trip, browser)', () => {
     const first = await runTrip({ picked: trip.picked, settings: SETTINGS, deps: deps() });
     servicesCreated = 0;
 
-    const second = await runTrip({ picked: trip.picked, settings: SETTINGS, deps: deps() });
+    let drafts = 0;
+    const second = await runTrip({
+      picked: trip.picked,
+      settings: SETTINGS,
+      deps: deps(),
+      onDraft: () => {
+        drafts++;
+      },
+    });
 
+    expect(drafts).toBe(0);
+    expect(second.timings?.tasks.cacheRead?.calls).toBe(1);
+    expect(second.timings?.tasks.loadClip).toBeUndefined();
+    expect(second.timings?.tasks.loadFaces).toBeUndefined();
     expect(servicesCreated).toBe(0); // no worker, no decode
     expect(second.stats.tier1 + second.stats.tier2).toBe(0);
     expect(second.stats.fromCache).toBe(first.stats.tier1);
     expect(second.plan).toEqual(first.plan); // prd §5 determinism
   }, 120_000);
+
+  it('runs analysis before geo is ready and cancels without waiting for it', async () => {
+    const controller = new AbortController();
+    let release = (): void => {};
+    const geo = new Promise<null>((resolve) => {
+      release = () => resolve(null);
+    });
+    try {
+      const pending = runTrip({
+        picked: trip.picked,
+        settings: SETTINGS,
+        deps: { ...deps(), loadGeo: () => geo },
+        signal: controller.signal,
+        onProgress(p) {
+          if (p.stage === 'analysis' && p.done === p.total)
+            setTimeout(() => controller.abort(), 20);
+        },
+      });
+      await expect(pending).rejects.toMatchObject({ code: 'E_CANCELLED' });
+      expect(servicesCreated).toBe(1);
+    } finally {
+      release();
+    }
+  }, 15000);
 
   it('rejects with E_CANCELLED and releases workers and bitmaps when cancelled mid-analysis (prd 3.13)', async () => {
     const controller = new AbortController();
@@ -240,5 +280,93 @@ describe('runTrip (fixture trip, browser)', () => {
       c.carousel === null ? [] : [c.carousel.slides.length],
     );
     expect(Math.max(...sizes)).toBe(3);
+  }, 120_000);
+});
+
+/** Fake `PerformanceObserver` with `longtask` support; counts observers and disconnects. */
+class FakeLongTaskObserver {
+  static readonly supportedEntryTypes = ['longtask'];
+  static readonly instances: FakeLongTaskObserver[] = [];
+  observed: string[] = [];
+  disconnects = 0;
+  constructor(readonly callback: (list: { getEntries(): PerformanceEntry[] }) => void) {
+    FakeLongTaskObserver.instances.push(this);
+  }
+  observe(options: { type: string }): void {
+    this.observed.push(options.type);
+  }
+  disconnect(): void {
+    this.disconnects += 1;
+  }
+  takeRecords(): PerformanceEntry[] {
+    return [];
+  }
+}
+
+describe('runTrip main-thread load (prd 3.25.3)', () => {
+  const NativeObserver = globalThis.PerformanceObserver;
+
+  beforeEach(() => {
+    FakeLongTaskObserver.instances.length = 0;
+    globalThis.PerformanceObserver = FakeLongTaskObserver as unknown as typeof PerformanceObserver;
+  });
+
+  afterEach(() => {
+    globalThis.PerformanceObserver = NativeObserver;
+  });
+
+  function observers(): Array<{ observed: string[]; disconnects: number }> {
+    return FakeLongTaskObserver.instances.map((o) => ({
+      observed: o.observed,
+      disconnects: o.disconnects,
+    }));
+  }
+
+  it('reports supported long-task counters after a normal analysis', async () => {
+    // prd 3.25.3
+    const session = await runTrip({ picked: trip.picked, settings: SETTINGS, deps: deps() });
+
+    expect(session.timings?.mainThread).toEqual({
+      supported: true,
+      count: 0,
+      totalMs: 0,
+      maxMs: 0,
+    });
+    expect(observers()).toEqual([{ observed: ['longtask'], disconnects: 1 }]);
+  }, 120_000);
+
+  it('disconnects the observer once when the analysis is cancelled', async () => {
+    // prd 3.25.3: stopped on every outcome
+    const controller = new AbortController();
+
+    const error = await runTrip({
+      picked: trip.picked,
+      settings: SETTINGS,
+      deps: deps(),
+      signal: controller.signal,
+      onProgress: (p) => {
+        if (p.stage === 'analysis' && p.done >= 3) controller.abort();
+      },
+    }).catch((e: unknown) => e);
+
+    expect((error as AppError).code).toBe('E_CANCELLED');
+    expect(observers()).toEqual([{ observed: ['longtask'], disconnects: 1 }]);
+  }, 120_000);
+
+  it('disconnects the observer once when the analysis fails', async () => {
+    // prd 3.25.3
+    const failing: RunTripDeps = {
+      ...deps(),
+      createServices: () => {
+        throw new AppError('E_OUT_OF_MEMORY', 'test');
+      },
+    };
+
+    const error = await runTrip({ picked: trip.picked, settings: SETTINGS, deps: failing }).catch(
+      (e: unknown) => e,
+    );
+
+    expect((error as AppError).code).toBe('E_OUT_OF_MEMORY');
+    expect(observers()).toEqual([{ observed: ['longtask'], disconnects: 1 }]);
   }, 120_000);
 });

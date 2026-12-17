@@ -496,6 +496,15 @@ describe('tier1Metrics', () => {
 });
 
 describe('tier2Metrics', () => {
+  it('counts edges across tile boundaries once in the full frame and in the owning tile', () => {
+    const img = image(11, 9, (x, y) => (x === 4 && y === 4 ? [255, 255, 255] : [0, 0, 0]));
+    const m = tier2Metrics(img);
+    // The 9x7 interior has one -4 and four +1 responses in units of 255.
+    // The 2x2 tile starting at (4,4) contains [-4, 1, 1, 0].
+    expect(m.sharpness).toBeCloseTo((20 * 255 ** 2) / 63, 6);
+    expect(m.sharpnessTileMax).toBeCloseTo(4.25 * 255 ** 2, 6);
+  });
+
   it('equals the individual metrics', () => {
     const img = image(48, 36, (x, y) => [(x * 5) % 256, (y * 7) % 256, ((x + y) * 3) % 256]);
 

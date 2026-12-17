@@ -5,7 +5,7 @@
  * the app uses the {@link appStore} singleton through {@link useApp}.
  *
  * State (see {@link AppState}):
- * - `screen` + `go(screen)` / `back()`: routing (`review`/`excluded` need a session, else
+ * - `screen` + `go(screen)` / `goHome()`: routing (`review`/`excluded` need a session, else
  *   `pick`; `unsupported` is final).
  * - `picked` (+ `pickSkippedUnreadable`): the files of the next / current run (prd 3.1.1).
  * - `settings`: request settings (prd 2.1) — always valid; an invalid change sets `validation`
@@ -16,8 +16,8 @@
  * - `session`, `applied` (effective plan + `skipCarousels`), `plan` (= `applied.plan`),
  *   `overrides` (prd 2.3).
  * - `reviewGroup`: the review entry picked in the sidebar / chips (prd 3.22.6.2–6.4: a day group
- *   key or `SUMMARY_KEY`); `null` = the default (first group). The screen falls back to the
- *   default when the picked group no longer exists; cleared with the trip.
+ *   key, `SUMMARY_KEY` or a section: `all` / `reels`); `null` = the default (all carousels). The
+ *   screen falls back to the default when the picked group no longer exists; cleared with the trip.
  * - `canUndo`, `canRedo`, `lastStepId`: the session-only edit history (prd 3.24.1, see `undo`).
  * - `error`: blocking AppError (prd §4; `E_INTERNAL` carries `details.errorId`); `warnings`:
  *   deduplicated warnings (`E_TOO_MANY_FILES`, `E_MODEL_LOAD_FAILED` embedding/faces,
@@ -75,8 +75,7 @@ import { throttleProgress } from './progress';
 import type { MessageKey } from './i18n/ru';
 
 /** App screens (T20). */
-export type Screen =
-  'unsupported' | 'pick' | 'processing' | 'review' | 'excluded' | 'about';
+export type Screen = 'unsupported' | 'pick' | 'processing' | 'review' | 'excluded' | 'about';
 
 /** Screens that show a trip result and need a session. */
 const SESSION_SCREENS: ReadonlySet<Screen> = new Set(['review', 'excluded']);
@@ -137,8 +136,6 @@ export const DEFAULT_STORE_DEPS: StoreDeps = {
 /** State of the app store (see the module comment). */
 export type AppState = {
   readonly screen: Screen;
-  /** Screen to return to from `back()`. */
-  readonly previousScreen: Screen | null;
   readonly missing: ReadonlyArray<EssentialFeature>;
   readonly picked: ReadonlyArray<PickedFile>;
   readonly pickSkippedUnreadable: number;
@@ -156,7 +153,7 @@ export type AppState = {
   readonly overrides: PlanOverrides;
   readonly error: AppError | null;
   readonly warnings: ReadonlyArray<WarningEntry>;
-  /** Review entry picked in the sidebar (group key or `SUMMARY_KEY`); null = the first group. */
+  /** Review entry or section picked in the sidebar; null = all carousels (prd 3.22.6.4). */
   readonly reviewGroup: string | null;
   /** prd 3.24.1.5: an undo step exists (always false without a session). */
   readonly canUndo: boolean;
@@ -176,7 +173,8 @@ export type AppState = {
 /** Actions of the app store. */
 export type AppActions = {
   go: (screen: Screen) => void;
-  back: () => void;
+  /** Start page; the review of the open trip when there is one, so its analysis is kept. */
+  goHome: () => void;
   setPicked: (picked: ReadonlyArray<PickedFile>, skippedUnreadable?: number) => void;
   /** Runs the pipeline on `picked` (default: the stored selection) with the current settings. */
   startTrip: (picked?: ReadonlyArray<PickedFile>) => Promise<void>;
@@ -434,7 +432,7 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       const id = runId;
       const run = new AbortController();
       controller = run;
-      set({ ...NO_RUN, picked, screen: 'processing', previousScreen: null, running: true });
+      set({ ...NO_RUN, picked, screen: 'processing', running: true });
       const progress = throttleProgress((p) => {
         if (id === runId) set({ progress: p });
       });
@@ -572,21 +570,19 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       const { screen: current, session } = get();
       if (current === 'unsupported' || screen === 'unsupported' || screen === current) return;
       const target = SESSION_SCREENS.has(screen) && session === null ? 'pick' : screen;
-      set({ screen: target, previousScreen: current });
+      set({ screen: target });
     }
 
     return {
       ...NO_RUN,
       screen: missing.length > 0 ? 'unsupported' : 'pick',
-      previousScreen: null,
       missing,
       picked: [],
       pickSkippedUnreadable: 0,
       settings: initialSettings(d.randomSeed()),
       go,
-      back: () => {
-        const { previousScreen, session } = get();
-        go(previousScreen ?? (session === null ? 'pick' : 'review'));
+      goHome: () => {
+        go(get().session === null ? 'pick' : 'review');
       },
       setPicked: (picked, skippedUnreadable = 0) => {
         set({ picked, pickSkippedUnreadable: skippedUnreadable });
@@ -594,7 +590,7 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
       startTrip: (picked) => startTrip(picked),
       cancel: () => {
         stopRun();
-        set({ ...NO_RUN, screen: 'pick', previousScreen: null });
+        set({ ...NO_RUN, screen: 'pick' });
       },
       changeSettings,
       rebuildNewSeed: (change = {}) => changeSettings({ ...change, seed: d.randomSeed() }),
@@ -637,7 +633,6 @@ export function createAppStore(deps: Partial<StoreDeps> = {}): StoreApi<AppStore
         set({
           ...NO_RUN,
           screen: 'pick',
-          previousScreen: null,
           picked: [],
           pickSkippedUnreadable: 0,
           settings: initialSettings(d.randomSeed()),

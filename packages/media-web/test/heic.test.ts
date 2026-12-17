@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LIBHEIF_RECYCLE_AFTER } from '../src/decodeConstants';
 import { createHeicDecoder, type HeicDecoder, probeHeicWebCodecs } from '../src/heic';
 import { readHeifMeta } from '../src/heifMeta';
+import { RASTER_DECODE_TIMEOUT_MS } from '../src/decodeConstants';
 import { heicSampleBlob } from '../src/heicSample';
 import { type HeicWorkerRequest, isHeicWorkerRequest } from '../src/heicProtocol';
 import { installHeicWorker } from '../src/heicWorkerMain';
@@ -160,6 +161,23 @@ describe('HeicDecoder native path', () => {
       imageOrientation: 'from-image',
     });
     bitmap.close();
+  });
+
+  it('asks the browser for its best resize only when quality is high', async () => {
+    // prd 3.11.5 (viewer); the default stays as the analysis metrics were tuned
+    const resizes: Array<ResizeQuality | undefined> = [];
+    const heic = service({
+      heicNative: true,
+      createImageBitmap: async (_image, options) => {
+        resizes.push(options?.resizeQuality);
+        return tinyBitmap();
+      },
+    });
+
+    (await heic.decode(quadGrid(), 64)).bitmap.close();
+    (await heic.decode(quadGrid(), 64, { quality: 'high' })).bitmap.close();
+
+    expect(resizes).toEqual(['medium', 'high']);
   });
 
   it('falls back to libheif when the native decode throws', async () => {
@@ -520,6 +538,25 @@ function fakeLib(decode: (bytes: Uint8Array) => unknown[], log: string[] = []): 
 
 const TARGET = { itemId: null, longSidePx: 64 };
 
+describe('native HEIC decode', () => {
+  it('gives up on a decoder that never answers and falls back to libheif', async () => {
+    // prd 3.26.3
+    const pool = vi.spyOn(LibheifPool.prototype, 'decode').mockResolvedValue(await tinyBitmap());
+    const create = vi.fn(() => new Promise<ImageBitmap>(() => undefined));
+    const decoder = service({ heicNative: true, createImageBitmap: create });
+    const file = heicSampleBlob();
+    vi.useFakeTimers();
+
+    const result = decoder.decode(file, 64);
+    await vi.waitFor(() => expect(create).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(RASTER_DECODE_TIMEOUT_MS);
+
+    expect((await result).path).toBe('libheif');
+    expect(pool).toHaveBeenCalledTimes(1);
+    (await result).bitmap.close();
+  });
+});
+
 describe('decodeWithLibheif', () => {
   it('reports a wasm allocation failure as a per-item E_DECODE_FAILED with reason out_of_memory', async () => {
     // prd §4 (T8 review decision): OOM inside the isolated HEIC worker → item decode_failed
@@ -535,7 +572,8 @@ describe('decodeWithLibheif', () => {
     expect((error as AppError).details?.reason).toBe('out_of_memory');
   });
 
-  it('reports an oversized pixel buffer as E_DECODE_FAILED out_of_memory instead of E_INTERNAL', async () => {
+  it('rejects an image over the pixel limit as E_DECODE_FAILED before allocating', async () => {
+    // prd 3.26.1: the bitstream may be larger than the header checked at ingest
     const lib = fakeLib(() => [fakeImage(1_000_000, 1_000_000)]);
 
     const error = await decodeWithLibheif(lib, { bytes: new Uint8Array(4) }, TARGET).catch(
@@ -543,7 +581,7 @@ describe('decodeWithLibheif', () => {
     );
 
     expect(codeOf(error)).toBe('E_DECODE_FAILED');
-    expect((error as AppError).details?.reason).toBe('out_of_memory');
+    expect((error as AppError).details?.reason).toBe('too_many_pixels');
   });
 
   it('raises E_DECODE_FAILED when display throws synchronously', async () => {

@@ -18,6 +18,12 @@ export const MAX_PHOTO_BYTES = 50 * 1024 * 1024; // prd 3.1.3 (50 MiB, binary un
 /** Largest accepted video; bigger files are excluded `unsupported` with `E_FILE_TOO_LARGE`. */
 export const MAX_VIDEO_BYTES = 8 * 1024 * 1024 * 1024; // prd 3.1.3 (8 GiB, binary units)
 
+/**
+ * Largest accepted photo in pixels (width × height); bigger ones are excluded `unsupported` with
+ * `E_FILE_TOO_LARGE`. Covers 200 MP phone cameras and long panoramas; bounds one decode to ≈ 1 GB.
+ */
+export const MAX_PHOTO_PIXELS = 250_000_000; // prd 3.26.1
+
 /** Largest valid seed (`seed` is a uint32). */
 export const SEED_MAX = 0xffff_ffff; // prd 2.1
 

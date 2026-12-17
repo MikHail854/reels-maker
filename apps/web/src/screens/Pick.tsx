@@ -2,10 +2,13 @@ import { pickedFromDataTransfer, pickedFromFileList } from '@trip-pack/media-web
 import { type DragEvent, useId, useRef, useState } from 'react';
 
 import { dateRangeFromDays, daysFromDateRange } from '../app/dateRange';
+import { DEV_TOOLS } from '../app/devTools';
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import { reportRunError } from '../pipeline/errors';
+import { ClearAnalysisButton } from '../components/ClearAnalysisButton';
 import { DateRangeSection, SettingsValidation } from '../components/DateRangeSection';
+import { PageLinks } from '../components/PageLinks';
 import { Button } from '../components/ui/Button';
 
 /** prd §5: mobile web is supported up to 500 files. */
@@ -65,6 +68,7 @@ export function Pick() {
   const folderInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
   const [reading, setReading] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [mobile] = useState(isCoarsePointer);
   const [folderPick] = useState(supportsFolderPick);
@@ -94,7 +98,7 @@ export function Pick() {
 
   return (
     <section
-      className="mx-auto flex w-full max-w-[560px] flex-col gap-8 pt-4 sm:pt-10"
+      className="mx-auto flex w-full max-w-[560px] flex-col gap-8 pt-4 pb-10 sm:pt-10"
       data-testid="screen-pick"
     >
       <div className="flex flex-col gap-2">
@@ -197,7 +201,7 @@ export function Pick() {
         <div className="flex flex-wrap gap-2">
           <Button
             variant="primary"
-            disabled={invalid || reading}
+            disabled={invalid || reading || clearing}
             onClick={() => void startTrip()}
             data-testid="start"
           >
@@ -214,10 +218,19 @@ export function Pick() {
         </div>
       )}
 
+      {DEV_TOOLS && (
+        <ClearAnalysisButton
+          label={t('pick.clearCache')}
+          doneText={t('pick.cacheCleared')}
+          disabled={reading}
+          onBusyChange={setClearing}
+        />
+      )}
       <footer className="flex flex-col gap-4 border-t border-line pt-5">
         <p className="text-xs text-muted">{t('pick.limits')}</p>
         <PickDateRange />
       </footer>
+      <PageLinks />
     </section>
   );
 }

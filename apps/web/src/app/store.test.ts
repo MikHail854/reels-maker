@@ -664,13 +664,28 @@ describe('navigation', () => {
     expect(store.getState().screen).toBe('pick');
   });
 
-  it('returns to the previous screen when going back from about', () => {
+  it('opens the start page from about when no trip is open', () => {
     const store = makeStore();
     store.getState().go('about');
 
-    store.getState().back();
+    store.getState().goHome();
 
     expect(store.getState().screen).toBe('pick');
+  });
+
+  it('keeps the analysed trip when the product name is clicked', async () => {
+    const { runTrip, last } = controllableRunTrip();
+    const store = makeStore({ runTrip });
+    const started = store.getState().startTrip(picked(2));
+    last().resolve(fakeSession());
+    await started;
+    const session = store.getState().session;
+    store.getState().go('about');
+
+    store.getState().goHome();
+
+    expect(store.getState().screen).toBe('review');
+    expect(store.getState().session).toBe(session);
   });
 });
 

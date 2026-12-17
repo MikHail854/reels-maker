@@ -80,7 +80,11 @@ function hasPeople(carousel: Carousel, items: ReadonlyMap<string, CaptionItem>):
  */
 export function planCarousel(plan: TripPlan, key: string): Carousel | null {
   if (key === SUMMARY_KEY) return plan.summary?.carousel ?? null;
-  return plan.chapters.find((c) => c.id === key)?.carousel ?? null;
+  return (
+    plan.trips?.find((t) => t.key === key)?.summary?.carousel ??
+    plan.chapters.find((c) => c.id === key)?.carousel ??
+    null
+  );
 }
 
 /**
@@ -90,7 +94,11 @@ export function planCarousel(plan: TripPlan, key: string): Carousel | null {
  */
 export function captionContext(input: CaptionContextInput): CaptionContext | null {
   const { plan, key, items } = input;
-  const isSummary = key === SUMMARY_KEY;
+  const local = plan.trips?.find((t) => t.key === key);
+  const isSummary = key === SUMMARY_KEY || !!local;
+  const scoped = local
+    ? { ...plan, chapters: plan.chapters.filter((c) => local.chapterIds.includes(c.id)) }
+    : plan;
   const chapter = isSummary ? undefined : plan.chapters.find((c) => c.id === key);
   const carousel = planCarousel(plan, key);
   if (carousel === null) return null;
@@ -107,7 +115,27 @@ export function captionContext(input: CaptionContextInput): CaptionContext | nul
     scene: carouselScene(embeddings, wallHour(coverWallMs), input.sceneModel),
     people: hasPeople(carousel, items),
     coverWallMs,
-    place: chapter === undefined ? summaryPlace(plan) : placeName(chapter),
-    tripDays: isSummary ? tripDays(input) : 1,
+    place:
+      chapter === undefined
+        ? plan.trips && !local
+          ? null
+          : summaryPlace(scoped)
+        : placeName(chapter),
+    tripDays: !isSummary
+      ? 1
+      : plan.trips && !local
+        ? plan.trips.reduce(
+            (days, t) =>
+              days +
+              tripDays({
+                ...input,
+                plan: {
+                  ...plan,
+                  chapters: plan.chapters.filter((c) => t.chapterIds.includes(c.id)),
+                },
+              }),
+            0,
+          )
+        : tripDays({ ...input, plan: scoped }),
   };
 }

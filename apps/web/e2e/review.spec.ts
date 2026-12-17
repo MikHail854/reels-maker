@@ -312,13 +312,15 @@ test.describe('review on a phone', () => {
     const chips = page.getByTestId('group-chip');
     await expect(chips).toHaveCount(3);
     await expect(chips.nth(1)).toHaveAttribute('aria-current', 'true');
-    const filled = await chips.nth(1).evaluate((el) => {
-      const style = getComputedStyle(el);
-      return (
-        style.backgroundColor === style.borderColor && style.backgroundColor !== 'rgba(0, 0, 0, 0)'
-      );
-    });
-    expect(filled).toBe(true);
+    const filled = () =>
+      chips.nth(1).evaluate((el) => {
+        const style = getComputedStyle(el);
+        return (
+          style.backgroundColor === style.borderColor &&
+          style.backgroundColor !== 'rgba(0, 0, 0, 0)'
+        );
+      });
+    await expect.poll(filled).toBe(true); // after the colour transition
     await chips.first().click();
     await expect(chips.first()).toHaveAttribute('aria-current', 'true');
     await expect(page.getByTestId('group-view')).toHaveAttribute('data-key', 'summary');

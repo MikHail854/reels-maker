@@ -3,6 +3,10 @@ packages:
   - packages/*
   - spikes/*
 
+# Supply chain: do not resolve a version published less than 3 days ago (minutes); a hijacked
+# release is usually pulled within hours. Versions already in the lockfile are unaffected.
+minimumReleaseAge: 4320
+
 # Single source of tool versions; packages reference them as `catalog:`.
 catalog:
   '@axe-core/playwright': ^4.14.1

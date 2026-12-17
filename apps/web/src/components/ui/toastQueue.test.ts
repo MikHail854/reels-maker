@@ -91,6 +91,13 @@ describe('shiftToast', () => {
 });
 
 describe('dropToast', () => {
+  it('keeps the entry of another owner when an owner is given', () => {
+    const queue: ToastEntry[] = [{ id: 1, text: 'Кадр убран', tag: 'remove', owner: 'b' }];
+
+    expect(dropToast(queue, 'remove', 'a')).toBe(queue);
+    expect(dropToast(queue, 'remove', 'b')).toEqual([]);
+  });
+
   // prd 3.22.13.3: the undo toast is dropped when its carousel starts saving
   it('removes the tagged entry when it is shown', () => {
     const queue: ToastEntry[] = [

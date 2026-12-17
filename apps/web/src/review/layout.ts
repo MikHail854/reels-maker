@@ -16,6 +16,7 @@ import {
   shortTitle,
   SUMMARY_KEY,
   SUMMARY_SHORT_TITLE,
+  TRIP_GAP_DAYS,
   type TripPlan,
 } from '@trip-pack/core';
 
@@ -42,6 +43,8 @@ export type EntryModel = {
   readonly kind: 'summary' | 'day';
   /** Day index n (prd 3.6.4); 0 for the summary. */
   readonly dayIndex: number;
+  readonly tripHeading?: string;
+  readonly tripKey?: string;
   /** `День {n} · {d MMMM}`; null for the summary. */
   readonly label: string | null;
   /** Group title (places or `День {n}`) or «Итоги поездки». */
@@ -96,31 +99,88 @@ export function reviewModel(
       kind: 'summary',
       dayIndex: 0,
       label: null,
-      title: SUMMARY_SHORT_TITLE,
+      title: plan.trips
+        ? 'Лучшее за всё время'
+        : layout.groups.some(
+              (g, i) => i > 0 && g.dayIndex - layout.groups[i - 1]!.dayIndex >= TRIP_GAP_DAYS,
+            )
+          ? 'Общие итоги'
+          : SUMMARY_SHORT_TITLE,
       hasPlace: false,
       rows: [row(SUMMARY_KEY, plan.summary.carousel, title)],
       chapterIds: [],
       photoCount: 0,
     });
   }
+
+  const trips: (typeof layout.groups)[number][][] = [];
   for (const group of layout.groups) {
-    const rows = group.carouselKeys.flatMap((key) => {
-      const chapter = chapters.get(key);
-      if (chapter === undefined || chapter.carousel === null) return [];
-      const target = { kind: 'chapter', chapter, dayIndex: group.dayIndex } as const;
-      return [row(key, chapter.carousel, shortTitle(target, overrides.carousels[key]))];
-    });
-    entries.push({
-      key: group.key,
-      kind: 'day',
-      dayIndex: group.dayIndex,
-      label: group.label,
-      title: group.title,
-      hasPlace: hasPlaceName(group.chapterIds.flatMap((id) => chapters.get(id) ?? [])),
-      rows,
-      chapterIds: group.chapterIds,
-      photoCount: group.photoCount,
-    });
+    const last = trips.at(-1);
+    if (
+      !last ||
+      (plan.trips
+        ? plan.trips.some((t) => group.chapterIds.includes(t.chapterIds[0]!))
+        : group.dayIndex - last.at(-1)!.dayIndex >= TRIP_GAP_DAYS)
+    )
+      trips.push([group]);
+    else last.push(group);
+  }
+  for (const trip of trips) {
+    const countries = new Map<string, number>();
+    for (const group of trip)
+      for (const id of group.chapterIds) {
+        const c = chapters.get(id);
+        if (c?.place?.country)
+          countries.set(c.place.country, (countries.get(c.place.country) ?? 0) + c.itemIds.length);
+      }
+    const country = [...countries].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const month = new Intl.DateTimeFormat('ru-RU', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(trip[0]!.dateWallMs);
+    const local = plan.trips?.find((t) => trip[0]!.chapterIds.includes(t.chapterIds[0]!));
+    const heading = local?.name ?? (country ?? 'Поездка') + ' · ' + month;
+    if (local?.summary)
+      entries.push({
+        key: local.key,
+        tripKey: local.key,
+        kind: 'summary',
+        dayIndex: 0,
+        label: null,
+        tripHeading: heading,
+        title: 'Лучшее из поездки',
+        hasPlace: false,
+        rows: [row(local.key, local.summary.carousel, local.summary.title)],
+        chapterIds: [],
+        photoCount: 0,
+      });
+    for (const group of trip) {
+      const dayIndex = trips.length > 1 ? group.dayIndex - trip[0]!.dayIndex + 1 : group.dayIndex;
+      const day = 'День ' + dayIndex;
+
+      const rows = group.carouselKeys.flatMap((key) => {
+        const chapter = chapters.get(key);
+        if (chapter === undefined || chapter.carousel === null) return [];
+        const target = { kind: 'chapter', chapter, dayIndex } as const;
+        return [row(key, chapter.carousel, shortTitle(target, overrides.carousels[key]))];
+      });
+      entries.push({
+        key: group.key,
+        kind: 'day',
+        dayIndex,
+        ...(local ? { tripKey: local.key } : {}),
+        ...(!local?.summary && trips.length > 1 && group === trip[0]
+          ? { tripHeading: heading }
+          : {}),
+        label: group.label.replace(/^День [0-9]+/, day),
+        title: group.title.replace(/^День [0-9]+$/, day),
+        hasPlace: hasPlaceName(group.chapterIds.flatMap((id) => chapters.get(id) ?? [])),
+        rows,
+        chapterIds: group.chapterIds,
+        photoCount: group.photoCount,
+      });
+    }
   }
   const allRows = entries.flatMap((e) => e.rows);
   const best = new Set(allRows.flatMap((r) => r.carousel.slides.map((s) => s.itemId)));
@@ -133,14 +193,15 @@ export function reviewModel(
   };
 }
 
+/** Review sections that are not a single entry: every carousel of the trip, and the reels. */
+export const SECTION_ALL = 'all';
+export const SECTION_REELS = 'reels';
+
 /**
- * The entry shown in the main area (prd 3.22.6.4): the picked one while it exists, else the first
- * day group (the first entry when there is none).
+ * What the main area shows (prd 3.22.6.4): the picked section or the picked entry's key while that
+ * entry exists, else `SECTION_ALL` (also the view on open, right after the analysis).
  */
-export function selectedEntry(
-  entries: ReadonlyArray<EntryModel>,
-  picked: string | null,
-): EntryModel | null {
-  const found = picked === null ? undefined : entries.find((e) => e.key === picked);
-  return found ?? entries.find((e) => e.kind === 'day') ?? entries[0] ?? null;
+export function selectedView(entries: ReadonlyArray<EntryModel>, picked: string | null): string {
+  if (picked === SECTION_REELS) return SECTION_REELS;
+  return entries.find((e) => e.key === picked)?.key ?? SECTION_ALL;
 }

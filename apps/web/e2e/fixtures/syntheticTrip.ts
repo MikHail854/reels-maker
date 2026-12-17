@@ -26,9 +26,10 @@ const DAY1_SECOND_PLACE = { gps: { lat: 40.1828, lon: 29.0665 }, fromHour: 14 } 
  * Paint seed of the first photo. With the quality floor (prd 3.16.5) only photos at or above the
  * trip's P50 cover score are slides and near-identical ones are skipped (prd 3.16.2): with these
  * seeds each day keeps ≥ 3 distinct strong photos (both chapters get a carousel) — chosen
- * empirically with the shipped models.
+ * empirically with the shipped models (4 slides per day; seeds 13–18 all give every carousel).
+ * Re-pick when the selection rules change: a day without a carousel also removes «Итоги поездки».
  */
-const FIRST_SEED = 19;
+const FIRST_SEED = 16;
 const TZ = '+03:00';
 /** Fixed mtime (seconds) of every written file: stable item ids across picks. */
 const MTIME_SEC = Date.UTC(2026, 6, 20, 12) / 1000;

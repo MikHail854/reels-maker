@@ -73,18 +73,19 @@ function find(parent: Int32Array, i: number): number {
 
 /** Dot product of rows `oi` and `oj` (offsets) of `v`, 4-way unrolled (`dim % 4` tail handled). */
 function rowDot(v: Float32Array, oi: number, oj: number, dim: number): number {
+  // collectRows packs complete, fixed-width rows. Keep the four sums in their original order.
   let s0 = 0;
   let s1 = 0;
   let s2 = 0;
   let s3 = 0;
   let k = 0;
   for (; k + 3 < dim; k += 4) {
-    s0 += (v[oi + k] ?? 0) * (v[oj + k] ?? 0);
-    s1 += (v[oi + k + 1] ?? 0) * (v[oj + k + 1] ?? 0);
-    s2 += (v[oi + k + 2] ?? 0) * (v[oj + k + 2] ?? 0);
-    s3 += (v[oi + k + 3] ?? 0) * (v[oj + k + 3] ?? 0);
+    s0 += v[oi + k]! * v[oj + k]!;
+    s1 += v[oi + k + 1]! * v[oj + k + 1]!;
+    s2 += v[oi + k + 2]! * v[oj + k + 2]!;
+    s3 += v[oi + k + 3]! * v[oj + k + 3]!;
   }
-  for (; k < dim; k++) s0 += (v[oi + k] ?? 0) * (v[oj + k] ?? 0);
+  for (; k < dim; k++) s0 += v[oi + k]! * v[oj + k]!;
   return s0 + s1 + s2 + s3;
 }
 

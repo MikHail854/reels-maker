@@ -95,7 +95,7 @@ type TestApi = ReturnType<typeof testApi>;
 
 let pools: Array<{ dispose(): void }> = [];
 
-function makePool(size: number, extra: { crashError?: () => AppError } = {}) {
+function makePool(size: number, extra: { crashError?: () => AppError; growAfter?: number } = {}) {
   const gates = new Map<string, Deferred>();
   const started: string[] = [];
   const workers: FakeWorker[] = [];
@@ -174,6 +174,37 @@ describe('detectPoolEnv', () => {
 });
 
 describe('WorkerPool', () => {
+  it('preloads only needed workers and reuses them without recording extra jobs', async () => {
+    const { pool } = makePool(3);
+    pool.warmup(2);
+    pool.warmup(2);
+    expect(pool.workerCount).toBe(2);
+    expect(pool.activity.jobs).toBe(0);
+    expect(await pool.run((api) => api.double(4))).toBe(8);
+    expect(pool.activity.jobs).toBe(1);
+    expect(pool.activity.peakWorkers).toBe(1);
+    expect(pool.workerCount).toBe(2);
+    pool.dispose();
+    pool.warmup(3);
+    expect(pool.workerCount).toBe(0);
+  });
+  it('grows a model pool only after sustained queueing, resetting after a short burst', async () => {
+    const { pool, gates, started } = makePool(2, { growAfter: 2 });
+    await Promise.all([1, 2].map((n) => pool.run((api) => api.double(n))));
+    expect(pool.workerCount).toBe(1);
+    const runs = ['a', 'b', 'c', 'd'].map((key) => pool.run((api) => api.hold(key)));
+    await until(() => started.length === 1);
+    gates.get('a')?.resolve(1);
+    await until(() => started.length === 2);
+    expect(pool.workerCount).toBe(1);
+    gates.get('b')?.resolve(2);
+    await until(() => started.length === 4);
+    expect(pool.workerCount).toBe(2);
+    gates.get('c')?.resolve(3);
+    gates.get('d')?.resolve(4);
+    expect(await Promise.all(runs)).toEqual([1, 2, 3, 4]);
+  });
+
   it('sizes itself from env when no explicit size is given', () => {
     const pool = new WorkerPool<TestApi>({
       env: { hardwareConcurrency: 4 },

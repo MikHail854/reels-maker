@@ -4,9 +4,22 @@
  */
 import type { MediaItem } from '@trip-pack/core';
 import { type ExportSources, exportSourcesFrom } from '@trip-pack/export-web';
-import { describe, expect, it } from 'vitest';
+import type { HeicDecoder } from '@trip-pack/media-web';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createExportDecoder } from '../src/pipeline/exportWiring';
+import { createMediaService } from '../src/review/mediaService';
+
+/** Headless Chromium has no HEVC: the HEIC decoder is a stub that records its calls. */
+const heicDecode = vi.hoisted(() => vi.fn<HeicDecoder['decode']>());
+vi.mock('@trip-pack/media-web', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  createHeicDecoder: (): HeicDecoder => ({
+    decode: heicDecode,
+    decodeThumbnail: () => Promise.resolve(null),
+    dispose: () => undefined,
+  }),
+}));
 
 async function jpegFile(widthPx: number, heightPx: number): Promise<File> {
   const canvas = new OffscreenCanvas(widthPx, heightPx);
@@ -42,6 +55,45 @@ async function setup(): Promise<{ items: MediaItem[]; sources: ExportSources }> 
   const sources = exportSourcesFrom(items, new Map([['p1', await jpegFile(1600, 1200)]]));
   return { items, sources };
 }
+
+function heicTrip(): { items: MediaItem[]; files: Map<string, File> } {
+  const items = [{ ...photo('h1', 1600, 1200), format: 'heic' } as MediaItem];
+  return { items, files: new Map([['h1', new File([], 'photo.heic', { type: 'image/heic' })]]) };
+}
+
+describe('HEIC downscale quality', () => {
+  // Fine detail is averaged, not skipped, in the saved carousels and on review (prd 3.12.1).
+  const target = { widthPx: 800, heightPx: 600 };
+
+  beforeEach(() => {
+    heicDecode.mockReset();
+    heicDecode.mockImplementation(async () => ({
+      bitmap: await createImageBitmap(new ImageData(8, 6)),
+      path: 'webcodecs',
+    }));
+  });
+
+  it('is high when a slide is saved', async () => {
+    const { items, files } = heicTrip();
+    const decoder = createExportDecoder(exportSourcesFrom(items, files), items, false);
+
+    (await decoder.decodeSource('h1', target, new AbortController().signal)).close();
+
+    expect(heicDecode.mock.calls[0]?.[1]).toBe(800);
+    expect(heicDecode.mock.calls[0]?.[2]).toMatchObject({ quality: 'high' });
+    decoder.dispose();
+  });
+
+  it('is high when the review screen shows the photo', async () => {
+    const { items, files } = heicTrip();
+    const service = createMediaService(items, files);
+
+    (await service.image('h1', target, new AbortController().signal)).close();
+
+    expect(heicDecode.mock.calls[0]?.[2]).toMatchObject({ quality: 'high' });
+    service.dispose();
+  });
+});
 
 describe('createExportDecoder', () => {
   it('decodes a JPEG through the browser path at the requested size when it is not HEIC', async () => {

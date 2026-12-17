@@ -9,6 +9,8 @@ import {
   isPlausibleCaptureTime,
   parseIsoWithOffset,
 } from '@trip-pack/core';
+import { guard } from './async';
+import { VIDEO_META_TIMEOUT_MS } from './decodeConstants';
 import { ALL_FORMATS, BlobSource, Input, type MetadataTags } from 'mediabunny';
 
 /** Raw QuickTime/MP4 keys that carry an ISO 6709 location, in priority order. */
@@ -125,15 +127,31 @@ function captureFromTags(tags: MetadataTags): {
 /**
  * Reads video metadata (prd 3.1.5) by streaming the container.
  *
- * @throws AppError `E_DECODE_FAILED` when the container cannot be parsed or has no video track
+ * @throws AppError `E_DECODE_FAILED` when the container cannot be parsed, has no video track or
+ *   takes longer than {@link VIDEO_META_TIMEOUT_MS}
  */
 export async function readVideoMeta(file: Blob): Promise<VideoMeta> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+  // One stuck container never blocks the trip (prd 3.26.3); `input` is disposed on timeout too.
+  return guard(metaOf(input), {
+    timeoutMs: VIDEO_META_TIMEOUT_MS,
+    onGiveUp: () => input.dispose(),
+  });
+}
+
+async function metaOf(input: Input): Promise<VideoMeta> {
   try {
     const track = await input.getPrimaryVideoTrack();
     if (!track) throw new AppError('E_DECODE_FAILED', 'Video has no video track');
     // Unreadable tags are not fatal: the item falls back to File.lastModified (prd 3.1.6).
-    const tags = await input.getMetadataTags().catch((): MetadataTags => ({}));
+    const [tags, widthPx, heightPx, rotationDeg, durationSec, codec] = await Promise.all([
+      input.getMetadataTags().catch((): MetadataTags => ({})),
+      track.getDisplayWidth(),
+      track.getDisplayHeight(),
+      track.getRotation(),
+      input.computeDuration(),
+      track.getCodec(),
+    ]);
     const { createdAt, tzOffsetMin } = captureFromTags(tags);
     const location = firstRaw(tags.raw, LOCATION_KEYS);
     return {
@@ -141,11 +159,11 @@ export async function readVideoMeta(file: Blob): Promise<VideoMeta> {
       tzOffsetMin,
       gps: location === null ? null : parseIso6709(location),
       device: deviceFromRaw(tags.raw),
-      widthPx: await track.getDisplayWidth(),
-      heightPx: await track.getDisplayHeight(),
-      rotationDeg: await track.getRotation(),
-      durationSec: await input.computeDuration(),
-      codec: await track.getCodec(),
+      widthPx,
+      heightPx,
+      rotationDeg,
+      durationSec,
+      codec,
     };
   } catch (e) {
     if (e instanceof AppError) throw e;

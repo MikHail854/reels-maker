@@ -6,7 +6,10 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig, type Plugin } from 'vite';
 
+import { buildInfoPlugin } from './build/buildInfo';
 import { securityHeaders, staticHostingPlugin } from './build/securityHeaders';
+import { thirdPartyLicensesPlugin } from './build/thirdPartyLicenses';
+import { tiktokPlugin } from './build/tiktok';
 
 /** MediaPipe Tasks Vision wasm folders (`wasm-<version>/`) served from `public/` (analysis-web faces worker). */
 const MEDIAPIPE_WASM_PATH = '/models/mediapipe/wasm-';
@@ -45,7 +48,15 @@ function serveMediaPipeLoaderRaw(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), serveMediaPipeLoaderRaw(), staticHostingPlugin()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    serveMediaPipeLoaderRaw(),
+    staticHostingPlugin(),
+    tiktokPlugin(),
+    buildInfoPlugin(),
+    thirdPartyLicensesPlugin(),
+  ],
   // COOP/COEP + CSP (build/securityHeaders.ts); the build emits the same policy as `_headers` (T22).
   server: { headers: securityHeaders(true) },
   preview: { headers: securityHeaders(false) },

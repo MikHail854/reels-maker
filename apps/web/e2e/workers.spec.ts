@@ -96,6 +96,15 @@ test.describe('pipeline workers', () => {
       // MediaPipe prints its TFLite "INFO: Created … delegate" lines through console.error.
       if (msg.type() === 'error' && !msg.text().startsWith('INFO:')) consoleErrors.push(msg.text());
     });
+    // Under parallel load Chromium may fail to store the 11 MB ORT wasm in its HTTP cache and abort
+    // that response; ORT then loads the file again without streaming (the asserts below prove it).
+    let ortCacheFailures = 0;
+    context.on('requestfailed', (request) => {
+      const isOrt = /ort-wasm-simd-threaded.*\.wasm$/.test(new URL(request.url()).pathname);
+      if (isOrt && request.failure()?.errorText === 'net::ERR_CACHE_WRITE_FAILURE') {
+        ortCacheFailures += 1;
+      }
+    });
     await page.goto('/');
     const jpegs = await syntheticJpegs(page, PHOTOS);
 
@@ -125,7 +134,12 @@ test.describe('pipeline workers', () => {
       page.locator('[data-testid="warning"][data-code="E_MODEL_LOAD_FAILED"]'),
     ).toHaveCount(0);
     await expect(page.getByTestId('error-blocking')).toHaveCount(0);
-    expect(consoleErrors).toEqual([]);
+    const streamingFallback =
+      /^(wasm streaming compile failed: .*Response body loading was aborted|falling back to ArrayBuffer instantiation)$/;
+    const unexpected = consoleErrors.filter(
+      (text) => ortCacheFailures === 0 || !streamingFallback.test(text),
+    );
+    expect(unexpected).toEqual([]);
     expect(foreign).toEqual([]);
   });
 
@@ -165,6 +179,59 @@ test.describe('pipeline workers', () => {
     await expect(viewer).not.toHaveAttribute('data-item-id', firstId ?? '');
     await page.keyboard.press('Escape');
     await expect(viewer).toHaveCount(0);
+    await expect(firstSlide).toBeFocused();
+
+    // prd 3.11.5: a click on the backdrop closes; on the photo, or a drag on the backdrop, does not.
+    // Opened by a double-click at the tile's left edge: its second click lands on the backdrop.
+    await firstSlide.dblclick({ position: { x: 5, y: 60 } });
+    const canvas = page.getByTestId('viewer-canvas');
+    await expect(canvas).toHaveAttribute('data-state', 'ready');
+    const box = await canvas.boundingBox();
+    if (box === null) throw new Error('viewer canvas has no box');
+    const y = box.y + box.height / 2;
+    expect(box.x).toBeGreaterThan(40); // backdrop visible at the sides
+    // The photo area is the whole screen, the controls lie over it.
+    const stage = await canvas.locator('..').boundingBox();
+    expect(stage).toEqual({ x: 0, y: 0, ...page.viewportSize() });
+    // On whole pixels: a fractional box is resampled by the browser and looks soft.
+    expect([box.x, box.y, box.width, box.height].every(Number.isInteger)).toBe(true);
+    // A click on the photo hides the controls (retried: clicks are
+    // ignored right after opening).
+    await expect(async () => {
+      await page.mouse.click(box.x + box.width / 2, y);
+      await expect(viewer).toHaveAttribute('data-controls', 'hidden', { timeout: 400 });
+    }).toPass({ timeout: 5_000 });
+    // A double-click where a hidden button lies zooms; the button appearing under it is not pressed.
+    const next = await page.getByTestId('viewer-next').boundingBox();
+    if (next === null) throw new Error('no next button');
+    const shownId = await viewer.getAttribute('data-item-id');
+    await page.setViewportSize({ width: 400, height: 200 }); // the photo lies under the buttons
+    await expect.poll(async () => (await canvas.boundingBox())?.height).toBeLessThan(205); // refitted
+    const small = await page.getByTestId('viewer-next').boundingBox();
+    if (small === null) throw new Error('no next button');
+    await page.mouse.dblclick(small.x + small.width / 2, small.y + small.height / 2);
+    await expect(canvas).not.toHaveAttribute('data-scale', '1');
+    expect(await viewer.getAttribute('data-item-id')).toBe(shownId);
+    await page.keyboard.press('0');
+    await expect(canvas).toHaveAttribute('data-scale', '1');
+    await page.setViewportSize({ width: 1280, height: 720 });
+    // A click in the gap between two buttons neither closes the viewer nor hides the controls.
+    await page.mouse.click(next.x - 4, next.y + next.height / 2);
+    await expect(viewer).toHaveAttribute('data-controls', 'shown');
+    await page.mouse.move(box.x - 10, y);
+    await page.mouse.down();
+    await page.mouse.move(box.x - 10, y + 30, { steps: 3 });
+    await page.mouse.up();
+    // A wrong close lands asynchronously (history.back), so prove the viewer still handles keys.
+    await page.keyboard.press('ArrowRight');
+    await expect(viewer).not.toHaveAttribute('data-item-id', firstId ?? '');
+    await expect(viewer).toHaveAttribute('data-controls', 'shown'); // any key shows them again
+    // Retried: backdrop clicks are ignored right after opening.
+    await expect(async () => {
+      if ((await viewer.count()) > 0) await page.mouse.click(box.x / 2, y);
+      await expect(viewer).toHaveCount(0, { timeout: 400 });
+    }).toPass({ timeout: 5_000 });
+    await expect(page.getByTestId('screen-review')).toBeVisible();
     await expect(firstSlide).toBeFocused();
 
     const editor = await openEditor(page, key);

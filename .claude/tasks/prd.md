@@ -105,7 +105,7 @@ sorted originals dropped 3.22.7.5, trip name default 3.22.7.4. The lines below a
 ### 3.2 Analysis — two tiers (workers; results cached, 3.9)
 1. **Tier 1 (all photos + one poster frame per video):** a small image (≤ 256 px long side) — the embedded EXIF/HEIC thumbnail if it is ≥ 160 px, else a downscaled decode. Compute `dHash`, `hist`, `embedding`, `zeroShot`, `aesthetic`.
 2. **Tier 2 (photos that survive 3.3 and 3.4, plus all near-duplicate group members):** decode at 512 px long side; compute `sharpness`, `exposure`, `colorfulness`, `faces`.
-3. Video poster: frame at 10% of duration via WebCodecs; codec unsupported → no poster, video still takes part in chapters by time/GPS (`embedding = null`). A poster that fails to decode after one retry is treated the same way (no poster, video kept, not excluded).
+3. Video poster: frame at 10% of duration via WebCodecs (MVP-1.10: the key frame at or before 10 %, 3.25.2); codec unsupported → no poster, video still takes part in chapters by time/GPS (`embedding = null`). A poster that fails to decode after one retry is treated the same way (no poster, video kept, not excluded).
 4. HEIC: native decode where `createImageBitmap` supports it, else libheif wasm in a worker. Decode failure → `decode_failed`, item excluded, run continues.
 5. Photo HDR gain maps (iPhone HEIC / Ultra HDR JPEG) are ignored: the SDR base image is used.
 6. Model failures: embedding model → `E_MODEL_LOAD_FAILED` warning, continue with `embedding/zeroShot/aesthetic = null` (dup detection by dHash only, no zero-shot junk, aesthetic weight 0). Face model → `faces = null`, face weight 0.
@@ -204,7 +204,7 @@ Dataset built offline from GeoNames `cities15000` (CC-BY 4.0, attribution in the
 2. Per carousel: reorder (drag), remove a slide, add a photo (MVP-1.6, 3.19), replace a slide from alternates, set cover, toggle `crop`/`fit`, rename the chapter, exclude the chapter from export.
 3. "Excluded" bin grouped by reason; restore an item → it becomes a regular kept photo of its chapter (not auto-added to the carousel).
 4. Global: look, carousel size, date range, "Пересобрать" (new seed, overrides kept).
-5. Any photo thumbnail (slides, alternates, "Excluded" bin, chapter photos) opens a full-screen preview on tap/click: the original decoded to the screen size (not the tier-2 512 px), EXIF orientation applied, pinch/wheel zoom up to 100 % pixels, swipe/arrow keys to the neighbours of the same list, Esc/back closes; actions of the list (restore, replace, remove) are available in the preview. Reason: blur, closed eyes and small text cannot be judged from thumbnails (owner feedback, T3 labelling).
+5. Any photo thumbnail (slides, alternates, "Excluded" bin, chapter photos) opens a full-screen preview on tap/click: the original decoded to the screen size (not the tier-2 512 px), EXIF orientation applied, pinch/wheel zoom up to 100 % pixels, swipe/arrow keys to the neighbours of the same list, Esc/back or a click on the dimmed backdrop around the photo closes (the page stays visible behind it; a swipe, pan or a click on the photo or controls does not close); the preview is for looking only: the position and file name, arrows, zoom and «Закрыть», no list actions (owner 2026-12-17; they stay on the tiles, in the editor and in the pickers). The photo is fitted to the whole screen with the controls over it; a click on the photo hides or shows them (owner feedback 2026-12-17). Reason: blur, closed eyes and small text cannot be judged from thumbnails (owner feedback, T3 labelling).
 6. Suspects (3.3.6): a "Возможно, документы" group (per chapter or one list) with "Это документ — исключить" (→ `confirmedSuspects`) and "Оставить" (→ `clearedSuspects`) per photo, plus "Исключить все". Until the user acts, suspects stay kept and out of carousels.
 
 ### 3.12 Export
@@ -478,7 +478,7 @@ Owner request (2026-12-08): slides can be removed and replaced, but not added; t
      restorable reason (2.3: `near_duplicate`, `screenshot`, `blurry`, `dark`, `accidental`, `document`) with the reason as a
      badge. Uncleared suspects are listed in their chapter with the badge «Возможно, документ». Videos and non-restorable
      exclusions are not listed. Thumbnails load lazily, 60 per page with «Показать ещё» (as the replace drawer).
-   - Tap on a thumbnail opens the full-screen preview (3.11.5) over that list with the action «Добавить»; the button
+   - Tap on a thumbnail opens the full-screen preview (3.11.5) over that list; the button
      «Добавить» under each thumbnail adds directly. After adding, the picker stays open (several photos in a row) and the
      added photo disappears from both tabs; the counter «N из 20» is shown in the header; at 20 the picker closes.
 4. **Override builders (web, pure).** Two primitives keep `added`/`removed` disjoint and correct whether or not an id is a
@@ -627,7 +627,8 @@ intuitive product. The design boards are the visual source of truth; this sectio
       carousel editor: reorder, remove, replace, cover, crop/fit, rename, add — 3.11.2, 3.19, unchanged rules) and
       «Сохранить» (7.1); a strip of slide previews at the format aspect, height 130 px for 4:5 (others: same width 104 px);
       a dashed «+» tile = «Добавить фото» (3.19.3, hidden at 20 slides); the caption row (8). Click on a slide opens the
-      viewer (3.11.5). The main area shows one group at a time (selected in the sidebar; the first group on open).
+      viewer (3.11.5). On open (right after the analysis) the main area shows every group in order («Все подборки»,
+      owner decision 2026-12-17); picking a group in the sidebar shows only that group.
    5. **Trip settings popover** («Настройки поездки»): «Фото в карусели» stepper «до {n}» 3–20 with the hint «Для всех
       каруселей поездки. У отдельной карусели фото можно добавить или убрать вручную.»; «Цвет» segmented (Естественный,
       Тёплый, Кино, Плёнка); «Дополнительно: даты поездки» collapsible (3.21); footer «Подобрать другие кадры» (new seed,
@@ -853,13 +854,68 @@ a single carousel is downloaded as **one ZIP**.
    the progress bar is visible while rendering; save-all «Скачать архив» downloads, «Сохранить в папку…» exists only with the
    API; axe passes on Review with the new controls in both themes.
 
+### 3.25 Analysis speed: decoding off the main thread (MVP-1.10, owner 2026-12-17)
+Owner request: deeper optimization of photo processing. Reference run (Astana trip, 416 photos / 148 HEVC videos, all HEIC
+via WebCodecs): 125.9 s analysis. Bench 2026-12-17 on 30 HEIC + 12 MOV of that trip (Chromium, GPU): WebCodecs HEIC decode
+alone 80–85 ms/file; with the main thread busy 50 of every 60 ms → 203 ms/file; with 12 CPU-busy workers → 114 ms/file;
+a persistent decoder, WebGL tile drawing and libheif (1216 ms/file) are not faster. The whole decode layer runs on the
+main thread today, so main-thread load (orchestration, demux, UI) slows the hardware decoder.
+1. **Decode worker.** All analysis decoding — tier 1 / tier 2 photo images (JPEG/PNG/WebP via `createImageBitmap`, HEIC
+   thumbnails + primaries via WebCodecs or libheif), and video posters (mediabunny + WebCodecs) — runs in **one** dedicated
+   module worker (`decode.worker.ts`). Exactly one: the HEVC decoder limit (`MAX_HEVC_DECODERS`, adaptive `AnalysisConcurrency`)
+   is per realm and the hardware engine is shared. libheif workers are spawned from it (nested workers).
+   1. The main thread sends `File` objects (structured clone, no bytes copied) and item parameters; the worker returns
+      `ImageBitmap`s **transferred** (never copied). Ownership rules of `AnalysisDecoder` are unchanged: the caller owns and
+      closes every returned bitmap; a bitmap that arrives after cancellation is closed.
+   2. Behaviour is identical to the in-thread decoder: same tiers, thumbnails, `keepTier2` / `decodePrimary` (one primary
+      decode serves both tiers), orientation, HEIC path order (native → WebCodecs → libheif), poster retry and timeouts,
+      the same `AppError` codes (`E_DECODE_FAILED`, `E_OUT_OF_MEMORY`, `E_CANCELLED`, `E_INTERNAL`).
+   3. Stats shown in the performance report (`heicPaths`, `posterStats`, `hevcQueue`, `concurrency`) keep their shapes and
+      are readable synchronously on the main thread: the worker attaches a stats snapshot to every reply and the client
+      keeps the latest. `finished(video, remaining)` is forwarded to the worker.
+   4. Cancellation: an aborted call rejects `E_CANCELLED` at once on the main thread and the worker is told to abort that
+      call (its own `AbortSignal`), releasing decoders and bitmaps. `dispose()` (end of run, cancel, reset) terminates the
+      worker and its libheif workers; pending calls reject `E_CANCELLED`.
+   5. Fallback: when a module worker cannot be created (no `Worker`, creation throws, or the worker crashes during startup)
+      the run uses the in-thread decoder (today's code) — no user-visible error. A crash after startup rejects the
+      in-flight calls with `E_DECODE_FAILED` (per-file, run continues) and the next call starts a fresh worker.
+2. **Video poster = key frame (supersedes the "frame at 10 %" of 3.2.3).** Poster = the **key frame at or before** 10 % of
+   the duration (`EncodedPacketSink.getKeyPacket(t)`), so only one frame is decoded. No key packet found → the first frame
+   (as today). Bench: median 105 → 70 ms, max 1183 → 132 ms; the key frame was ≤ 0.75 s before 10 % on the trip.
+   `ANALYSIS_VERSION` is **not** bumped (an older poster in the cache is equally valid).
+3. **Main-thread load in the performance report.** During analysis a `PerformanceObserver` for `longtask` (where
+   supported) counts main-thread long tasks: count, total ms, max ms; the report shows a line «Главный поток · длинных
+   задач N · сумма X с · максимум Y мс» (or «не измеряется» without support). The decoder-probe line is reworded: it is
+   the interval between file completions, not decode time — «Интервал между файлами при пробе, мс · при 2 — … · при 1 — …».
+4. **Errors:** none new.
+5. **Acceptance.** Browser tests: the decode worker returns the same tier-1/tier-2 sizes and sources as the in-thread
+   decoder for JPEG, PNG and HEIC fixtures and a poster for a video fixture; abort rejects `E_CANCELLED` and leaks no
+   bitmap; dispose rejects pending calls; fallback path is used when worker creation throws. Poster test: the poster
+   timestamp is the key frame ≤ 10 %. Perf: re-run on the Astana trip (`perf.spec`, `PERF_TRIP_DIR`) and record before/after
+   in `docs/perf.md`; target: analysis ≥ 25 % faster than 125.9 s with no change in plan output beyond video posters.
+
+### 3.26 Hostile files and hardening (MVP-1.11, owner 2026-12-17)
+Owner request: protection from attacks, DDoS and malicious files posing as photos. Threat model and the
+owner's dashboard steps: `docs/security.md`.
+1. **Pixel limits.** Before any decode the declared size is checked: > `MAX_PHOTO_PIXELS` = 250 MP →
+   `E_FILE_TOO_LARGE`, excluded `unsupported` (HEIF: the coded `ispe`, before `clap`; also the grid/tile sizes and the size
+   libheif reports → `E_DECODE_FAILED`; a larger HEVC bitstream inside is contained by the libheif worker and its timeout). An EXIF thumbnail > 4 MP is ignored. Analysis decodes photos > 64 MP one at a
+   time. JPEG size reading skips stuffed `FF 00` like decoders do. Music files ≤ 50 MiB.
+2. **HEIF metadata** is located by our bounded parser; exifr gets only the TIFF payload (≤ 1 MiB), and of a JPEG/PNG only the first 1 MiB. exifr's own
+   HEIF/AVIF parsers are unregistered: a zero-length box loops them forever.
+3. **Time limits:** photo decode in analysis 60 s (native HEIC then falls back to libheif), video metadata 60 s → `E_DECODE_FAILED`; the run continues.
+4. **Content decides the type:** no JPEG/PNG/WebP/HEIF signature → `E_DECODE_FAILED`, never decoded.
+5. **Output names:** bidi control characters are replaced like other forbidden characters.
+6. **Headers:** + `Permissions-Policy` (unused device features off), `Cross-Origin-Resource-Policy: same-origin`,
+   HSTS one year. CI: `pnpm audit --prod --audit-level high`; pnpm `minimumReleaseAge` 3 days.
+
 ## 4. Error table
 
 | Code | When | Severity | Message (RU UI) |
 |---|---|---|---|
 | `E_UNSUPPORTED_BROWSER` | No Workers / OffscreenCanvas / WebGL2 / IndexedDB / WebCrypto (`crypto.subtle`, 3.1.4) | blocking | «Браузер не поддерживается. Используйте актуальный Chrome или Edge» |
 | `E_TOO_MANY_FILES` | > 3000 analysable media files (3.1.3; N = analysable items) | warning, extras dropped | «Взяли первые 3000 файлов из N» |
-| `E_FILE_TOO_LARGE` | 3.1.3 | item excluded | «Файл слишком большой» |
+| `E_FILE_TOO_LARGE` | 3.1.3, 3.26.1 | item excluded | «Файл слишком большой» |
 | `E_DECODE_FAILED` | Photo/poster decode failed (incl. a per-photo out-of-memory inside the isolated HEIC decoder worker) | item excluded | «Не удалось прочитать файл» |
 | `E_NO_VALID_MEDIA` | Nothing left after ingest | blocking | «Нет подходящих фото и видео» |
 | `E_MODEL_LOAD_FAILED` | Embedding or face model failed | warning, degraded | «ИИ-модель недоступна — отбор будет проще» |

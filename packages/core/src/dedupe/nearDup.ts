@@ -85,40 +85,38 @@ export function findNearDuplicates(candidates: ReadonlyArray<NearDupCandidate>):
   const sorted = [...candidates].sort(compareChrono);
   const lo = Uint32Array.from(sorted, (c) => Number(c.dHash & 0xffffffffn));
   const hi = Uint32Array.from(sorted, (c) => Number(c.dHash >> 32n));
-  const winnerOf = new Map<string, string>();
+  // The chronological index is stable throughout the quality-ordered sweep.
+  const winnerOf = new Int32Array(sorted.length).fill(-1);
   for (const i of sorted.map((_, i) => i).sort((a, b) => compareWinner(sorted[a]!, sorted[b]!))) {
     const winner = sorted[i]!;
-    if (winnerOf.has(winner.id)) continue;
-    winnerOf.set(winner.id, winner.id);
+    if (winnerOf[i] !== -1) continue;
+    winnerOf[i] = i;
     for (const step of [-1, 1]) {
       for (let j = i + step; j >= 0 && j < sorted.length; j += step) {
         const c = sorted[j]!;
         if (Math.abs(c.capturedAt - winner.capturedAt) > NEAR_DUP_WINDOW_MS) break;
-        if (winnerOf.has(c.id)) continue;
+        if (winnerOf[j] !== -1) continue;
         if (
           hamming64(lo[i]!, hi[i]!, lo[j]!, hi[j]!) <= NEAR_DUP_MAX_HAMMING ||
           (cosine(winner.embedding, c.embedding) ?? -Infinity) >= NEAR_DUP_MIN_COSINE
         )
-          winnerOf.set(c.id, winner.id);
+          winnerOf[j] = i;
       }
     }
   }
   const components = new Map<string, string[]>();
-  for (const c of sorted) {
-    const id = winnerOf.get(c.id)!;
-    const members = components.get(id) ?? [];
-    members.push(c.id);
-    components.set(id, members);
+  const keptIds: string[] = [];
+  const duplicates: NearDuplicate[] = [];
+  for (const [i, c] of sorted.entries()) {
+    const of = sorted[winnerOf[i]!]!.id;
+    const members = components.get(of);
+    if (members) members.push(c.id);
+    else components.set(of, [c.id]);
+    if (of === c.id) keptIds.push(c.id);
+    else duplicates.push({ itemId: c.id, reason: 'near_duplicate', duplicateOf: of });
   }
   const groups: NearDupGroup[] = [];
   for (const [winnerId, memberIds] of components)
     if (memberIds.length > 1) groups.push({ winnerId, memberIds });
-  const keptIds: string[] = [];
-  const duplicates: NearDuplicate[] = [];
-  for (const c of sorted) {
-    const of = winnerOf.get(c.id)!;
-    if (of === c.id) keptIds.push(c.id);
-    else duplicates.push({ itemId: c.id, reason: 'near_duplicate', duplicateOf: of });
-  }
   return { groups, duplicates, keptIds };
 }

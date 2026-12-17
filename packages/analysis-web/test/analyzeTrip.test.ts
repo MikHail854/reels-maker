@@ -7,6 +7,7 @@ import {
   type AnalysisProgress,
   analysisModelTag,
   analyzeTrip,
+  type AnalysisServices,
   type AnalyzeTripOptions,
   type ModelIdentities,
 } from '../src/analyzeTrip';
@@ -75,7 +76,65 @@ describe('analysisModelTag', () => {
   });
 });
 
+describe('HEIC primary decode alongside thumbnail analysis', () => {
+  it.each([false, true])('releases both images when thumbnail failure is %s', async (fail) => {
+    const item = photo({ format: 'heic' });
+    const calls = newCalls();
+    const factory = fakeServices(
+      calls,
+      fail
+        ? {
+            script: {
+              metricsError: new Map([[item.id, new AppError('E_DECODE_FAILED', 'thumbnail')]]),
+            },
+          }
+        : {},
+    );
+    const result = await run(
+      [item, photo()],
+      calls,
+      {},
+      {
+        createServices: () => {
+          const services = factory();
+          const decoder = services.decoder;
+          return {
+            ...services,
+            decoder: {
+              ...decoder,
+              async tier1(p, file, keep, signal) {
+                const first = await decoder.tier1(p, file, keep, signal);
+                if (p.id !== item.id) return first;
+                return {
+                  ...first,
+                  source: 'heifThumb' as const,
+                  decodePrimary: () => decoder.tier2(p, file, signal),
+                };
+              },
+            },
+          };
+        },
+      },
+    );
+    expect(calls.tier2.filter((id) => id === item.id)).toHaveLength(1);
+    expect(result.itemErrors).toHaveLength(fail ? 1 : 0);
+    expect(bitmaps.every((b) => b.closed)).toBe(true);
+  });
+});
+
 describe('analyzeTrip', () => {
+  it('skips face model startup for posters and tier-1-only photos and keeps cache hits', async () => {
+    const items = [video(), screenshot()];
+    const calls = newCalls();
+    const first = await run(items, calls);
+    expect(calls.disposed).not.toContain('faces');
+    expect(first.stats).toEqual({ fromCache: 0, tier1: 2, tier2: 0 });
+    expect(first.items.every((i) => i.features?.embedding != null)).toBe(true);
+    const second = await run(items, newCalls());
+    expect(second.stats.fromCache).toBe(2);
+    expect(second.items).toEqual(first.items);
+  });
+
   it('computes tier 1 and tier 2 of photos and tier 1 of video posters (prd 3.2.1–3.2.3)', async () => {
     const calls = newCalls();
     const items = [photo(), photo(), video()];
@@ -147,6 +206,8 @@ describe('analyzeTrip', () => {
 
     expect(calls.tier1).toEqual([]);
     expect(calls.tier2).toEqual([p.id]);
+    expect(calls.disposed).not.toContain('embedding');
+    expect(result.items[0]?.features).toEqual(first.items[0]?.features);
     expect(result.stats).toEqual({ fromCache: 0, tier1: 0, tier2: 1 });
   });
 
@@ -559,5 +620,64 @@ describe('analyzeTrip with degraded models (prd 3.2.6)', () => {
 
     expect(result.warnings).toEqual([quota]);
     expect(result.items[0]?.features).not.toBeNull();
+  });
+});
+
+describe('analyzeTrip decode runtime (decode worker)', () => {
+  /** The fake decoder plus a decode-worker-like `flush` / `backendKind` (prd 3.25.1). */
+  function withWorkerStats(calls: Calls, flush: () => Promise<void>) {
+    const concurrency = {
+      initial: 2,
+      current: 2,
+      trials: 0,
+      normalMs: 0,
+      limitedMs: 0,
+      singleFiles: 0,
+      singleMs: 0,
+      parallelFiles: 0,
+      parallelMs: 0,
+    };
+    const createServices = (): AnalysisServices => {
+      const services = fakeServices(calls)();
+      return {
+        ...services,
+        decoder: {
+          ...services.decoder,
+          concurrency,
+          flush: () =>
+            flush()
+              .then(() => (concurrency.current = 1))
+              .then(() => undefined),
+          backendKind: () => 'worker',
+        },
+      };
+    };
+    return { concurrency, createServices };
+  }
+
+  it('records the decode backend and the stats after flush() in the runtime', async () => {
+    // prd 3.25.1.3 (final stats complete) + 3.25.1.5 (decode backend in the report)
+    const calls = newCalls();
+    const { createServices } = withWorkerStats(calls, () => Promise.resolve());
+
+    const result = await run([photo(), photo()], calls, {}, { createServices });
+
+    expect(result.runtime.decodeBackend).toBe('worker');
+    expect(result.runtime.concurrency?.current).toBe(1);
+  });
+
+  it('finishes the run when flush() rejects', async () => {
+    // prd 3.25.1.3: the stats wait is bounded and never fails the run
+    const calls = newCalls();
+    const { createServices } = withWorkerStats(calls, () =>
+      Promise.reject(new AppError('E_INTERNAL', 'worker gone')),
+    );
+
+    const result = await run([photo()], calls, {}, { createServices });
+
+    expect(result.items[0]?.features).not.toBeNull();
+    expect(result.runtime.decodeBackend).toBe('worker');
+    expect(result.runtime.concurrency?.current).toBe(2);
+    expect(calls.disposed).toContain('decoder');
   });
 });

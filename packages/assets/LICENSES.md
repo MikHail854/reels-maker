@@ -23,7 +23,7 @@ The app's "About / Licences" output must include this entry and both licence tex
 | Font | **Inter 4.1**, variable (`InterVariable.woff2`, weights 100–900, Latin + Cyrillic), from the official release `https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip` (file `web/InterVariable.woff2`, SHA-256 `693b77d4f32ee9b8bfc995589b5fad5e99adf2832738661f5402f9978429a8e3`), downloaded 2026-12-09 |
 | Licence | SIL Open Font License 1.1 — `licenses/OFL-1.1-Inter.txt` (verbatim `LICENSE.txt` of the release; Copyright (c) 2016 The Inter Project Authors) |
 | How it is shipped | Unmodified, self-hosted at `/fonts/InterVariable.woff2` (`apps/web/public/fonts/`), `@font-face` in `apps/web/src/index.css`; no request to Google Fonts or any third party (prd 3.22.1) |
-| Used for | UI typeface (prd 3.22.1); listed on the About screen with the licence text |
+| Used for | UI typeface (prd 3.22.1); licence text in the shipped licence file |
 
 ## ML models (`@trip-pack/analysis-web`, details and hashes in `ml/models.md`)
 
@@ -37,7 +37,15 @@ The app's "About / Licences" output must include this entry and both licence tex
 | MediaPipe Tasks Vision 1.3.0 (`@mediapipe/tasks-vision`, JS + wasm) | Apache-2.0 | npm dependency of analysis-web; wasm served same-origin under `/models/mediapipe/wasm-1.3.0/` |
 | SFace face recognition, OpenCV Zoo `face_recognition_sface_2021dec` fp32 ONNX (HF `opencv/face_recognition_sface` @ `3d70824`, = opencv_zoo @ `eb9f4f2`) | Apache-2.0 ([LICENSE](https://github.com/opencv/opencv_zoo/blob/eb9f4f2d4b79b58e5513b5d25d5f0243a8357bf4/models/face_recognition_sface/LICENSE)); training-data provenance (MS-Celeb-1M-derived) noted in `ml/models.md` for the public-launch review | `/models/sface/face_recognition_sface_2021dec.onnx.part0..1` (24 MiB parts), same-origin, not committed |
 
-The app's "About / Licences" output must list the models (incl. SFace), the head and MediaPipe (with its NOTICE) (app task).
+The shipped licence file (below) lists the models (incl. SFace), the head and MediaPipe (with its NOTICE).
+
+## Full texts shipped with the app
+
+`apps/web/build/thirdPartyLicenses.ts` emits `/licenses/third-party.txt` (every runtime npm package, transitively, plus the texts below), `/licenses/mediapipe-NOTICE.txt` and `/licenses/onnxruntime-ThirdPartyNotices.txt`. `third-party.txt` starts with the GeoNames, libheif (sources), music and NOTICE references; the About screen shows one line: a link to it and the GeoNames attribution. Texts the packages do not ship are kept in `licenses/`: `MIT-openai-clip.txt`, `MIT-laion-aesthetic.txt`, `MIT-onnxruntime.txt`, `onnxruntime-ThirdPartyNotices.txt` (tag v1.31.1), `Apache-2.0.txt` (OpenCV Zoo SFace `LICENSE`), downloaded verbatim 2026-12-17.
+
+## Music (`apps/web/public/music`)
+
+Four FreePD recordings and eight HoliznaCC0 tracks (Free Music Archive), CC0-1.0, from Clipwright Music v2; sources and SHA-256 per track in `apps/web/src/review/musicCatalog.json` and `fmaCatalog.json`.
 
 ## Own-work media samples
 

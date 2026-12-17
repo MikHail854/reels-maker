@@ -161,74 +161,56 @@ export function hist64(img: RgbaImage): Float32Array {
   return Float32Array.from(counts, (c) => c / n);
 }
 
-/** Half-open pixel rectangle `[x0, x1) × [y0, y1)`. */
-type PixelRect = {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-};
+function variance(sum: number, squares: number, count: number): number {
+  if (count < 2) return 0;
+  const mean = sum / count;
+  return Math.max(0, squares / count - mean * mean);
+}
 
 /**
- * Population variance of the 4-neighbour Laplacian over the pixels of `rect` whose 4 neighbours
- * are inside the image; `null` when fewer than `minPixels` such pixels exist.
+ * Compute each interior Laplacian once. Visit pixels in row order to preserve floating-point
+ * accumulation order for both the full image and each tile. Last tiles take the remainder.
  */
-function laplacianVarianceIn(
-  y: Float32Array,
-  w: number,
-  h: number,
-  rect: PixelRect,
-  minPixels: number,
-): number | null {
+function sharpnessStats(y: Float32Array, w: number, h: number) {
+  const grid = SHARPNESS_TILE_GRID;
+  const tileWidth = Math.floor(w / grid);
+  const tileHeight = Math.floor(h / grid);
   let sum = 0;
-  let sum2 = 0;
-  let n = 0;
-  for (let row = Math.max(1, rect.y0); row < Math.min(h - 1, rect.y1); row++) {
-    for (let x = Math.max(1, rect.x0); x < Math.min(w - 1, rect.x1); x++) {
-      const p = row * w + x;
-      const lap =
-        (y[p - 1] ?? 0) + (y[p + 1] ?? 0) + (y[p - w] ?? 0) + (y[p + w] ?? 0) - 4 * (y[p] ?? 0);
-      sum += lap;
-      sum2 += lap * lap;
-      n++;
-    }
-  }
-  if (n === 0 || n < minPixels) return null;
-  const mean = sum / n;
-  return Math.max(0, sum2 / n - mean * mean);
-}
-
-/** Population variance of the 4-neighbour Laplacian over interior pixels; 0 below 3×3. */
-function laplacianVariance(y: Float32Array, w: number, h: number): number {
-  return laplacianVarianceIn(y, w, h, { x0: 0, y0: 0, x1: w, y1: h }, 1) ?? 0;
-}
-
-/** Start of tile `i` of `n` equal tiles over `size` px; the last tile takes the remainder. */
-function tileStart(i: number, size: number, n: number): number {
-  return i * Math.floor(size / n);
-}
-
-/**
- * Max tile Laplacian variance (prd 3.15.1): {@link SHARPNESS_TILE_GRID}² tiles of
- * `floor(size / grid)` px (last row/column take the remainder); per tile the variance over its
- * image-interior pixels, tiles with < 2 such pixels skipped; 0 when every tile is skipped.
- */
-function laplacianTileMax(y: Float32Array, w: number, h: number): number {
-  const g = SHARPNESS_TILE_GRID;
+  let squares = 0;
   let max = 0;
-  for (let ty = 0; ty < g; ty++) {
-    for (let tx = 0; tx < g; tx++) {
-      const rect = {
-        x0: tileStart(tx, w, g),
-        y0: tileStart(ty, h, g),
-        x1: tx === g - 1 ? w : tileStart(tx + 1, w, g),
-        y1: ty === g - 1 ? h : tileStart(ty + 1, h, g),
-      };
-      const v = laplacianVarianceIn(y, w, h, rect, 2);
-      if (v !== null && v > max) max = v;
+  const tiles = Array.from({ length: grid }, () => ({ sum: 0, squares: 0, count: 0 }));
+  for (let ty = 0; ty < grid; ty++) {
+    const top = Math.max(1, ty * tileHeight);
+    const bottom = ty === grid - 1 ? h - 1 : Math.min(h - 1, (ty + 1) * tileHeight);
+    for (let row = top; row < bottom; row++) {
+      for (let tx = 0; tx < grid; tx++) {
+        const left = Math.max(1, tx * tileWidth);
+        const right = tx === grid - 1 ? w - 1 : Math.min(w - 1, (tx + 1) * tileWidth);
+        if (left >= right) continue;
+        const tile = tiles[tx]!;
+        let local = tile.sum;
+        let localSquares = tile.squares;
+        for (let x = left; x < right; x++) {
+          const p = row * w + x;
+          const lap = y[p - 1]! + y[p + 1]! + y[p - w]! + y[p + w]! - 4 * y[p]!;
+          const square = lap * lap;
+          sum += lap;
+          squares += square;
+          local += lap;
+          localSquares += square;
+        }
+        tile.sum = local;
+        tile.squares = localSquares;
+        tile.count += right - left;
+      }
+    }
+    for (const tile of tiles) {
+      max = Math.max(max, variance(tile.sum, tile.squares, tile.count));
+      tile.sum = tile.squares = tile.count = 0;
     }
   }
-  return max;
+  const count = Math.max(0, w - 2) * Math.max(0, h - 2);
+  return { sharpness: variance(sum, squares, count), sharpnessTileMax: max };
 }
 
 /**
@@ -239,7 +221,7 @@ function laplacianTileMax(y: Float32Array, w: number, h: number): number {
  */
 export function sharpness(img: RgbaImage): number {
   assertRgba(img);
-  return laplacianVariance(lumaPlane(img), img.width, img.height);
+  return sharpnessStats(lumaPlane(img), img.width, img.height).sharpness;
 }
 
 /**
@@ -251,14 +233,15 @@ export function sharpness(img: RgbaImage): number {
  */
 export function sharpnessTileMax(img: RgbaImage): number {
   assertRgba(img);
-  return laplacianTileMax(lumaPlane(img), img.width, img.height);
+  return sharpnessStats(lumaPlane(img), img.width, img.height).sharpnessTileMax;
 }
 
 /** Exposure from a luma plane (0..255), prd 3.5. */
 function exposureOf(y: Float32Array): number {
   let sum = 0;
   let clipped = 0;
-  for (const l of y) {
+  for (let i = 0; i < y.length; i++) {
+    const l = y[i]!;
     sum += l;
     if (l <= CLIP_LOW_LUMA || l >= CLIP_HIGH_LUMA) clipped++;
   }
@@ -381,8 +364,7 @@ export function tier2Metrics(img: RgbaImage): Tier2Metrics {
   assertRgba(img);
   const y = lumaPlane(img);
   return {
-    sharpness: laplacianVariance(y, img.width, img.height),
-    sharpnessTileMax: laplacianTileMax(y, img.width, img.height),
+    ...sharpnessStats(y, img.width, img.height),
     exposure: exposureOf(y),
     colorfulness: colorfulnessOf(img.data, img.width * img.height),
     tone: toneOf(img.data, img.width * img.height),

@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { clampView, FIT_VIEW, fitBox, maxZoom, screenDecodeSize, swipeStep, zoomAt } from './zoom';
+import {
+  centredOffset,
+  clampView,
+  FIT_VIEW,
+  fitBox,
+  maxZoom,
+  pixelBox,
+  screenDecodeSize,
+  swipeStep,
+  zoomAt,
+} from './zoom';
 
 const STAGE = { width: 400, height: 800 };
 
@@ -13,6 +23,39 @@ describe('fitBox', () => {
 
   it('does not enlarge a photo smaller than the stage', () => {
     expect(fitBox(200, 100, STAGE)).toEqual({ width: 200, height: 100 });
+  });
+});
+
+describe('pixelBox', () => {
+  it('rounds a fractional size to whole device pixels', () => {
+    expect(pixelBox({ width: 708.75, height: 945 }, null, 1)).toEqual({ width: 709, height: 945 });
+    expect(pixelBox({ width: 675, height: 900 }, null, 1.5).width * 1.5).toBeCloseTo(1013, 6);
+  });
+
+  it('takes the size of the bitmap when it differs only by rounding', () => {
+    const box = pixelBox({ width: 708.75, height: 945 }, { width: 708, height: 945 }, 1);
+
+    expect(box).toEqual({ width: 708, height: 945 });
+  });
+
+  it('takes the size of the bitmap when the browser rounded the derived side up', () => {
+    const box = pixelBox({ width: 457.5, height: 610 }, { width: 573, height: 763 }, 1.25);
+
+    expect(box.width * 1.25).toBeCloseTo(573, 6);
+    expect(box.height * 1.25).toBeCloseTo(763, 6);
+  });
+
+  it('ignores a bitmap decoded for another size', () => {
+    const box = pixelBox({ width: 708.75, height: 945 }, { width: 300, height: 400 }, 1);
+
+    expect(box).toEqual({ width: 709, height: 945 });
+  });
+});
+
+describe('centredOffset', () => {
+  it('centres on a whole device pixel', () => {
+    expect(centredOffset(1905, 709, 1)).toBe(598);
+    expect(centredOffset(1440, 675.2, 1.25) * 1.25).toBeCloseTo(478, 6);
   });
 });
 

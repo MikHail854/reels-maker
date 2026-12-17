@@ -60,6 +60,18 @@ afterEach(() => {
 });
 
 describe('decodeHeifWithWebCodecs', () => {
+  it('reads a contiguous 48-tile grid in one payload request', async () => {
+    const file = redGrid(6, 8);
+    const meta = await readHeifMeta(file);
+    const slice = vi.spyOn(file, 'slice');
+    const fake = fakeVideoDecoder({ colors: ['R'] });
+    const bitmap = await decodeHeifWithWebCodecs(file, meta, 512, { Decoder: fake.Decoder });
+    bitmap.close();
+    expect(slice).toHaveBeenCalledTimes(1);
+    expect(fake.frames).toHaveLength(48);
+    expectReleased(fake);
+  });
+
   it('composes the tiles and applies irot then imir when the grid is transformed', async () => {
     // prd 3.2.4 (WebCodecs HEVC tiles) + prd 2.2 (HEIF transforms applied once)
     const fake = fakeVideoDecoder();
@@ -88,6 +100,55 @@ describe('decodeHeifWithWebCodecs', () => {
 
     expect(bitmap.width).toBe(100);
     expect(opaqueRed.every(Boolean)).toBe(true);
+    bitmap.close();
+  });
+
+  it('averages fine detail instead of skipping it when quality is high', async () => {
+    // prd 3.11.5: 1 px white lines every 4 px, shown at 1/4 size, are an even grey, not black
+    const fake = fakeVideoDecoder({
+      paint: (ctx, sizePx) => {
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, sizePx, sizePx);
+        ctx.fillStyle = '#fff';
+        for (let x = 0; x < sizePx; x += 4) ctx.fillRect(x, 0, 1, sizePx);
+      },
+    });
+
+    const bitmap = await decode(redGrid(4, 4), fake, { quality: 'high' }, 64);
+    const ctx = new OffscreenCanvas(64, 64).getContext('2d');
+    ctx?.drawImage(bitmap, 0, 0);
+    const row = ctx?.getImageData(0, 32, 64, 1).data ?? new Uint8ClampedArray();
+    const greys = Array.from({ length: 64 }, (_, x) => row[x * 4] ?? 0);
+
+    expect([bitmap.width, bitmap.height]).toEqual([64, 64]);
+    expect(Math.min(...greys)).toBeGreaterThan(58); // 255 / 4 ≈ 64
+    expect(Math.max(...greys)).toBeLessThan(70);
+    expectReleased(fake);
+    bitmap.close();
+  });
+
+  it('fills the whole odd-sized image when quality is high and the axes round differently', async () => {
+    const fake = fakeVideoDecoder({ colors: ['R'] });
+
+    const bitmap = await decode(redGrid(3, 5), fake, { quality: 'high' }, 77); // 77 × 46.2
+    const ctx = new OffscreenCanvas(77, 46).getContext('2d');
+    ctx?.drawImage(bitmap, 0, 0);
+    const data = ctx?.getImageData(0, 0, 77, 46).data ?? new Uint8ClampedArray();
+    const opaque = Array.from({ length: 77 * 46 }, (_, i) => data[i * 4 + 3] === 255);
+
+    expect([bitmap.width, bitmap.height]).toEqual([77, 46]);
+    expect(opaque.every(Boolean)).toBe(true);
+    bitmap.close();
+  });
+
+  it('keeps the orientation and size when quality is high and the scale is fractional', async () => {
+    const fake = fakeVideoDecoder();
+
+    const bitmap = await decode(quadGrid([...IROT_IMIR]), fake, { quality: 'high' }, 50);
+
+    expect([bitmap.width, bitmap.height]).toEqual([50, 50]);
+    expect(quadrants(bitmap)).toEqual(['W', 'G', 'B', 'R']);
+    expectReleased(fake);
     bitmap.close();
   });
 

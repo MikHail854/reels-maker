@@ -112,7 +112,7 @@ function visibleGroups(
 /**
  * «Добавить фото» picker (prd 3.19.3): tabs «Запасные» (default) / «Все фото поездки», 60 lazy
  * thumbnails per page with «Показать ещё», «Добавить» under each thumbnail (the picker stays open),
- * a tap opens the full-screen preview over the tab's list; header counter «N из 20». Esc closes;
+ * a tap opens the full-screen preview over the tab's list; header counter «N из 20». Esc or a click on the backdrop closes;
  * focus is trapped and restored.
  */
 export function AddPhotosDrawer({
@@ -203,7 +203,13 @@ export function AddPhotosDrawer({
   );
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center">
+    <div
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center"
+      onMouseDown={(event) => {
+        // Only the dimmed backdrop itself, not the panel or a preview opened from it.
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div
         ref={ref}
         role="dialog"

@@ -21,6 +21,7 @@ import { promisify } from 'node:util';
 
 import { type CDPSession, expect, type Page, test } from '@playwright/test';
 
+import type { DebugTarget } from '../src/debug/debugMode';
 import { withoutDirectoryPicker } from './fixtures/app';
 
 const TRIP_DIR = process.env['PERF_TRIP_DIR'] ?? '';
@@ -171,6 +172,22 @@ test.describe('performance (prd §5)', () => {
     context,
     browser,
   }, testInfo) => {
+    if (process.env['PERF_ANALYSIS_ONLY'] === '1') {
+      await withoutDirectoryPicker(page);
+      await page.goto('/?debug=1');
+      const elapsedMs = await pickFolderAndRun(page);
+      await expect(page.getByTestId('error-blocking')).toHaveCount(0);
+      const timings = await page.evaluate(
+        () => (window as Window & DebugTarget).__tripPackDebug?.()?.timings,
+      );
+      expect(timings).toBeDefined();
+      console.log(JSON.stringify({ elapsedMs, timings }));
+      await testInfo.attach('analysis-timings.json', {
+        body: JSON.stringify({ elapsedMs, timings }, null, 2),
+        contentType: 'application/json',
+      });
+      return;
+    }
     const cdp = await context.newCDPSession(page);
     await cdp.send('Performance.enable');
     await withoutDirectoryPicker(page); // no native folder dialog in the run

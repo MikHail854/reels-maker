@@ -14,16 +14,21 @@
  */
 import { isAppError } from '@trip-pack/core';
 
-import { type Semaphore, throwIfAborted } from './async';
-import { THUMB_ASPECT_TOLERANCE, THUMB_MIN_LONG_SIDE_PX } from './decodeConstants';
+import { guard, type Semaphore, throwIfAborted } from './async';
+import {
+  RASTER_DECODE_TIMEOUT_MS,
+  THUMB_ASPECT_TOLERANCE,
+  THUMB_MIN_LONG_SIDE_PX,
+} from './decodeConstants';
 import { type HeifMeta, readHeifMeta, thumbnailItems } from './heifMeta';
 import { heicSampleBlob } from './heicSample';
 import { heifDisplaySize } from './heifSize';
-import { decodeHeifWithWebCodecs } from './heifWebCodecs';
+import { decodeHeifWithWebCodecs, type DownscaleQuality } from './heifWebCodecs';
 import type { VideoDecoderClass } from './hevcDecode';
-import { assertNotForeignIsoBmff } from './imageSize';
+import { readCheckedHeifMeta } from './imageSize';
 import { LibheifPool, type LibheifPoolOptions } from './libheifPool';
 import { context2d, downscaleFactor, scaledSize } from './orientation';
+import { largeDecodeSlot } from './pixelLimit';
 
 /** `createImageBitmap(source, options)` (the overload used by the native path). */
 export type CreateBitmap = (
@@ -57,6 +62,8 @@ export type HeicCallOptions = {
   readonly signal?: AbortSignal | undefined;
   /** Parsed `meta` of the file (parse once per file and pass it along). */
   readonly meta?: HeifMeta | undefined;
+  /** Downscale filter of `decode` (native and WebCodecs paths; libheif never aliases). */
+  readonly quality?: DownscaleQuality | undefined;
 };
 
 /** Decoded primary image with the path that produced it. */
@@ -124,6 +131,7 @@ async function decodeNative(
   file: Blob,
   meta: HeifMeta,
   longSidePx: number,
+  quality: DownscaleQuality = 'fast',
 ): Promise<ImageBitmap> {
   const size = heifDisplaySize(meta);
   const target = scaledSize(
@@ -132,11 +140,15 @@ async function decodeNative(
     downscaleFactor(size.widthPx, size.heightPx, longSidePx),
   );
   // The browser applies the HEIF transforms; resize refers to the upright output (T2).
-  return create(file, {
+  const decoding = create(file, {
     resizeWidth: target.widthPx,
     resizeHeight: target.heightPx,
-    resizeQuality: 'medium',
+    resizeQuality: quality === 'high' ? 'high' : 'medium',
     imageOrientation: 'from-image',
+  });
+  return guard(decoding, {
+    timeoutMs: RASTER_DECODE_TIMEOUT_MS, // prd 3.26.3; then libheif is tried
+    disposeLate: (bitmap) => bitmap.close(),
   });
 }
 
@@ -176,8 +188,7 @@ export function createHeicDecoder(options: HeicDecoderOptions): HeicDecoder {
 
   const metaOf = async (file: Blob, call: HeicCallOptions): Promise<HeifMeta> => {
     if (call.meta) return call.meta;
-    await assertNotForeignIsoBmff(file); // AVIF named .heic → E_DECODE_FAILED
-    return readHeifMeta(file);
+    return readCheckedHeifMeta(file);
   };
 
   /** Runs a fast path; any failure except cancel falls through to libheif (T2 review). */
@@ -198,26 +209,32 @@ export function createHeicDecoder(options: HeicDecoderOptions): HeicDecoder {
     async decode(file, longSidePx, call = {}) {
       throwIfAborted(call.signal);
       const meta = await metaOf(file, call);
-      if (options.heicNative) {
-        const bitmap = await attempt(
-          () => decodeNative(create, file, meta, longSidePx),
-          call.signal,
-        );
-        if (bitmap) return { bitmap, path: 'native' };
-      } else if (await useWebCodecs()) {
-        const bitmap = await attempt(
-          () =>
-            decodeHeifWithWebCodecs(file, meta, longSidePx, {
-              ...codecOptions,
-              signal: call.signal,
-              timeoutMs: options.webCodecsTimeoutMs,
-            }),
-          call.signal,
-        );
-        if (bitmap) return { bitmap, path: 'webcodecs' };
+      const release = await largeDecodeSlot(heifDisplaySize(meta), call.signal); // prd 3.26.1
+      try {
+        if (options.heicNative) {
+          const bitmap = await attempt(
+            () => decodeNative(create, file, meta, longSidePx, call.quality),
+            call.signal,
+          );
+          if (bitmap) return { bitmap, path: 'native' };
+        } else if (await useWebCodecs()) {
+          const bitmap = await attempt(
+            () =>
+              decodeHeifWithWebCodecs(file, meta, longSidePx, {
+                ...codecOptions,
+                signal: call.signal,
+                quality: call.quality,
+                timeoutMs: options.webCodecsTimeoutMs,
+              }),
+            call.signal,
+          );
+          if (bitmap) return { bitmap, path: 'webcodecs' };
+        }
+        throwIfAborted(call.signal);
+        return { bitmap: await pool.decode(file, null, longSidePx, call.signal), path: 'libheif' };
+      } finally {
+        release();
       }
-      throwIfAborted(call.signal);
-      return { bitmap: await pool.decode(file, null, longSidePx, call.signal), path: 'libheif' };
     },
 
     async decodeThumbnail(file, maxLongSidePx, call = {}) {

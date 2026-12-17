@@ -809,6 +809,42 @@ From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the
 - EDIT: `apps/web/e2e/*.spec.ts` — per-carousel download on desktop Chromium (`showDirectoryPicker` present) → `<NN title>.zip`; progress bar visible; save-all both buttons
 **Done when:** prd 3.24.2–3.24.3 and the download part of 3.24.5; lint/typecheck/test/e2e green.
 
+## Task 75: analysis-web — decode worker
+**Status:** DONE (code review APPROVED iter 1 + follow-ups; test review APPROVED iter 2)
+**Depends on:** none
+**Files:**
+- NEW: `packages/analysis-web/src/decode.worker.ts` — Comlink expose of the decode API
+- NEW: `packages/analysis-web/src/decodeWorkerMain.ts` — worker-side API over `createAnalysisDecoder` (callId, abort, stats snapshots, pending `decodePrimary`)
+- NEW: `packages/analysis-web/src/decodeClient.ts` — `createWorkerAnalysisDecoder` implementing `AnalysisDecoder`
+- EDIT: `packages/analysis-web/src/analysisServices.ts` — use the worker client, fall back to the in-thread decoder
+- EDIT: `packages/analysis-web/src/index.ts` — exports if needed
+- NEW: `packages/analysis-web/test/decodeClient.browser.test.ts` (or `.test.ts` per package config) — parity, abort, dispose, fallback
+**Done when:** prd 3.25.1 (1–5) and its acceptance tests; lint/typecheck/test green for analysis-web and apps/web.
+
+## Task 76: media-web — video poster from the key frame
+**Status:** DONE (code review APPROVED iter 1 + follow-ups; test review APPROVED iter 2)
+**Depends on:** none
+**Files:**
+- EDIT: `packages/media-web/src/videoPoster.ts` — key packet ≤ 10 % → decode that frame; no key packet → first frame
+- EDIT: `packages/media-web/test/videoPoster.test.ts` — poster timestamp = key frame ≤ 10 % (prd 3.25.2)
+**Done when:** prd 3.25.2; media-web lint/typecheck/test green.
+
+## Task 77: web — main-thread long tasks in the performance report
+**Status:** DONE (code review APPROVED iter 1 + follow-ups; test review APPROVED iter 2)
+**Depends on:** none
+**Files:**
+- NEW: `apps/web/src/pipeline/mainThreadLoad.ts` (+ test) — longtask observer
+- EDIT: `apps/web/src/pipeline/runTrip.ts`, `performanceReport.ts` (+ test) — wire + show; reword the probe line
+- EDIT: `apps/web/src/app/i18n/ru.ts` — strings of 3.25.3
+**Done when:** prd 3.25.3; apps/web lint/typecheck/test green.
+
+## Task 78: perf — re-measure on the Astana trip
+**Status:** DONE (headless 61.9 → 57.1 s, headed 66.7 → 60.0 s like-for-like; 25 % target vs 125.9 s met only nominally — see docs/perf.md)
+**Depends on:** Task 75, Task 76, Task 77
+**Files:**
+- EDIT: `docs/perf.md` — before/after table (analysis time, HEVC queue, long tasks)
+**Done when:** perf.spec run recorded; target of prd 3.25.5 checked (met or deviation explained).
+
 ---
 
 ## Summary
@@ -888,4 +924,9 @@ From T71 reviews — browser test: strip «×»/drag/Alt+arrows absent while the
 | 72 | web: edit history in the store | MVP-1.9 | 45 | DONE | 100% |
 | 74 | web: browser downloads + progress | MVP-1.9 | 45 | DONE | 100% |
 | 73 | web: undo/redo controls + shortcuts | MVP-1.9 | 46 | DONE | 100% |
+| 75 | analysis-web: decode worker | MVP-1.10 | 47 | DONE | 100% |
+| 76 | media-web: key-frame poster | MVP-1.10 | 47 | DONE | 100% |
+| 77 | web: main-thread long tasks | MVP-1.10 | 47 | DONE | 100% |
+| 78 | perf: re-measure (Astana) | MVP-1.10 | 48 | DONE | 100% |
+| 79 | hardening: hostile files, headers, CI | MVP-1.11 | 49 | IN_REVIEW | 90% |
 | | **TOTAL** | | | | **88%** |

@@ -29,16 +29,20 @@ type Editable = { readonly carousel: Carousel | null; readonly alternates: Reado
 
 /** The carousel and alternates of a chapter id or `SUMMARY_KEY`; null when it does not exist. */
 export function editableOf(
-  plan: Pick<TripPlan, 'chapters' | 'summary'>,
+  plan: Pick<TripPlan, 'chapters' | 'trips' | 'summary'>,
   key: CarouselKey,
 ): Editable | null {
   if (key === SUMMARY_KEY) return plan.summary;
-  return plan.chapters.find((c) => c.id === key) ?? null;
+  return (
+    plan.trips?.find((t) => t.key === key)?.summary ??
+    plan.chapters.find((c) => c.id === key) ??
+    null
+  );
 }
 
 /** Item ids of a list in display order; empty when the list no longer exists. */
 export function listOf(
-  plan: Pick<TripPlan, 'chapters' | 'summary' | 'suspects'>,
+  plan: Pick<TripPlan, 'chapters' | 'trips' | 'summary' | 'suspects'>,
   source: PlanSource,
 ): ReadonlyArray<string> {
   if (source.kind === 'slides') {

@@ -15,6 +15,8 @@ export type FakeDecoderSpec = {
   /** Colour class of the frame for chunk `index` (default: R, G, B, W, …). */
   readonly colors?: ReadonlyArray<string>;
   readonly frameSizePx?: number;
+  /** Draws over the solid colour of every frame (fine detail for downscale tests). */
+  readonly paint?: (ctx: OffscreenCanvasRenderingContext2D, sizePx: number) => void;
   /**
    * `'error'`: report a decode error; `'hang'`: never output and never flush;
    * `'stallThenError'`: queue grows without dequeue, then the decoder reports an error once 5
@@ -95,6 +97,7 @@ export function fakeVideoDecoder(spec: FakeDecoderSpec = {}): FakeDecoder {
           if (!ctx) throw new Error('2d context unavailable');
           ctx.fillStyle = CSS[colors[chunk.timestamp % colors.length] ?? 'R'] ?? '#000';
           ctx.fillRect(0, 0, size, size);
+          spec.paint?.(ctx, size);
           const frame = new VideoFrame(canvas, { timestamp: chunk.timestamp });
           frames.push(frame);
           this.init.output(frame);

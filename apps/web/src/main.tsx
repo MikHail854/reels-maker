@@ -1,10 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { App } from './App';
 import { appStore } from './app/store';
 import { browserThemeEnv, initTheme } from './app/theme';
 import { type DebugTarget, installDebugHook } from './debug/debugMode';
+import { Root } from './Root';
 import './index.css';
 
 const rootElement = document.getElementById('root');
@@ -22,6 +22,6 @@ installDebugHook(window as DebugTarget, window.location.search, () => appStore.g
 // Errors caught by the screen boundary are logged once, with an id, by the store (prd §4).
 createRoot(rootElement, { onCaughtError: () => undefined }).render(
   <StrictMode>
-    <App />
+    <Root />
   </StrictMode>,
 );

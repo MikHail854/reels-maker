@@ -194,7 +194,13 @@ export function publicationOrder(
   startWall: ChapterStartWall,
 ): ReadonlyArray<PublicationEntry> {
   const { groups } = reviewGroups(plan, overrides, startWall);
-  const shown = groups.flatMap((g) => g.carouselKeys.map((key) => ({ key, groupKey: g.key })));
+  const shown = groups.flatMap((g) => {
+    const trip = plan.trips?.find((t) => t.summary && g.chapterIds.includes(t.chapterIds[0]!));
+    return [
+      ...(trip ? [{ key: trip.key, groupKey: trip.key }] : []),
+      ...g.carouselKeys.map((key) => ({ key, groupKey: g.key })),
+    ];
+  });
   const count = shown.filter((s) => !isExcluded(overrides, s.key)).length;
   const width = Math.max(PUBLICATION_NUMBER_MIN_WIDTH, String(count).length);
   const entries: PublicationEntry[] = [];
@@ -213,7 +219,12 @@ export function publicationOrder(
     const excluded = isExcluded(overrides, key);
     if (!excluded) n += 1;
     const number = excluded ? null : String(n).padStart(width, '0');
-    entries.push({ key, chapterId: key, number, groupKey });
+    entries.push({
+      key,
+      chapterId: plan.trips?.some((t) => t.key === key) ? null : key,
+      number,
+      groupKey,
+    });
   }
   return entries;
 }

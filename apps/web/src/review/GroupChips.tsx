@@ -35,7 +35,10 @@ export function GroupChips({ entries, selectedKey, onSelect }: GroupNavProps) {
                 data-key={entry.key}
                 data-count={entry.rows.length}
               >
-                <span>{entryNavText(entry)}</span>
+                <span>
+                  {entry.tripHeading && entry.tripHeading + ' · '}
+                  {entryNavText(entry)}
+                </span>
                 <span className={`text-xs tabular-nums ${on ? '' : 'text-muted'}`}>
                   {entry.rows.length}
                 </span>

@@ -31,11 +31,27 @@ export async function pickFiles(page: Page, files: ReadonlyArray<string>): Promi
   );
 }
 
-/** Picks `files`, starts the run and waits for the review screen. */
-export async function runToReview(page: Page, files: ReadonlyArray<string>): Promise<void> {
+/** Picks `files`, starts the run and waits for the review screen, opened on all carousels. */
+export async function runToAllCarousels(page: Page, files: ReadonlyArray<string>): Promise<void> {
   await pickFiles(page, files);
   await page.getByTestId('start').click();
   await expect(page.getByTestId('screen-review')).toBeVisible({ timeout: RUN_TIMEOUT_MS });
+}
+
+/** Opens the first day group from the sidebar (desktop) or the chips (phones). */
+export async function openFirstDay(page: Page): Promise<void> {
+  await page
+    .locator('[data-testid="group-nav"]:visible, [data-testid="group-chip"]:visible')
+    .and(page.locator('[data-key^="day:"]'))
+    .first()
+    .click();
+  await expect(page.getByTestId('group-view')).toHaveCount(1);
+}
+
+/** {@link runToAllCarousels}, then the first day group (most specs edit one group's rows). */
+export async function runToReview(page: Page, files: ReadonlyArray<string>): Promise<void> {
+  await runToAllCarousels(page, files);
+  await openFirstDay(page);
 }
 
 /**

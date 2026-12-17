@@ -1,0 +1,50 @@
+﻿[
+    {
+        "id":  "freepd-emotional-blockbuster-2",
+        "title":  "Emotional Blockbuster 2",
+        "bpm":  95.7,
+        "mood":  "cinematic-pulse",
+        "author":  "FreePD (Kevin MacLeod and contributors)",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://web.archive.org/web/20241231185827/https://freepd.com/epic.php",
+        "sha256":  "c852ba17efb6ea4967b60b533fac93770362c369ca9811c50f146cf855350f0d",
+        "file":  "freepd-emotional-blockbuster-2.mp3",
+        "start":  20.294
+    },
+    {
+        "id":  "freepd-pond",
+        "title":  "Pond",
+        "bpm":  117.5,
+        "mood":  "minimal-tech",
+        "author":  "FreePD (Kevin MacLeod and contributors)",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://web.archive.org/web/20241231185827/https://freepd.com/romantic.php",
+        "sha256":  "68bf0d67ca7c3304bfecad346547dda5a5d95c7d2f5631d6e4e8bd3d3b87fb8c",
+        "file":  "freepd-pond.mp3",
+        "start":  16.393
+    },
+    {
+        "id":  "freepd-aquarium",
+        "title":  "Aquarium",
+        "bpm":  136.0,
+        "mood":  "minimal-tech",
+        "author":  "FreePD (Kevin MacLeod and contributors)",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://web.archive.org/web/20241231185827/https://freepd.com/misc.php",
+        "sha256":  "1f52f8d577c4ff6cc56c9acef25793c1d15c614dd2625f48772a9f4f63e8583d",
+        "file":  "freepd-aquarium.mp3",
+        "start":  14.698
+    },
+    {
+        "id":  "freepd-ice-and-snow",
+        "title":  "Ice and Snow",
+        "bpm":  152.0,
+        "mood":  "cinematic-pulse",
+        "author":  "FreePD (Kevin MacLeod and contributors)",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://web.archive.org/web/20241231185827/https://freepd.com/scoring.php",
+        "sha256":  "61e8c88cff9d24eb03ffa8ab55adfefcaaf3f4e2dabf3dec6816d315f49aa99a",
+        "file":  "freepd-ice-and-snow.mp3",
+        "start":  20.573
+    }
+]

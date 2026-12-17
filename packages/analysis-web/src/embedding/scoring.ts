@@ -70,7 +70,9 @@ export function l2Normalize(v: ArrayLike<number>): Float32Array {
   let s = 0;
   for (let i = 0; i < v.length; i++) s += (v[i] ?? 0) ** 2;
   const inv = s > 0 ? 1 / Math.sqrt(s) : 0;
-  return Float32Array.from({ length: v.length }, (_, i) => (v[i] ?? 0) * inv);
+  const normalized = new Float32Array(v.length);
+  for (let i = 0; i < v.length; i++) normalized[i] = (v[i] ?? 0) * inv;
+  return normalized;
 }
 
 function softmax(logits: readonly number[]): number[] {
@@ -144,12 +146,21 @@ export function aestheticScore(embedding: Float32Array, head: AestheticHead): nu
  */
 export function aestheticPromptScore(embedding: Float32Array, set: AestheticPromptSet): number {
   const count = set.goodCount + set.badCount;
-  const probs = softmax(
-    Array.from(
-      { length: count },
-      (_, i) => set.logitScale * dot(embedding, set.vectors, i * set.dim, set.dim),
-    ),
-  );
-  const good = probs.slice(0, set.goodCount).reduce((a, b) => a + b, 0);
+  // Reuse logits for exponentials. Keep the original softmax reduction order.
+  const logits = new Float64Array(count);
+  let max = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const score = set.logitScale * dot(embedding, set.vectors, i * set.dim, set.dim);
+    logits[i] = score;
+    max = Math.max(max, score);
+  }
+  let sum = 0;
+  for (let i = 0; i < count; i++) {
+    const exp = Math.exp(logits[i]! - max);
+    logits[i] = exp;
+    sum += exp;
+  }
+  let good = 0;
+  for (let i = 0; i < set.goodCount; i++) good += logits[i]! / sum;
   return Math.min(1, Math.max(0, good));
 }

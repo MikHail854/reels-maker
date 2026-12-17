@@ -18,6 +18,11 @@ const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[
 
 // prd 2.4: chapter titles become folder names on Windows/macOS/Linux file systems
 describe('sanitizeName', () => {
+  it('replaces bidi controls that could disguise a file extension', () => {
+    // prd 3.26.5
+    expect(sanitizeName('trip\u202egpj.exe\u2066')).toBe('trip_gpj.exe_');
+  });
+
   it('keeps Cyrillic letters and spaces when the title is already valid', () => {
     expect(sanitizeName('Рим, 12–14 мая')).toBe('Рим, 12–14 мая');
   });

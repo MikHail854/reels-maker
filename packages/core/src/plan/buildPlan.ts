@@ -25,7 +25,7 @@ import {
   summaryAlternates,
   summaryTitle,
 } from '../carousel/summary';
-import { COVER_OPTIONS_MAX } from '../constants';
+import { SUMMARY_ALTERNATES_MAX, COVER_OPTIONS_MAX } from '../constants';
 import { findNearDuplicates, type NearDuplicate } from '../dedupe/nearDup';
 import { compareCaptureOrder } from '../ingest/limit';
 import { classifyJunk } from '../junk/junkRules';
@@ -39,8 +39,9 @@ import { aestheticRankNorm } from '../quality/aesthetic';
 import { faceTerm, QUALITY_NO_METRICS, qualityScore } from '../quality/quality';
 import { analyzeIdentities, type TripIdentities } from '../quality/identity';
 import { photoKind, type SubjectKind } from '../quality/subject';
+import { isWasteScene, snapshotFactor } from '../quality/wasteScene';
 import { mulberry32, shuffle } from '../rng';
-import type { OffsetResolver } from '../time/localWall';
+import { localDayNumber, toLocalWallMs, type OffsetResolver } from '../time/localWall';
 import type { SubjectScores, ZeroShotScores } from '../types/features';
 import type { MediaItem, PhotoItem } from '../types/media';
 import {
@@ -194,7 +195,8 @@ export function photoScorer(
     const faces = f?.faces ?? null;
     const hasFace = faces !== null && faces.count > 0;
     const identity = identities?.byId.get(photo.id) ?? null;
-    const { kind, factor, facelessPeople } = photoKind(f, identity); // prd 3.15.3, 3.16.3
+    const { kind, factor: base, facelessPeople } = photoKind(f, identity);
+    const factor = base * (kind === 'people' ? 1 : snapshotFactor(f?.embedding ?? null, aesthetic)); // prd 3.15.3, 3.16.3
     return {
       quality,
       nonAestheticQuality,
@@ -322,7 +324,8 @@ function toCandidate(
   identities: TripIdentities,
 ): CarouselCandidate {
   const f = s.photo.features;
-  const { kind, factor } = photoKind(f, identities.byId.get(s.photo.id) ?? null);
+  const { kind, factor: base } = photoKind(f, identities.byId.get(s.photo.id) ?? null);
+  const factor = base * (kind === 'people' ? 1 : snapshotFactor(f?.embedding ?? null, s.aesthetic));
   return {
     id: s.photo.id,
     order,
@@ -401,7 +404,10 @@ function buildContext(
 function isGenerationCandidate(ctx: Context, id: string): boolean {
   const s = ctx.states.get(id);
   if (s === undefined || s.suspect || s.restored) return false;
-  return ctx.candidates.get(id)?.kind !== 'stranger';
+  const c = ctx.candidates.get(id);
+  return (
+    c !== undefined && c.kind !== 'stranger' && (c.kind === 'people' || !isWasteScene(c.embedding))
+  );
 }
 
 function candidatesOf(ctx: Context, ids: ReadonlyArray<string>): CarouselCandidate[] {
@@ -573,11 +579,13 @@ function suspectList(states: ReadonlyArray<PhotoState>): SuspectItem[] {
  *
  * @throws AppError `E_INTERNAL` when the result violates the plan schema (programming error)
  */
-export function buildPlan(input: BuildPlanInput): TripPlan {
+function singlePlan(input: BuildPlanInput, duplicatePhase?: (active: boolean) => void): TripPlan {
   const items = analysedItems(input);
   const photos = items.filter((i): i is PhotoItem => i.kind === 'photo');
   const states = classifyPhotos(photos, input.overrides);
+  duplicatePhase?.(true);
   const dups = markNearDuplicates(states, new Set(input.overrides.restored));
+  duplicatePhase?.(false);
   const excludedIds = new Set(states.filter((s) => s.excluded !== null).map((s) => s.photo.id));
   const kept = items.filter((i) => !excludedIds.has(i.id));
   const drafts = nameChapters(
@@ -603,5 +611,93 @@ export function buildPlan(input: BuildPlanInput): TripPlan {
     excluded: excludedList(input.preExcluded, states),
     undated: unique(input.undated),
     suspects: suspectList(states),
+  });
+}
+
+export const TRIP_GAP_DAYS = 30;
+
+/** Partition once, before estimating sharpness, aesthetic ranks and identities. */
+export function buildPlan(
+  input: BuildPlanInput,
+  duplicatePhase?: (active: boolean) => void,
+): TripPlan {
+  const items = analysedItems(input).sort(compareCaptureOrder);
+  const groups: MediaItem[][] = [];
+  let previous = -Infinity;
+  for (const item of items) {
+    const day = localDayNumber(toLocalWallMs(item, input.fallbackOffsetMin));
+    if (day - previous >= TRIP_GAP_DAYS) groups.push([]);
+    groups.at(-1)!.push(item);
+    previous = day;
+  }
+  if (groups.length < 2) return singlePlan(input, duplicatePhase);
+  const parts = groups.map((items) =>
+    singlePlan({ ...input, items, preExcluded: [], undated: [] }, duplicatePhase),
+  );
+  const chapters = parts.flatMap((p) => p.chapters);
+  const trips = parts.flatMap((p, i) => {
+    if (!p.chapters.length) return [];
+    const countries = new Map<string, number>();
+    for (const c of p.chapters)
+      if (c.place?.country)
+        countries.set(c.place.country, (countries.get(c.place.country) ?? 0) + c.itemIds.length);
+    const country = [...countries].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'Поездка';
+    const date = new Date(toLocalWallMs(groups[i]![0]!, input.fallbackOffsetMin));
+    const month =
+      'январь февраль март апрель май июнь июль август сентябрь октябрь ноябрь декабрь'.split(' ')[
+        date.getUTCMonth()
+      ];
+    const name = country + ' · ' + month + ' ' + date.getUTCFullYear();
+    const only = p.chapters.find((c) => c.carousel);
+    const summary =
+      p.summary ??
+      (only?.carousel
+        ? {
+            carousel: only.carousel,
+            alternates: only.alternates
+              .filter((id) => only.itemIds.includes(id))
+              .slice(0, SUMMARY_ALTERNATES_MAX),
+            title: name,
+          }
+        : null);
+    return [
+      {
+        key: 'trip:' + groups[i]![0]!.id,
+        name,
+        chapterIds: p.chapters.map((c) => c.id),
+        summary: summary ? { ...summary, title: 'Лучшее · ' + name } : null,
+      },
+    ];
+  });
+  const sources = trips.flatMap((t) => (t.summary ? [t.summary] : []));
+  const base = parts[0]!;
+  const ranked = Array.from({ length: base.carouselSize }, (_, i) =>
+    sources.flatMap((s) => s.carousel.slides[i] ?? []),
+  ).flat();
+  const slides = ranked.slice(0, base.carouselSize);
+  const selected = new Set(slides.map((s) => s.itemId));
+  const candidates = [...ranked.map((s) => s.itemId), ...sources.flatMap((s) => s.alternates)];
+  const summary =
+    chapters.filter((c) => c.carousel).length >= 2 && slides.length
+      ? {
+          title: 'Лучшее за всё время',
+          carousel: {
+            slides,
+            coverId: slides[0]!.itemId,
+            coverOptions: slides.slice(0, COVER_OPTIONS_MAX).map((s) => s.itemId),
+          },
+          alternates: [...new Set(candidates)]
+            .filter((id) => !selected.has(id))
+            .slice(0, SUMMARY_ALTERNATES_MAX),
+        }
+      : null;
+  return parseTripPlan({
+    ...base,
+    chapters,
+    summary,
+    ...(trips.length > 1 ? { trips } : {}),
+    excluded: [...input.preExcluded, ...parts.flatMap((p) => p.excluded)],
+    suspects: parts.flatMap((p) => p.suspects),
+    undated: unique(input.undated),
   });
 }

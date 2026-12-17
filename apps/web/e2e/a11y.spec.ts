@@ -10,7 +10,15 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page, test } from '@playwright/test';
 
-import { openEditor, pickFiles, row, rowKeys, RUN_TIMEOUT_MS, runToReview } from './fixtures/app';
+import {
+  openEditor,
+  pickFiles,
+  row,
+  rowKeys,
+  RUN_TIMEOUT_MS,
+  openFirstDay,
+  runToAllCarousels,
+} from './fixtures/app';
 import { writeSyntheticTrip } from './fixtures/syntheticTrip';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -69,6 +77,56 @@ test.describe('accessibility (axe)', () => {
     await expectAccessible(page, 'pick, dark');
   });
 
+  test('has no serious violations on the about screen in both themes', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('nav-about').click();
+    await expect(page.getByTestId('screen-about')).toBeVisible();
+
+    await useTheme(page, 'light');
+    await expectAccessible(page, 'about, light');
+    await useTheme(page, 'dark');
+    await expectAccessible(page, 'about, dark');
+  });
+
+  test('opens the legal pages from the about screen without serious violations', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.getByTestId('nav-about').click();
+    for (const [index, id] of (['privacy', 'terms'] as const).entries()) {
+      await page.getByTestId('page-links').getByRole('link').nth(index).click();
+      await expect(page.getByTestId(`legal-${id}`)).toBeVisible();
+
+      await useTheme(page, 'light');
+      await expectAccessible(page, `${id}, light`);
+      await useTheme(page, 'dark');
+      await expectAccessible(page, `${id}, dark`);
+    }
+  });
+
+  test('serves the licence file linked from the about screen and its notices', async ({
+    page,
+    request,
+  }) => {
+    await page.goto('/');
+    await page.getByTestId('nav-about').click();
+    const href = await page
+      .getByTestId('about-licenses')
+      .getByRole('link')
+      .first()
+      .getAttribute('href');
+
+    expect(href).toBe('/licenses/third-party.txt');
+    for (const name of [
+      'third-party.txt',
+      'mediapipe-NOTICE.txt',
+      'onnxruntime-ThirdPartyNotices.txt',
+    ]) {
+      const response = await request.get(`/licenses/${name}`);
+      expect(response.headers()['content-type'], name).toContain('text/plain');
+    }
+  });
+
   test('has no serious violations on the processing screen', async ({ page }) => {
     // The model requests never answer, so the run stays on the processing screen.
     await page.route('**/models/**', () => undefined);
@@ -90,7 +148,12 @@ test.describe('accessibility (axe)', () => {
     await page.route('**/models/**', (route) => route.abort());
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
-    await runToReview(page, trip.files);
+    await runToAllCarousels(page, trip.files);
+    for (const theme of ['light', 'dark'] as const) {
+      await useTheme(page, theme);
+      await expectAccessible(page, `all carousels, ${theme}`); // prd 3.22.6.4: the view on open
+    }
+    await openFirstDay(page);
     const [key = ''] = await rowKeys(page);
     await expect(page.getByTestId('slide-canvas').first()).toHaveAttribute('data-state', 'ready', {
       timeout: 30_000,

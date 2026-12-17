@@ -1,7 +1,8 @@
-import { AppError } from '@trip-pack/core';
+import { AppError, MAX_PHOTO_PIXELS } from '@trip-pack/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createHeicDecoder, type HeicDecoder } from '../src/heic';
+import { LARGE_PHOTO_PIXELS, RASTER_DECODE_TIMEOUT_MS } from '../src/decodeConstants';
 import { decodeExifThumbnail, decodeTier1, decodeTier2 } from '../src/imageDecode';
 import { buildHeif, HEVC_STREAMS } from './fixtures/heif';
 import { makePng } from './fixtures/media';
@@ -121,6 +122,59 @@ describe('decodeTier2', () => {
     ).catch((e: unknown) => e);
 
     expect(codeOf(error)).toBe('E_CANCELLED');
+  });
+
+  it('never hands a photo over the pixel limit to the browser decoder', async () => {
+    // prd 3.26.1
+    const create = vi.spyOn(globalThis, 'createImageBitmap');
+    const src = { file: await makePng(4, 4), format: 'png' as const, heightPx: 1 };
+
+    const error = await decodeTier2({ ...src, widthPx: MAX_PHOTO_PIXELS + 1 }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(codeOf(error)).toBe('E_FILE_TOO_LARGE');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('decodes very large photos one at a time', async () => {
+    // prd 3.26.1: memory of one large frame at a time
+    const real = globalThis.createImageBitmap.bind(globalThis);
+    const finish: Array<() => void> = [];
+    const create = vi.spyOn(globalThis, 'createImageBitmap').mockImplementation(
+      () =>
+        new Promise<ImageBitmap>((resolve) => {
+          finish.push(() => resolve(real(new ImageData(1, 1))));
+        }),
+    );
+    const file = await makePng(4, 4);
+    const src = { file, format: 'png' as const, widthPx: LARGE_PHOTO_PIXELS + 1, heightPx: 1 };
+
+    const both = [decodeTier2(src), decodeTier2(src)];
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    expect(create).toHaveBeenCalledTimes(1);
+    finish[0]?.();
+    await vi.waitFor(() => expect(finish).toHaveLength(2));
+    finish[1]?.();
+
+    for (const bitmap of await Promise.all(both)) bitmap.close();
+  });
+
+  it('gives up with E_DECODE_FAILED when the browser decoder never answers', async () => {
+    // prd 3.26.3
+    const file = await makePng(4, 4);
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(globalThis, 'createImageBitmap').mockReturnValue(new Promise(() => undefined));
+      const result = decodeTier2({ file, format: 'png', widthPx: 4, heightPx: 4 }).catch(
+        (e: unknown) => e,
+      );
+      await vi.advanceTimersByTimeAsync(RASTER_DECODE_TIMEOUT_MS);
+
+      expect(codeOf(await result)).toBe('E_DECODE_FAILED');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('decodes a HEIC through the HEIC decoder', async () => {
@@ -262,6 +316,18 @@ describe('decodeTier1', () => {
 });
 
 describe('decodeExifThumbnail', () => {
+  it('ignores a thumbnail that declares a huge size without decoding it', async () => {
+    // prd 3.26.1
+    const thumbnail = await quadJpegBytes(160, 120);
+    const sof = thumbnail.findIndex((v, i) => v === 0xff && thumbnail[i + 1] === 0xc0);
+    thumbnail.set([0xff, 0xff, 0xff, 0xff], sof + 5); // height, width
+    const jpeg = await makeQuadJpeg(320, 240, { orientation: 1, thumbnail });
+    const create = vi.spyOn(globalThis, 'createImageBitmap');
+
+    expect(await decodeExifThumbnail(jpeg, 1, { widthPx: 320, heightPx: 240 }, 256)).toBeNull();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('returns null when the JPEG has no thumbnail', async () => {
     const jpeg = await makeQuadJpeg(320, 240, { orientation: 1 });
 

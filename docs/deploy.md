@@ -15,7 +15,7 @@ All three are produced by the build:
 
 | What | Where it comes from |
 |---|---|
-| `dist/_headers` (COOP/COEP, CSP, `nosniff`, `Referrer-Policy`, cache rules) | Generated at build by `staticHostingPlugin()` in `apps/web/build/securityHeaders.ts` — the same `securityHeaders(false)` that `vite preview` sends, so the deployed policy cannot drift from the tested one. Unit test: `apps/web/build/securityHeaders.test.ts`. |
+| `dist/_headers` (COOP/COEP/CORP, CSP, HSTS, `Permissions-Policy`, `nosniff`, `Referrer-Policy`, cache rules) | Generated at build by `staticHostingPlugin()` in `apps/web/build/securityHeaders.ts` — the same `securityHeaders(false)` that `vite preview` sends, so the deployed policy cannot drift from the tested one. Unit test: `apps/web/build/securityHeaders.test.ts`. |
 | `dist/models/**` | Copied from `apps/web/public/models/`, installed by `python3 -I tools/ml/install_app_models.py` (pinned URLs, sha256-verified). |
 | ≤ 25 MiB per file | The CLIP model (89 MB) is stored as `vision.quantized.onnx.part0..3` (24 MiB parts) by the install script; the loader (`loadModelAsset`, `packages/analysis-web/src/models.ts`) joins the parts into one buffer and verifies the whole-file sha256. The build **fails** if any file in `dist/` exceeds 25 MiB. |
 

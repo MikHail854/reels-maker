@@ -96,3 +96,37 @@ export function screenDecodeSize(
     heightPx: Math.max(1, Math.round(imageH * k)),
   };
 }
+
+/**
+ * Largest difference (device px) between the ideal fitted size and the decoded bitmap that is still
+ * rounding: the decode gets one rounded axis and the browser rounds the derived one up, so a long
+ * side is off by up to 1 + aspect / 2 (3 px covers aspects up to 4:1).
+ */
+const BITMAP_ROUNDING_PX = 3;
+
+/**
+ * `fitted` (CSS px) on whole device pixels. A fractional size (708.75 px) makes the browser resample
+ * an image decoded for the screen once more, which visibly softens it; so the box takes exactly the
+ * size of the decoded `bitmap` when that is the same size up to rounding.
+ */
+export function pixelBox(fitted: Box, bitmap: Box | null, devicePixelRatio: number): Box {
+  const dpr = Math.max(1, devicePixelRatio);
+  const axis = (css: number, decodedPx: number | undefined): number => {
+    const px = css * dpr;
+    const whole =
+      decodedPx !== undefined && Math.abs(decodedPx - px) <= BITMAP_ROUNDING_PX
+        ? decodedPx
+        : Math.round(px);
+    return whole / dpr;
+  };
+  return {
+    width: axis(fitted.width, bitmap?.width),
+    height: axis(fitted.height, bitmap?.height),
+  };
+}
+
+/** Offset (CSS px) that centres `size` in `stage`, on a whole device pixel (see {@link pixelBox}). */
+export function centredOffset(stagePx: number, sizePx: number, devicePixelRatio: number): number {
+  const dpr = Math.max(1, devicePixelRatio);
+  return Math.round(((stagePx - sizePx) / 2) * dpr) / dpr;
+}

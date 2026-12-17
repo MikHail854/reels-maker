@@ -85,7 +85,8 @@ export async function pickedFromEntries(
       if (isFileEntry(entry)) {
         out.push({ file: await entryFile(entry), relativePath: pathOf(entry) });
       } else if (isDirectoryEntry(entry)) {
-        stack.push(...(await readAllEntries(entry, signal)).reverse());
+        // No spread: a folder with > 100k entries would overflow the argument list.
+        for (const child of (await readAllEntries(entry, signal)).reverse()) stack.push(child);
       }
     } catch (e) {
       if (e instanceof AppError) throw e;

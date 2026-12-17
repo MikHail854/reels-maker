@@ -64,6 +64,11 @@
   --radius-card: 16px;
 }
 
+/* Room for the scrollbar on short pages too, so the header and the bottom links never shift. */
+html {
+  scrollbar-gutter: stable;
+}
+
 /* prd 3.22.1: light board. */
 :root {
   color-scheme: light;

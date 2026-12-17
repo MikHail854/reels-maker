@@ -18,12 +18,14 @@ import { expect, type Page, test } from '@playwright/test';
 import {
   collectForeignRequests,
   groupNav,
+  openFirstDay,
   MODELS_INSTALLED,
   NO_MODELS_REASON,
   opfsFiles,
   row,
   rowKeys,
   RUN_TIMEOUT_MS,
+  runToAllCarousels,
   runToReview,
   saveAllZip,
   SUMMARY,
@@ -90,14 +92,20 @@ test.describe('happy path', () => {
     await page.goto('/');
     const trip = await writeSyntheticTrip(page);
 
-    await runToReview(page, trip.files);
+    await runToAllCarousels(page, trip.files);
 
     // prd 3.6: two days in two cities → two chapters; prd 3.22.6.2: «Итоги поездки» first, then
-    // one day group per day, the first day group selected.
+    // one day group per day; prd 3.22.6.4: all of them shown on open.
     await expect(page.getByTestId('review-chapters')).toHaveAttribute('data-count', '2');
     await expect(groupNav(page)).toHaveCount(3);
     await expect(groupNav(page).first()).toHaveAttribute('data-key', SUMMARY);
     await expect(groupNav(page).first()).toContainText('Итоги поездки');
+    await expect(page.locator('[data-testid="review-section-all"]:visible')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByTestId('group-view')).toHaveCount(3);
+    await openFirstDay(page);
     await expect(groupNav(page).nth(1)).toHaveAttribute('aria-current', 'true');
     await expect(page.getByTestId('review-stats')).toContainText(/\d+ файл\S* → \d+ лучш/);
     await expect(page.getByTestId('review-stats')).toContainText('2 главы · 3 карусели');
@@ -213,7 +221,19 @@ test.describe('happy path', () => {
     ).toBeVisible();
     const dark = page.locator(`[data-testid="excluded-item"][data-item-id^="${trip.dark}:"]`);
 
-    await dark.getByTestId('excluded-restore').click();
+    // «Вернуть» appears at the bottom centre of the photo under the pointer.
+    const thumb = dark.getByTestId('excluded-thumb');
+    const restore = dark.getByTestId('excluded-restore');
+    await thumb.hover({ position: { x: 5, y: 5 } });
+    const place = async (target: typeof thumb) => {
+      const box = await target.boundingBox();
+      if (box === null) throw new Error('not visible');
+      return { x: box.x + box.width / 2, bottom: box.y + box.height };
+    };
+    const [button, photo] = [await place(restore), await place(thumb)];
+    expect(Math.abs(button.x - photo.x)).toBeLessThan(1);
+    expect(Math.abs(photo.bottom - button.bottom - 8)).toBeLessThan(1);
+    await restore.click();
 
     await expect(page.getByTestId('excluded-total')).toHaveAttribute(
       'data-count',

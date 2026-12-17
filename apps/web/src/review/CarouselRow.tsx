@@ -35,6 +35,7 @@ type CarouselRowProps = {
   /** The carousel editor while «Изменить» is open; replaces the strip. */
   readonly editor: ReactNode;
   readonly editing: boolean;
+  readonly onRemix?: () => void;
   readonly onEdit: () => void;
   /** Per-carousel «Сохранить» (prd 3.22.7.1, prd 3.24.2). */
   readonly save: RowSaveProps;
@@ -251,6 +252,7 @@ export function CarouselRow({
   order,
   editor,
   editing,
+  onRemix,
   onEdit,
   save,
   onOpenSlide,
@@ -316,6 +318,17 @@ export function CarouselRow({
           </span>
         </h3>
         <div className="flex shrink-0 items-center gap-1 lg:gap-2">
+          {onRemix && (
+            <Button
+              size="sm"
+              aria-label={'Пересобрать · ' + row.title}
+              title="Пересобрать"
+              onClick={onRemix}
+            >
+              <span aria-hidden="true">↻</span>
+              <span className="hidden xl:inline">Пересобрать</span>
+            </Button>
+          )}
           <Button
             size="sm"
             aria-expanded={editing}

@@ -46,6 +46,7 @@ export type DebugReport = {
   readonly appAnalysisVersion: number;
   readonly settings: TripSettings;
   readonly stats: AnalysisStats;
+  readonly timings?: TripSession['timings'];
   /** Codes of the run warnings. */
   readonly warnings: ReadonlyArray<ErrorCode>;
   readonly rows: ReadonlyArray<DebugRow>;
@@ -127,6 +128,7 @@ export function debugReport(session: TripSession): DebugReport {
     appAnalysisVersion: ANALYSIS_VERSION,
     settings: session.settings,
     stats: session.stats,
+    ...(session.timings ? { timings: session.timings } : {}),
     warnings: session.warnings.map((w) => w.code),
     rows: explainPlan(planInputOf(session), session.applied.plan),
     carousels: explainCarousels(session.applied.plan),

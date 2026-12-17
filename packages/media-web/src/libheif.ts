@@ -11,7 +11,7 @@
  * them into its heap, the RGBA buffer is wrapped by `ImageData` without a copy and released after
  * the downscale; the wasm heap only grows, so the pool recycles workers (`heic.ts`).
  */
-import { AppError } from '@trip-pack/core';
+import { AppError, MAX_PHOTO_PIXELS } from '@trip-pack/core';
 
 import { downscaleFactor, scaledSize } from './orientation';
 
@@ -105,6 +105,13 @@ async function display(img: HeifImageLike): Promise<DisplayTarget> {
   const width = img.get_width();
   const height = img.get_height();
   if (width <= 0 || height <= 0) throw decodeError('libheif: empty image');
+  // Size from the container. A larger bitstream inside is contained by this worker: its wasm heap
+  // limit and the pool timeout that terminates it (prd 3.26.1).
+  if (width * height > MAX_PHOTO_PIXELS) {
+    throw new AppError('E_DECODE_FAILED', 'libheif: image exceeds the pixel limit', {
+      details: { reason: 'too_many_pixels' },
+    });
+  }
   let target: DisplayTarget;
   try {
     target = { data: new Uint8ClampedArray(width * height * 4), width, height };

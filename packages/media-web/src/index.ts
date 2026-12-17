@@ -3,8 +3,8 @@ export const PACKAGE_NAME = '@trip-pack/media-web';
 
 export { cancelledError, HEVC_DECODER_SLOTS, Semaphore } from './async';
 export * from './capabilities';
+export { exportClip } from './clip';
 export * from './decodeConstants';
-export { ensureExifrPatched, isExifrPatched } from './exifr';
 export * from './fileKind';
 export {
   type CreateBitmap,
@@ -26,3 +26,4 @@ export * from './photoMeta';
 export * from './pick';
 export * from './videoMeta';
 export * from './videoPoster';
+export * from './reel';

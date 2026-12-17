@@ -1,55 +1,57 @@
 import { parseExifDateTime } from '@trip-pack/core';
-import { fileParsers } from 'exifr';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { ensureExifrPatched, isExifrPatched } from '../src/exifr';
-import { deviceName, gpsFromExif, photoMetaFromTags, readPhotoMeta } from '../src/photoMeta';
+import { MAX_EXIF_BYTES } from '../src/decodeConstants';
+import { exifrParse } from '../src/exifr';
+import {
+  deviceName,
+  EMPTY_PHOTO_META,
+  gpsFromExif,
+  photoMetaFromTags,
+  readPhotoMeta,
+} from '../src/photoMeta';
+import { box, str, u32 } from './fixtures/isobmff';
 import { makeHeic, makeJpeg, makePng, makeWebp } from './fixtures/media';
 
-describe('ensureExifrPatched', () => {
-  it('registers the long-ftyp HEIC parser idempotently', () => {
-    expect(ensureExifrPatched()).toBe(true);
-    expect(ensureExifrPatched()).toBe(true);
+/** `ftyp` with `brand`, then a zero-length box that is not `meta` (endless loop in exifr 7.1.3). */
+function zeroLengthBoxFile(brand: string): Blob {
+  const ftyp = box('ftyp', str(brand), u32(0), str('mif1'), str(brand));
+  return new Blob([ftyp, u32(0), str('free'), new Uint8Array(64)]);
+}
 
-    expect(isExifrPatched()).toBe(true);
+describe('hostile PNG', () => {
+  it('reads a bounded part of the file when a text chunk declares a huge length', async () => {
+    // prd 3.26.2: exifr reads the whole declared chunk, so it only gets the start of the file
+    const head = new Uint8Array(await (await makePng(4, 4)).slice(0, 33).arrayBuffer());
+    const length = 3 * MAX_EXIF_BYTES;
+    const png = new Blob([head, u32(length), str('tEXt'), new Uint8Array(length + 4)]);
+    const read = vi.spyOn(Blob.prototype, 'arrayBuffer');
+    const readSync = vi.spyOn(FileReader.prototype, 'readAsArrayBuffer');
+
+    await readPhotoMeta(png);
+
+    const blobs = [...(read.mock.contexts as Blob[]), ...readSync.mock.calls.map(([blob]) => blob)];
+    const sizes = blobs.map((blob) => blob.size);
+    expect(sizes.length).toBeGreaterThan(1);
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(MAX_EXIF_BYTES);
+    vi.restoreAllMocks();
+  });
+});
+
+describe('hostile HEIF containers', () => {
+  // prd 3.26.2: these froze the tab before the HEIF parsers of exifr were removed
+  it.each(['heic', 'avif'])('returns no metadata for a zero-length box in a %s file', async (b) => {
+    expect(await readPhotoMeta(zeroLengthBoxFile(b))).toEqual(EMPTY_PHOTO_META);
   });
 
-  it('accepts a 52-byte iPhone ftyp that the original exifr parser rejects', async () => {
-    ensureExifrPatched();
-    const head = new Uint8Array(await makeHeic({ width: 8, height: 8 }).slice(0, 64).arrayBuffer());
-    const dv = new DataView(head.buffer);
-    const view = {
-      byteLength: head.length,
-      getUint16: (o: number) => dv.getUint16(o),
-      getString: (o: number, n: number) => String.fromCharCode(...head.slice(o, o + n)),
-    };
-    type Parser = { canHandle(v: typeof view, firstTwoBytes: number): boolean };
-    const patched = fileParsers.get('heic') as Parser;
-    const original = Object.getPrototypeOf(patched) as Parser;
-
-    expect(dv.getUint32(0)).toBe(52);
-    expect(original.canHandle(view, 0)).toBe(false);
-    expect(patched.canHandle(view, 0)).toBe(true);
+  it.each(['heic', 'avif'])('never lets exifr itself open a %s file', async (brand) => {
+    await expect(exifrParse(zeroLengthBoxFile(brand))).rejects.toThrow();
   });
 
-  it('rejects files without the heic brand', async () => {
-    ensureExifrPatched();
-    const head = new Uint8Array(
-      await makeHeic({ width: 8, height: 8, compatibleBrands: ['mif1', 'avif'] })
-        .slice(0, 64)
-        .arrayBuffer(),
-    );
-    const dv = new DataView(head.buffer);
-    head.set([0x61, 0x76, 0x69, 0x66], 8); // major brand 'avif'
-    const view = {
-      byteLength: head.length,
-      getUint16: (o: number) => dv.getUint16(o),
-      getString: (o: number, n: number) => String.fromCharCode(...head.slice(o, o + n)),
-    };
-    const patched = fileParsers.get('heic') as { canHandle(v: typeof view, f: number): boolean };
+  it('returns no metadata when the Exif item points past the end of the file', async () => {
+    const heic = makeHeic({ width: 8, height: 8, exif: { make: 'X' } });
 
-    expect(patched.canHandle(view, 0)).toBe(false);
-    expect(patched.canHandle(view, 0xffd8)).toBe(false);
+    expect(await readPhotoMeta(heic.slice(0, heic.size - 8))).toEqual(EMPTY_PHOTO_META);
   });
 });
 

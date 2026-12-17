@@ -18,8 +18,9 @@ import {
   type ExportSources,
   listCarousels,
 } from '@trip-pack/export-web';
-import { createHeicDecoder, type HeicDecoder } from '@trip-pack/media-web';
+import { createHeicDecoder, exportClip, type HeicDecoder } from '@trip-pack/media-web';
 
+import { selectedClip } from '../review/carousel';
 import { reportRunError } from './errors';
 import type { TripSession } from './session';
 
@@ -52,7 +53,8 @@ export function createExportDecoder(
     heic ??= createHeicDecoder({ heicNative });
     const longSidePx = Math.max(targetPx.widthPx, targetPx.heightPx);
     try {
-      return (await heic.decode(source.file, longSidePx, { signal })).bitmap;
+      const decoded = await heic.decode(source.file, longSidePx, { signal, quality: 'high' });
+      return decoded.bitmap;
     } catch (error) {
       if (isAppError(error) && error.code === 'E_DECODE_FAILED') {
         throw new AppError('E_DECODE_FAILED', error.message, {
@@ -79,14 +81,36 @@ export function createExportDecoder(
  * Excluded-from-save carousels are left out.
  */
 export function saveCarouselJobs(
-  session: Pick<TripSession, 'items' | 'offsetResolver' | 'overrides'>,
+  session: Pick<TripSession, 'items' | 'offsetResolver' | 'overrides'> &
+    Partial<Pick<TripSession, 'ingest'>>,
   plan: TripPlan,
 ): CarouselJob[] {
   const startWall = chapterStartWallResolver(
     new Map(session.items.map((i) => [i.id, i])),
     session.offsetResolver,
   );
-  return listCarousels(plan, session.overrides, startWall);
+  const jobs = listCarousels(plan, session.overrides, startWall);
+  const files = session.ingest?.files;
+  if (!files) return jobs;
+  const clips = session.items.flatMap(({ id, kind }) => {
+    const file = kind === 'video' && files.get(id);
+    const range = file && selectedClip(file);
+    if (!file || !range || !range.target) return [];
+    return [{ id, file, range, after: range.after ?? 0 }];
+  });
+  clips.sort((a, b) => a.after - b.after);
+  return jobs.map((job) => {
+    const slides = [...job.slides];
+    let inserted = 0;
+    for (const { id, file, range, after } of clips) {
+      if (range.target !== job.key) continue;
+      slides.splice(after + inserted++, 0, {
+        itemId: id,
+        encodeClip: (signal) => exportClip(file, range.start, range.end, signal),
+      });
+    }
+    return { ...job, slides };
+  });
 }
 
 /**

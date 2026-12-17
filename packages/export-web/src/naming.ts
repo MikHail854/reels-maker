@@ -11,9 +11,13 @@ import {
   TRIP_NAME_PREFIX,
 } from './constants';
 
-/** Characters invalid in Windows/macOS/Linux file names, and control characters. */
-// eslint-disable-next-line no-control-regex -- control characters are exactly what is removed
-const FORBIDDEN_CHARS = /[<>:"/\\|?*\u0000-\u001f\u007f]/g;
+/**
+ * Characters invalid in Windows/macOS/Linux file names, control characters, and bidi controls
+ * (they can make `gpj.exe` read as `exe.jpg`, prd 3.26.5).
+ */
+const FORBIDDEN_CHARS =
+  // eslint-disable-next-line no-control-regex -- control characters are exactly what is removed
+  /[<>:"/\\|?*\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** Windows reserved device names, also with an extension (`CON.txt`). */
 const RESERVED_NAME = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;

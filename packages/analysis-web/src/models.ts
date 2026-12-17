@@ -137,11 +137,12 @@ async function fromCache(cache: CacheLike, asset: ModelAsset): Promise<ArrayBuff
 }
 
 /** Body of one same-origin GET; `E_MODEL_LOAD_FAILED` (http | network) on failure. */
-async function fetchBytes(
+async function fetchBody<T>(
   assetId: string,
   url: string,
   options: ModelAssetLoaderOptions,
-): Promise<ArrayBuffer> {
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
   const fetchFn = options.fetch ?? fetch;
   try {
     const response = await fetchFn(url, options.signal ? { signal: options.signal } : {});
@@ -150,7 +151,7 @@ async function fetchBytes(
         details: { status: response.status, url },
       });
     }
-    return await response.arrayBuffer();
+    return await read(response);
   } catch (error) {
     if (isAborted(options.signal)) throw cancelled();
     if (isAppError(error)) throw error;
@@ -158,11 +159,7 @@ async function fetchBytes(
   }
 }
 
-/**
- * Fetches the parts of a split file one by one into a single preallocated buffer (peak memory:
- * the file + one part). A part of the wrong length (e.g. an HTML fallback page) is an integrity
- * failure.
- */
+/** Stream two parts at a time into disjoint ranges, then verify the whole model. */
 async function fetchParts(
   asset: ModelAsset,
   split: ModelSplit,
@@ -170,16 +167,52 @@ async function fetchParts(
 ): Promise<ArrayBuffer> {
   const whole = new Uint8Array(split.sizeBytes);
   const urls = modelPartUrls(asset.url, split);
-  for (const [index, url] of urls.entries()) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const request = { ...options, signal: controller.signal };
+  const readPart = async (url: string, index: number) => {
     const offset = index * split.partBytes;
     const expected = Math.min(split.partBytes, split.sizeBytes - offset);
-    const part = await fetchBytes(asset.id, url, options);
-    if (part.byteLength !== expected) {
-      throw modelLoadFailed(asset.id, 'integrity', `part ${String(index)} has a wrong size`, {
-        details: { part: index, expected, actual: part.byteLength },
-      });
+    await fetchBody(asset.id, url, request, async (response) => {
+      const reader = response.body?.getReader();
+      let actual = 0;
+      if (reader) {
+        try {
+          for (;;) {
+            const chunk = await reader.read();
+            if (chunk.done) break;
+            if (controller.signal.aborted) throw cancelled();
+            actual += chunk.value.length;
+            if (actual > expected) break;
+            whole.set(chunk.value, offset + actual - chunk.value.length);
+          }
+        } finally {
+          if (actual > expected || controller.signal.aborted)
+            void reader.cancel().catch(() => undefined);
+          reader.releaseLock();
+        }
+      } else {
+        const part = await response.arrayBuffer();
+        actual = part.byteLength;
+        if (actual === expected) whole.set(new Uint8Array(part), offset);
+      }
+      if (actual !== expected)
+        throw modelLoadFailed(asset.id, 'integrity', `part ${String(index)} has a wrong size`, {
+          details: { part: index, expected, actual },
+        });
+    });
+  };
+  options.signal?.addEventListener('abort', abort);
+  try {
+    for (let i = 0; i < urls.length; i += 2) {
+      if (isAborted(options.signal)) throw cancelled();
+      await Promise.all(urls.slice(i, i + 2).map((url, j) => readPart(url, i + j)));
     }
-    whole.set(new Uint8Array(part), offset);
+  } catch (error) {
+    abort();
+    throw error;
+  } finally {
+    options.signal?.removeEventListener('abort', abort);
   }
   return whole.buffer;
 }
@@ -190,7 +223,7 @@ async function fromNetwork(
 ): Promise<ArrayBuffer> {
   const bytes = asset.split
     ? await fetchParts(asset, asset.split, options)
-    : await fetchBytes(asset.id, asset.url, options);
+    : await fetchBody(asset.id, asset.url, options, (response) => response.arrayBuffer());
   const actual = await sha256Hex(bytes);
   if (actual !== asset.sha256) {
     throw modelLoadFailed(asset.id, 'integrity', 'sha256 mismatch', {

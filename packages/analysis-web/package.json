@@ -26,6 +26,7 @@
     "@vitest/browser-playwright": "catalog:",
     "eslint": "catalog:",
     "fake-indexeddb": "catalog:",
+    "mediabunny": "catalog:",
     "playwright": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

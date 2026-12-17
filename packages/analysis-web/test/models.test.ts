@@ -182,6 +182,35 @@ describe('loadModelAsset (split file)', () => {
     split: { sizeBytes: MODEL_BYTES.byteLength, partBytes: PART },
   };
 
+  it('streams two parts at a time into the correct offsets', async () => {
+    const files = partFiles(PART);
+    let active = 0;
+    let peak = 0;
+    const fetchPart: typeof fetch = (input) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      const bytes = new Uint8Array(files.get(url)!);
+      active++;
+      peak = Math.max(peak, active);
+      return Promise.resolve(
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(bytes.subarray(0, 1));
+              controller.enqueue(bytes.subarray(1));
+            },
+            pull(controller) {
+              active--;
+              controller.close();
+            },
+          }),
+        ),
+      );
+    };
+    const result = await loadModelAsset(SPLIT_ASSET, { fetch: fetchPart, caches: null });
+    expect(peak).toBe(2);
+    expect(result).toEqual(MODEL_BYTES);
+  });
+
   it('names the parts <url>.part0..N-1 with the last part holding the remainder', () => {
     const urls = modelPartUrls('/m/a.onnx', { sizeBytes: 10, partBytes: 4 });
 
@@ -211,6 +240,26 @@ describe('loadModelAsset (split file)', () => {
 
     expect(isAppError(error) && error.code).toBe('E_MODEL_LOAD_FAILED');
     expect(isAppError(error) && error.details?.reason).toBe('http');
+  });
+
+  it('aborts the other request on an oversized part and skips subsequent pairs', async () => {
+    let calls = 0;
+    let aborted = false;
+    const fetchPart: typeof fetch = (_input, options) => {
+      calls++;
+      if (calls === 1) return Promise.resolve(new Response(new Uint8Array(PART + 1)));
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new Error('aborted'));
+        });
+      });
+    };
+    await expect(
+      loadModelAsset(SPLIT_ASSET, { fetch: fetchPart, caches: null }),
+    ).rejects.toMatchObject({ code: 'E_MODEL_LOAD_FAILED', details: { reason: 'integrity' } });
+    expect(calls).toBe(2);
+    expect(aborted).toBe(true);
   });
 
   it('throws E_MODEL_LOAD_FAILED (integrity) when a part has the wrong size (e.g. an HTML page)', async () => {

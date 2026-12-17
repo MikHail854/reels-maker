@@ -1,7 +1,11 @@
 /**
- * Video poster (prd 3.2.3): the frame at 10% of the duration, decoded via WebCodecs (mediabunny
- * `VideoSampleSink` over a streaming `BlobSource` — the video is never read whole, prd 3.13), drawn
- * upright (container rotation applied once) at ≤ the tier-1 long side.
+ * Video poster (prd 3.2.3, 3.25.2): the key frame at or before 10% of the duration, decoded via
+ * WebCodecs (mediabunny `VideoSampleSink` over a streaming `BlobSource` — the video is never read
+ * whole, prd 3.13), drawn upright (container rotation applied once) at ≤ the tier-1 long side.
+ *
+ * - Decoding starts at a key packet, so seeking to the key packet itself decodes one frame only
+ *   (prd 3.25.2). No key packet ≤ 10% (or its lookup fails) → the exact 10% sample, then the
+ *   first frame (the pre-3.25.2 behaviour).
  *
  * - Codec unsupported (`VideoDecoder.isConfigSupported` false or rejecting, or no decoder config)
  *   → `null`: the video still takes part in chapters by time/GPS (prd 3.2.3).
@@ -12,7 +16,14 @@
  * Ownership: the caller owns (and must close) the returned bitmap.
  */
 import { AppError, isAppError } from '@trip-pack/core';
-import { ALL_FORMATS, BlobSource, Input, type InputVideoTrack, VideoSampleSink } from 'mediabunny';
+import {
+  ALL_FORMATS,
+  BlobSource,
+  EncodedPacketSink,
+  Input,
+  type InputVideoTrack,
+  VideoSampleSink,
+} from 'mediabunny';
 
 import { HEVC_DECODER_SLOTS, type Semaphore, guard, throwIfAborted } from './async';
 import { HEVC_DECODE_TIMEOUT_MS, POSTER_POSITION, TIER1_MAX_LONG_SIDE_PX } from './decodeConstants';
@@ -21,6 +32,7 @@ import { context2d, downscaleFactor, scaledSize } from './orientation';
 
 /** Options of {@link videoPoster}. */
 export type VideoPosterOptions = {
+  readonly stats?: PosterStats;
   readonly signal?: AbortSignal | undefined;
   /** Long side of the poster (default: tier-1 size, prd 3.2.1). */
   readonly longSidePx?: number | undefined;
@@ -28,6 +40,8 @@ export type VideoPosterOptions = {
   readonly durationSec?: number | undefined;
   /** Per-attempt timeout. */
   readonly timeoutMs?: number | undefined;
+  /** Optional shorter initial wait. The retry keeps the full decode budget. */
+  readonly firstAttemptMs?: number;
   /** HEVC decoder slots shared with HEIC tiles. */
   readonly slots?: Semaphore | undefined;
   /** Injectable `VideoDecoder` used for `isConfigSupported` (tests). */
@@ -53,15 +67,30 @@ async function isSupported(
   return result.supported === true;
 }
 
-/** Decodes the sample at `timestampSec` and draws it upright at ≤ `longSidePx`. */
+/**
+ * Timestamp (seconds) of the key packet at or before `atSec` (prd 3.25.2), so the decode of the
+ * poster starts and ends at that packet. No key packet ≤ `atSec`, or a failed lookup → `atSec`
+ * itself (the poster then falls back to the exact sample / the first frame, never fails here).
+ */
+export async function posterTimestamp(track: InputVideoTrack, atSec: number): Promise<number> {
+  try {
+    const key = await new EncodedPacketSink(track).getKeyPacket(atSec, { metadataOnly: true });
+    return key && Number.isFinite(key.timestamp) ? key.timestamp : atSec;
+  } catch {
+    return atSec;
+  }
+}
+
+/** Decodes the key frame at or before `timestampSec` and draws it upright at ≤ `longSidePx`. */
 async function grab(
   track: InputVideoTrack,
   timestampSec: number,
   longSidePx: number,
 ): Promise<ImageBitmap> {
+  const atSec = await posterTimestamp(track, timestampSec); // prd 3.25.2
   const sink = new VideoSampleSink(track);
   const sample =
-    (await sink.getSample(timestampSec)) ?? (await sink.getSample(await track.getFirstTimestamp()));
+    (await sink.getSample(atSec)) ?? (await sink.getSample(await track.getFirstTimestamp()));
   if (!sample) throw decodeFailed('Video has no decodable frame');
   try {
     // displayWidth/Height are after rotation; drawWithFit applies the rotation once (T2).
@@ -91,86 +120,91 @@ async function openTrack(file: Blob): Promise<{ input: Input; track: InputVideoT
   }
 }
 
-/** What the first pass learns about the clip. */
-type Probe = { readonly supported: boolean; readonly hevc: boolean; readonly atSec: number };
+/** Aggregate counters for one analysis run. No file or track identifiers. */
+export type PosterStats = {
+  hevc: number;
+  unsupported: number;
+  retries: number;
+  timeouts: number;
+  failed: number;
+  maxDecodeMs: number;
+};
 
-async function probe(file: Blob, options: VideoPosterOptions): Promise<Probe> {
-  const { input, track } = await openTrack(file);
-  try {
-    if (!(await isSupported(track, options.Decoder)))
-      return { supported: false, hevc: false, atSec: 0 };
-    const given = options.durationSec;
-    const durationSec =
-      given !== undefined && Number.isFinite(given) && given >= 0
-        ? given
-        : await input.computeDuration();
-    const first = await track.getFirstTimestamp();
-    // prd 3.2.3: frame at 10% of the duration
-    const atSec =
-      first + (Number.isFinite(durationSec) ? Math.max(0, durationSec) : 0) * POSTER_POSITION;
-    return { supported: true, hevc: track.codec === 'hevc', atSec };
-  } finally {
-    input.dispose();
-  }
+async function posterTime(
+  input: Input,
+  track: InputVideoTrack,
+  options: VideoPosterOptions,
+): Promise<number> {
+  const given = options.durationSec;
+  const duration =
+    given !== undefined && Number.isFinite(given) && given >= 0
+      ? given
+      : await input.computeDuration();
+  const first = await track.getFirstTimestamp();
+  return first + (Number.isFinite(duration) ? Math.max(0, duration) : 0) * POSTER_POSITION;
 }
 
-/** One attempt on a fresh Input (a failed decoder/demuxer state is never reused). */
-async function attempt(
-  file: Blob,
-  atSec: number,
-  options: VideoPosterOptions,
-): Promise<ImageBitmap> {
-  const { input, track } = await openTrack(file);
-  try {
-    return await guard(grab(track, atSec, options.longSidePx ?? TIER1_MAX_LONG_SIDE_PX), {
-      signal: options.signal,
-      timeoutMs: options.timeoutMs ?? HEVC_DECODE_TIMEOUT_MS,
-      disposeLate: (bitmap) => bitmap.close(),
-    });
-  } finally {
-    input.dispose();
-  }
-}
-
-async function posterWithRetry(
-  file: Blob,
-  atSec: number,
-  options: VideoPosterOptions,
-): Promise<ImageBitmap> {
-  let lastError: unknown = null;
+/** Both attempts target the same 10% key frame. Only a failed attempt needs a fresh input. */
+async function readPoster(file: Blob, options: VideoPosterOptions): Promise<ImageBitmap | null> {
+  const stats = options.stats;
+  let atSec = 0;
   for (let i = 0; i < POSTER_ATTEMPTS; i++) {
     throwIfAborted(options.signal);
+    if (i > 0 && stats) stats.retries++;
+    const { input, track } = await openTrack(file);
+    let release: (() => void) | undefined;
     try {
-      return await attempt(file, atSec, options);
-    } catch (e) {
-      if (isAppError(e) && (e.code === 'E_CANCELLED' || e.code === 'E_OUT_OF_MEMORY')) throw e;
-      lastError = e;
+      if (i === 0) {
+        if (!(await isSupported(track, options.Decoder))) {
+          if (stats) stats.unsupported++;
+          return null;
+        }
+        atSec = await posterTime(input, track, options);
+        if (stats && track.codec === 'hevc') stats.hevc++;
+      }
+      if (track.codec === 'hevc')
+        release = await (options.slots ?? HEVC_DECODER_SLOTS).acquire(options.signal);
+      throwIfAborted(options.signal);
+      const start = performance.now();
+      const timeout = options.timeoutMs ?? HEVC_DECODE_TIMEOUT_MS;
+      const firstBudget = options.firstAttemptMs ?? timeout;
+      try {
+        return await guard(grab(track, atSec, options.longSidePx ?? TIER1_MAX_LONG_SIDE_PX), {
+          signal: options.signal,
+          timeoutMs: i === 0 ? Math.min(firstBudget, timeout) : timeout,
+          disposeLate: (bitmap) => bitmap.close(),
+        });
+      } catch (error) {
+        if (isAppError(error)) {
+          if (error.code === 'E_CANCELLED' || error.code === 'E_OUT_OF_MEMORY') throw error;
+          if (stats && error.details?.reason === 'timeout') stats.timeouts++;
+        }
+        if (i + 1 === POSTER_ATTEMPTS) throw error;
+      } finally {
+        if (stats) stats.maxDecodeMs = Math.max(stats.maxDecodeMs, performance.now() - start);
+      }
+    } finally {
+      try {
+        input.dispose();
+      } finally {
+        release?.();
+      }
     }
   }
-  throw isAppError(lastError) ? lastError : decodeFailed('Poster decode failed', lastError);
+  throw decodeFailed('Poster decode failed');
 }
 
-/**
- * Poster frame of a video at 10% of its duration (prd 3.2.3); null when the codec is unsupported.
- *
- * @throws AppError `E_DECODE_FAILED` (unreadable container, no video track, decode failed twice),
- *   `E_OUT_OF_MEMORY`, `E_CANCELLED`
- */
+/** Key frame at or before 10% of the duration (prd 3.25.2), or null for an unsupported codec. */
 export async function videoPoster(
   file: Blob,
   options: VideoPosterOptions = {},
 ): Promise<ImageBitmap | null> {
-  throwIfAborted(options.signal);
-  let release: (() => void) | null = null;
   try {
-    const clip = await probe(file, options);
-    if (!clip.supported) return null; // prd 3.2.3
-    if (clip.hevc) release = await (options.slots ?? HEVC_DECODER_SLOTS).acquire(options.signal);
-    return await posterWithRetry(file, clip.atSec, options);
-  } catch (e) {
-    if (isAppError(e)) throw e;
-    throw decodeFailed('Poster decode failed', e);
-  } finally {
-    release?.();
+    return await readPoster(file, options);
+  } catch (error) {
+    if (options.stats && !(isAppError(error) && error.code === 'E_CANCELLED'))
+      options.stats.failed++;
+    if (isAppError(error)) throw error;
+    throw decodeFailed('Poster decode failed', error);
   }
 }

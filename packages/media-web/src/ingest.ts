@@ -26,12 +26,18 @@ import {
   type VideoFormat,
 } from '@trip-pack/core';
 
-import { ensureExifrPatched } from './exifr';
 import { classifyFile } from './fileKind';
-import { notHeifError, orientedSize, readPhotoSize, sniffPhoto } from './imageSize';
+import {
+  notHeifError,
+  notPhotoError,
+  orientedSize,
+  readPhotoHeader,
+  readPhotoSize,
+} from './imageSize';
 import { headTailHash } from './partialHash';
 import { type PhotoMeta, readPhotoMeta } from './photoMeta';
 import type { PickedFile } from './pick';
+import { assertPhotoPixels } from './pixelLimit';
 import { readVideoMeta } from './videoMeta';
 
 /** Files whose metadata is read in parallel (small header reads, I/O bound). */
@@ -226,21 +232,27 @@ async function buildPhoto(
   extFormat: PhotoFormat,
   offsetResolver: OffsetResolver,
 ): Promise<Built> {
-  const meta = await readPhotoMeta(p.file);
-  const capture = photoCapture(p, meta, offsetResolver);
+  // EXIF and stored dimensions are independent until orientation is applied.
+  const metadata = readPhotoMeta(p.file);
   let error: AppError | null = null;
-  let size = { widthPx: 0, heightPx: 0 };
-  const sniff = await sniffPhoto(p.file).catch(() => null);
+  let stored = { widthPx: 0, heightPx: 0 };
+  const header = await readPhotoHeader(p.file).catch(() => null);
+  const sniff = header?.sniff ?? null;
   const format = sniff === 'notHeif' || sniff === null ? extFormat : sniff;
   try {
     // An ISO BMFF file that is not HEIF (AVIF named .heic) is not an accepted photo (prd 3.1.2).
     if (sniff === 'notHeif') throw notHeifError();
-    const stored = await readPhotoSize(p.file, format);
-    // HEIF size already includes irot; EXIF Orientation is never applied on top (prd 2.2).
-    size = format === 'heic' ? stored : orientedSize(stored, meta.orientation);
+    // The content decides, never the extension: no photo signature → never decoded (prd 3.26.4).
+    if (header && sniff === null) throw notPhotoError();
+    stored = await (header ? header.size(format) : readPhotoSize(p.file, format));
+    assertPhotoPixels(stored); // prd 3.26.1
   } catch (e) {
     error = asItemError(e, makeMediaItemId(p.relativePath, p.file.size, p.file.lastModified));
   }
+  const meta = await metadata;
+  const capture = photoCapture(p, meta, offsetResolver);
+  // HEIF size already includes irot; EXIF Orientation is never applied on top (prd 2.2).
+  const size = format === 'heic' ? stored : orientedSize(stored, meta.orientation);
   const item: MediaItem = {
     ...base(p, capture),
     kind: 'photo',
@@ -285,7 +297,7 @@ async function buildVideo(a: Accepted & { kind: 'video' }): Promise<Built> {
 
 /**
  * prd 3.1.3 size limits are checked first: an oversize file gets `E_FILE_TOO_LARGE` and a minimal
- * item. An oversize photo still reads its EXIF date (exifr reads a few ≤ 64 KB chunks, never the
+ * item. An oversize photo still reads its EXIF date (at most `MAX_EXIF_BYTES`, never the
  * whole file) so `dateRange` can mark it `out_of_range` (prd 3.1.7); an oversize video reads
  * nothing.
  */
@@ -429,7 +441,6 @@ export async function ingest(
   picked: ReadonlyArray<PickedFile>,
   options: IngestOptions = {},
 ): Promise<IngestResult> {
-  ensureExifrPatched();
   const offsetResolver = options.offsetResolver ?? browserOffsetMin;
   const classified = classifyPicked(picked);
   const built = await mapPool(

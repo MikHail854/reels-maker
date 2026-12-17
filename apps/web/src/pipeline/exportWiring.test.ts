@@ -71,6 +71,26 @@ describe('saveCarouselJobs', () => {
     suspects: [],
   };
 
+  it('exports each trip summary with its own frames and publication number', () => {
+    const later = item('z', Date.UTC(2027, 6, 14), 0);
+    const chapters = [carouselChapter('ca', 'A', a), carouselChapter('cz', 'Z', later)];
+    const trips = chapters.map((c) => ({
+      key: 'trip:' + c.id,
+      name: c.title,
+      chapterIds: [c.id],
+      summary: { title: 'Best ' + c.title, carousel: c.carousel!, alternates: [] },
+    }));
+    const jobs = saveCarouselJobs(
+      { items: [a, later], offsetResolver: () => 0, overrides: EMPTY_PLAN_OVERRIDES },
+      { ...plan, chapters, trips },
+    );
+    expect(jobs.map((j) => [j.key, j.number, j.slides[0]?.itemId])).toEqual([
+      ['trip:ca', '01', 'a'],
+      ['ca', '02', 'a'],
+      ['trip:cz', '03', 'z'],
+      ['cz', '04', 'z'],
+    ]);
+  });
   it('numbers folders in publication order on the local day of each chapter (prd 3.22.7.3)', () => {
     // carouselOrder reorders within a day group: only when both chapters share the local day
     const overrides = { ...EMPTY_PLAN_OVERRIDES, carouselOrder: ['cb', 'ca'] };

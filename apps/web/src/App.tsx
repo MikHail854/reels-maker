@@ -1,14 +1,15 @@
-import { type ComponentType, Suspense, useEffect } from 'react';
+import { type ComponentType, Suspense, useEffect, useState } from 'react';
 
 import { t } from './app/i18n/ru';
 import { isChunkLoadError } from './app/errorKinds';
 import { lazyScreen } from './app/lazyScreen';
 import { type Screen, useApp } from './app/store';
-import { AppHeader } from './components/AppHeader';
+import { AppHeader, ProductName } from './components/AppHeader';
 import { ErrorBanner, WarningList } from './components/ErrorBanner';
 import { ScreenBoundary } from './components/ScreenBoundary';
 import { UndoRedoButtons } from './components/UndoRedoButtons';
 import { Button } from './components/ui/Button';
+import { Dialog } from './components/ui/Dialog';
 import { SaveAllButton } from './review/SaveAllButton';
 import { useTripName } from './review/useReviewData';
 import { Pick } from './screens/Pick';
@@ -33,11 +34,49 @@ const SCREENS: ScreenComponents = {
   about: About,
 };
 
-/** Screens laid out with a sidebar (prd 3.22.9): wider main column and header row. */
-const WIDE_SCREENS: ReadonlySet<Screen> = new Set(['excluded', 'review']);
+/** Screens that lay out their own full-width columns (sidebar, prd 3.22.6, 3.22.9). */
+const FULL_SCREENS: ReadonlySet<Screen> = new Set(['excluded', 'review']);
 
-/** Screens that lay out their own full-width columns (Review sidebar, prd 3.22.6). */
-const FULL_SCREENS: ReadonlySet<Screen> = new Set(['review']);
+/** Product name on Review: asks before the open trip is closed; inert while a save runs. */
+function RestartFromName() {
+  const reset = useApp((s) => s.reset);
+  const exporting = useApp((s) => s.exporting);
+  const [asking, setAsking] = useState(false);
+  const close = () => {
+    setAsking(false);
+  };
+  return (
+    <>
+      <ProductName
+        onHome={
+          exporting
+            ? undefined
+            : () => {
+                setAsking(true);
+              }
+        }
+      />
+      <Dialog
+        title={t('app.restart.title')}
+        open={asking}
+        onClose={close}
+        testId="restart-dialog"
+        footer={
+          <>
+            <Button variant="ghost" onClick={close} data-testid="restart-cancel">
+              {t('app.restart.cancel')}
+            </Button>
+            <Button variant="primary" onClick={reset} data-testid="restart-confirm">
+              {t('app.restart')}
+            </Button>
+          </>
+        }
+      >
+        <p>{t('app.restart.text')}</p>
+      </Dialog>
+    </>
+  );
+}
 
 /**
  * Header of the Review screen (prd 3.22.6.1, 6.9, 3.24.1.6): product name, «Исключено · {n}»,
@@ -50,14 +89,18 @@ function ReviewHeader() {
   const tripName = useTripName();
   return (
     <AppHeader
-      full
       leading={
-        <p className="min-w-0 truncate text-base font-semibold tracking-[-0.01em]">
-          <span className="lg:hidden" data-testid="header-trip-name">
+        <>
+          <p
+            className="min-w-0 truncate text-base font-semibold tracking-[-0.01em] lg:hidden"
+            data-testid="header-trip-name"
+          >
             {tripName}
-          </span>
-          <span className="max-lg:hidden">{t('app.title')}</span>
-        </p>
+          </p>
+          <div className="max-lg:hidden">
+            <RestartFromName />
+          </div>
+        </>
       }
       actions={
         <>
@@ -87,7 +130,6 @@ function ExcludedHeader() {
   const go = useApp((s) => s.go);
   return (
     <AppHeader
-      wide
       leading={
         <Button
           variant="ghost"
@@ -112,32 +154,10 @@ function ExcludedHeader() {
 
 function Header() {
   const screen = useApp((s) => s.screen);
-  const go = useApp((s) => s.go);
-  const exporting = useApp((s) => s.exporting);
+  const goHome = useApp((s) => s.goHome);
   if (screen === 'excluded') return <ExcludedHeader />;
   if (screen === 'review') return <ReviewHeader />;
-  // Leaving a run / a save would abort it (prd 3.12.3: the user is told partial files stay).
-  const showAbout =
-    screen !== 'about' && screen !== 'unsupported' && screen !== 'processing' && !exporting;
-  // Design boards Pick/Processing: full-width header row (28 px side padding), not the narrow content column.
-  return (
-    <AppHeader
-      full
-      actions={
-        showAbout && (
-          <Button
-            variant="ghost"
-            onClick={() => {
-              go('about');
-            }}
-            data-testid="nav-about"
-          >
-            {t('app.nav.about')}
-          </Button>
-        )
-      }
-    />
-  );
+  return <AppHeader onHome={screen === 'about' ? goHome : undefined} />;
 }
 
 /**
@@ -188,7 +208,7 @@ export function App({ screens = SCREENS, reload = () => location.reload() }: App
         className={
           FULL_SCREENS.has(screen) && error === null
             ? 'flex w-full flex-col'
-            : `mx-auto flex w-full flex-col gap-4 p-4 ${WIDE_SCREENS.has(screen) ? 'max-w-6xl' : 'max-w-3xl'}`
+            : 'mx-auto flex w-full max-w-3xl flex-col gap-4 p-4'
         }
         data-screen={screen}
       >

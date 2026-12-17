@@ -365,11 +365,25 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
   const shownName = useTripName();
   const [name, setName] = useState<string | null>(null);
   const [directory] = useState<boolean>(() => deps?.directory ?? readSaveCapabilities().directory);
-  const jobs = useMemo(() => saveCarouselJobs(session, applied.plan), [session, applied]);
+  const [scope, setScope] = useState('');
+  const trip = applied.plan.trips?.find((t) => t.key === scope);
+  const jobs = useMemo(
+    () =>
+      saveCarouselJobs(session, applied.plan).filter(
+        (j) => !trip || j.key === trip.key || trip.chapterIds.includes(j.key),
+      ),
+    [session, applied, trip],
+  );
   // prd 3.24.2.3: the primary action is the ZIP, so the summary counts its parts
   const summary = useMemo(
-    () => exportSummary(jobs, applied.skipCarousels.length, { target: 'zip' }),
-    [jobs, applied],
+    () =>
+      exportSummary(
+        jobs,
+        applied.skipCarousels.filter((k) => !trip || k === trip.key || trip.chapterIds.includes(k))
+          .length,
+        { target: 'zip' },
+      ),
+    [jobs, applied, trip],
   );
   const save = useSaveAll({
     session,
@@ -378,14 +392,17 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
     zipParts: summary.zipParts,
     ...(deps === undefined ? {} : { deps }),
   });
-  const typed = name ?? shownName;
+  const typed =
+    name ??
+    trip?.name ??
+    (applied.plan.trips ? (session.overrides.tripName ?? 'Мои поездки') : shownName);
   const { phase } = save;
 
   const onStart = (target: SaveAllTarget): void => {
     const tripName = typed.trim() === '' ? defaultName : typed.trim();
     save.start(tripName, target, () => {
       // prd 3.22.7.4: persisted once the save starts (not when the folder picker is dismissed)
-      setOverrides((o) => withTripName(o, typed, defaultName));
+      if (!trip) setOverrides((o) => withTripName(o, typed, defaultName));
     });
   };
   // A running save is stopped by «Отменить» only, so the user always sees the outcome and,
@@ -411,7 +428,29 @@ function SaveAllContent({ onClose, deps, session, applied }: ContentProps) {
     >
       <div data-testid="save-all-body" data-phase={phase.kind} className="contents">
         {phase.kind === 'setup' && (
-          <SetupBody summary={summary} note={layoutNote(jobs)} name={typed} onName={setName} />
+          <>
+            {applied.plan.trips && (
+              <label className="flex flex-col gap-2 text-sm">
+                Что сохранить
+                <select
+                  className="rounded-btn border border-line bg-page p-3"
+                  value={scope}
+                  onChange={(e) => {
+                    setScope(e.target.value);
+                    setName(null);
+                  }}
+                >
+                  <option value="">Все поездки</option>
+                  {applied.plan.trips.map((t) => (
+                    <option key={t.key} value={t.key}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <SetupBody summary={summary} note={layoutNote(jobs)} name={typed} onName={setName} />
+          </>
         )}
         {/* prd 3.24.3.3: always mounted, so the start text is announced when it appears */}
         <span className="sr-only" aria-live="polite" data-testid="save-all-announce">

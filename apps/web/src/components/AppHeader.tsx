@@ -37,25 +37,37 @@ export type AppHeaderProps = {
   readonly actions?: ReactNode;
   /** Replaces the product name on the left (e.g. «← К поездке», prd 3.22.9). */
   readonly leading?: ReactNode;
-  /** Wide layout (screens with a sidebar): the header row matches the wide main column. */
-  readonly wide?: boolean;
-  /** Full-width layout (Review, prd 3.22.6): no max width, 28 px side padding from 1024 px. */
-  readonly full?: boolean;
+  /** Makes the product name a button (way to the start page); plain text without it. */
+  readonly onHome?: (() => void) | undefined;
 };
+
+/** Product name of the header; a button when `onHome` is given. */
+export function ProductName({ onHome }: { onHome: (() => void) | undefined }) {
+  const text = 'text-base font-semibold tracking-[-0.01em]';
+  if (onHome === undefined) return <p className={text}>{t('app.title')}</p>;
+  return (
+    <button
+      type="button"
+      onClick={onHome}
+      className={`inline-flex h-11 cursor-pointer items-center hover:opacity-70 sm:h-10 ${text} ${FOCUS_RING}`}
+      data-testid="nav-home"
+    >
+      {t('app.title')}
+    </button>
+  );
+}
 
 /**
  * App header (prd 3.22.1): 56 px on phones / 64 px from `sm`, bottom border `line`; product name
- * (or the screen's `leading` element) on the left, actions and the theme toggle on the right.
+ * (or the screen's `leading` element) on the left, actions and the theme toggle on the right. The
+ * row is full width with 28 px side padding from 1024 px on every screen, so nothing jumps.
  */
-export function AppHeader({ actions, leading, wide = false, full = false }: AppHeaderProps) {
+export function AppHeader({ actions, leading, onHome }: AppHeaderProps) {
   const [theme, toggle] = useTheme();
-  const width = full ? 'lg:px-7' : wide ? 'max-w-6xl' : 'max-w-3xl';
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-page">
-      <div
-        className={`mx-auto flex h-14 w-full items-center justify-between gap-2 px-4 sm:h-16 ${width}`}
-      >
-        {leading ?? <p className="text-base font-semibold tracking-[-0.01em]">{t('app.title')}</p>}
+      <div className="mx-auto flex h-14 w-full items-center justify-between gap-2 px-4 sm:h-16 lg:px-7">
+        {leading ?? <ProductName onHome={onHome} />}
         <div className="flex items-center gap-1">
           {actions}
           <ThemeToggle theme={theme} onToggle={toggle} />

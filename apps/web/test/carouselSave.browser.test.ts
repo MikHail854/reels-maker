@@ -474,6 +474,20 @@ describe('per-carousel save: progress (prd 3.24.3)', () => {
 });
 
 describe('per-carousel save: lifecycle', () => {
+  // prd 3.22.6.4: the «all» view mounts several groups; one save at a time across them
+  it('disables «Сохранить» while a save of another group runs', () => {
+    const runJob = vi.fn<RunJob>(() => new Promise(() => undefined));
+    const el = mount({ capabilities: () => PLAIN, runJob });
+
+    act(() => {
+      appStore.getState().setExporting(true);
+    });
+    click(inRow(el, 'a', 'row-save'));
+
+    expect((inRow(el, 'a', 'row-save') as HTMLButtonElement).disabled).toBe(true);
+    expect(runJob).not.toHaveBeenCalled();
+  });
+
   it('aborts the running save when the group is left', () => {
     let signal: AbortSignal | null = null;
     const runJob = vi.fn<RunJob>((input) => {

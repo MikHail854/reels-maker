@@ -7,7 +7,10 @@
 import {
   type AnalysisCache,
   type AnalysisServices,
+  CACHE_DB_NAME,
+  clearAnalysisFeatures,
   createAnalysisServices,
+  embeddingStandby,
   expectedModelIdentities,
   type ModelIdentities,
   openAnalysisCache,
@@ -93,19 +96,43 @@ async function loadMlAssets() {
   };
 }
 
+let clearIdleEmbedding: (() => void) | undefined;
+export async function resetAnalysisCache(): Promise<void> {
+  clearIdleEmbedding?.();
+  await clearAnalysisFeatures();
+}
+
 let defaults: Promise<RunTripDeps> | null = null;
 
 /** Production dependencies (capability probe and assets once per page). */
 export function defaultRunTripDeps(): Promise<RunTripDeps> {
   defaults ??= (async () => {
     const [capabilities, assets] = await Promise.all([detectCapabilities(), loadMlAssets()]);
+    const embedding = { baseUrl: MODELS_BASE_URL, assets, pixelCacheDb: CACHE_DB_NAME };
+    // No standby on mobile, unknown/low memory, or hidden pages.
+    const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 0;
+    const standby =
+      memory >= 8 && navigator.hardwareConcurrency >= 8 && matchMedia('(pointer: fine)').matches
+        ? embeddingStandby({ init: embedding }, () => document.visibilityState === 'visible')
+        : null;
+    if (standby) {
+      clearIdleEmbedding = standby.clear;
+      window.addEventListener('pagehide', standby.clear);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) standby.clear();
+      });
+    }
     return {
-      createServices: () =>
-        createAnalysisServices({
+      createServices: () => {
+        const services = createAnalysisServices({
           heicNative: capabilities.flags.heicNative,
-          embedding: { baseUrl: MODELS_BASE_URL, assets },
+          embedding,
           faces: { baseUrl: MODELS_BASE_URL, wasmBaseUrl: MEDIAPIPE_WASM_BASE_URL },
-        }),
+        });
+        return standby
+          ? { ...services, startEmbedding: standby.start, retainEmbedding: standby.retain }
+          : services;
+      },
       expected: expectedModelIdentities(assets),
       openCache: (modelTag, onWarning) => openAnalysisCache({ modelTag, onWarning }),
       loadGeo: loadShippedGeo,

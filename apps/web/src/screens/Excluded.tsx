@@ -4,7 +4,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import { ExcludedThumb } from '../components/ExcludedThumb';
-import { PhotoViewer, type ViewerAction } from '../components/PhotoViewer';
+import { ClipEditor } from '../components/ClipEditor';
+import { PhotoViewer } from '../components/PhotoViewer';
 import { Button } from '../components/ui/Button';
 import { FOCUS_RING } from '../components/ui/styles';
 import {
@@ -36,7 +37,7 @@ type BinContext = {
   readonly files: ReadonlyMap<string, File>;
   readonly onRestore: (entry: ExcludedItem) => void;
   readonly onOpen: OpenPreview;
-  /** Opens one photo alone, without actions (prd 3.11.5). */
+  /** Opens one photo alone (prd 3.11.5). */
   readonly onOpenSingle: (itemId: string) => void;
 };
 
@@ -54,6 +55,10 @@ function Thumb(props: {
   open?: () => void;
 }) {
   const { ctx, itemId } = props;
+  const file = ctx.files.get(itemId);
+  if (file && ctx.items.get(itemId)?.kind === 'video' && props.size !== 'sm') {
+    return <ClipEditor key={itemId} file={file} label={props.label} />;
+  }
   return (
     <ExcludedThumb
       item={ctx.items.get(itemId)}
@@ -92,11 +97,12 @@ function DuplicateCaption({ ctx, entry }: { ctx: BinContext; entry: ExcludedItem
 }
 
 /**
- * «Вернуть» over the tile (prd 3.22.9): shown on hover / keyboard focus for fine pointers, always on
- * touch screens (`pointer: coarse`); the hit area is 44 px on phones (Button `sm`).
+ * «Вернуть» at the bottom centre of the tile (prd 3.22.9): shown on hover / keyboard focus for fine
+ * pointers, always on touch screens (`pointer: coarse`); the hit area is 44 px on phones (Button
+ * `sm`). The layer lets clicks through to the tile.
  */
 const RESTORE_OVERLAY =
-  'absolute right-2 bottom-2 opacity-0 transition-opacity group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 pointer-coarse:opacity-100';
+  'pointer-events-none absolute inset-x-0 bottom-2 flex justify-center opacity-0 transition-opacity group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 pointer-coarse:opacity-100';
 
 function ItemCard(props: {
   ctx: BinContext;
@@ -128,7 +134,7 @@ function ItemCard(props: {
               size="sm"
               onClick={() => ctx.onRestore(entry)}
               aria-label={t('excluded.restoreLabel', { name })}
-              className="shadow-seg"
+              className="pointer-events-auto shadow-seg"
               data-testid="excluded-restore"
             >
               {t('excluded.restore')}
@@ -165,7 +171,7 @@ function GroupSection({ ctx, group }: { ctx: BinContext; group: ExcludedGroup })
           {t(group.restorable ? 'excluded.restoreHint' : 'excluded.readonlyHint')}
         </p>
       </div>
-      <ul className="grid grid-cols-2 gap-x-3 gap-y-4 min-[480px]:grid-cols-3 sm:grid-cols-4 xl:grid-cols-5">
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-4 min-[480px]:grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-7">
         {group.items.slice(0, shown).map((entry) => (
           <ItemCard key={entry.itemId} ctx={ctx} group={group} entry={entry} openable={openable} />
         ))}
@@ -227,7 +233,7 @@ function ReasonList(props: {
                 onClick={() => {
                   props.onSelect(group.reason);
                 }}
-                className={`flex h-11 w-full items-center gap-2 rounded-full border px-4 text-sm whitespace-nowrap transition-colors lg:h-9 lg:justify-between lg:rounded-ctl lg:px-3 lg:whitespace-normal lg:text-left ${look} ${FOCUS_RING}`}
+                className={`flex h-11 w-full items-center gap-2 rounded-full border px-4 text-sm whitespace-nowrap transition-colors lg:h-auto lg:min-h-11 lg:justify-between lg:rounded-btn lg:px-3 lg:py-2 lg:whitespace-normal lg:text-left ${look} ${FOCUS_RING}`}
                 data-testid="excluded-reason"
                 data-reason={group.reason}
                 data-count={group.items.length}
@@ -298,28 +304,13 @@ export function Excluded() {
     if (singleId !== null) return [singleId];
     return viewGroup === undefined ? [] : openableIds(viewGroup, items);
   }, [singleId, viewGroup, items]);
-  const viewerActions = (itemId: string): ViewerAction[] => {
-    const entry = viewGroup?.items.find((e) => e.itemId === itemId);
-    if (entry === undefined || viewGroup?.restorable !== true) return [];
-    // prd 3.11.3: «Вернуть» from the preview, same overrides edit as the tile button
-    return [
-      {
-        id: 'restore',
-        label: t('excluded.restore'),
-        closeAfter: true,
-        onSelect: () => {
-          onRestore(entry);
-        },
-      },
-    ];
-  };
-
   return (
     <section
-      className="flex flex-col gap-6 lg:flex-row lg:items-start lg:gap-10"
+      className="flex flex-col gap-6 px-4 pt-4 pb-7 lg:flex-row lg:gap-0 lg:p-0"
       data-testid="screen-excluded"
     >
-      <aside className="flex flex-col gap-4 lg:sticky lg:top-24 lg:w-[260px] lg:shrink-0">
+      {/* From 1024 px the same left column as on Review (prd 3.22.6.2). */}
+      <aside className="flex flex-col gap-4 lg:sticky lg:top-16 lg:h-[calc(100dvh-4rem)] lg:w-[260px] lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-line lg:pt-7 lg:pr-4 lg:pb-7 lg:pl-7">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-2xl font-semibold tracking-[-0.02em]">{t('excluded.title')}</h1>
           <p
@@ -338,7 +329,7 @@ export function Excluded() {
           />
         )}
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-4 lg:px-9 lg:py-7">
         <p className="sr-only" aria-live="polite" data-testid="excluded-announce">
           {announce}
         </p>
@@ -356,7 +347,6 @@ export function Excluded() {
         <PhotoViewer
           itemIds={viewIds}
           startIndex={Math.max(0, viewIds.indexOf(viewer.itemId))}
-          actionsFor={viewerActions}
           onClose={() => {
             setViewer(null);
           }}

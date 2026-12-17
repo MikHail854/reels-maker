@@ -158,11 +158,13 @@ function appendTo(
 }
 
 /** Finds the top-level `meta` box by walking box headers with small `Blob.slice` reads. */
-export async function readMetaBox(file: Blob): Promise<DataView> {
+export async function readMetaBox(file: Blob, prefix?: DataView): Promise<DataView> {
+  const first = prefix ?? (await readBytes(file, 0, 4096));
   let offset = 0;
   for (let i = 0; i < MAX_TOP_LEVEL_BOXES && offset + 8 <= file.size; i++) {
-    const head = await readBytes(file, offset, 16);
-    const c = new BoundedCursor(head, 0, head.byteLength);
+    const buffered = offset + 16 <= first.byteLength || first.byteLength === file.size;
+    const head = buffered ? first : await readBytes(file, offset, 16);
+    const c = new BoundedCursor(head, buffered ? offset : 0, head.byteLength);
     const size32 = c.u32();
     const type = c.fourcc();
     let size = size32 === 0 ? file.size - offset : size32;
@@ -174,6 +176,9 @@ export async function readMetaBox(file: Blob): Promise<DataView> {
     if (offset + size > file.size) malformed(`box ${type} truncated`);
     if (type === 'meta') {
       if (size > MAX_META_BYTES) malformed('meta box too large');
+      if (offset + size <= first.byteLength) {
+        return new DataView(first.buffer, first.byteOffset + offset, size);
+      }
       return readBytes(file, offset, size);
     }
     offset += size;
@@ -414,8 +419,8 @@ export function parseHeifMeta(view: DataView): HeifMeta {
  *
  * @throws AppError `E_DECODE_FAILED` when the container or the boxes are malformed
  */
-export async function readHeifMeta(file: Blob): Promise<HeifMeta> {
-  return parseHeifMeta(await readMetaBox(file));
+export async function readHeifMeta(file: Blob, prefix?: DataView): Promise<HeifMeta> {
+  return parseHeifMeta(await readMetaBox(file, prefix));
 }
 
 /** The item `id`, or `E_DECODE_FAILED`. */

@@ -9,7 +9,7 @@
  * «Вернуть» is ignored.
  */
 import type { CarouselOverride } from '@trip-pack/core';
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { t } from '../app/i18n/ru';
 import { appStore, useApp } from '../app/store';
@@ -52,9 +52,19 @@ export function useStripEdits(
     const key = undoKey.current;
     if (key !== null && saving(key)) {
       undoKey.current = null;
-      drop(REMOVE_TAG);
+      drop(REMOVE_TAG, key);
     }
   });
+
+  // The queue outlives the group in the review: leaving the group takes its undo toast along.
+  useEffect(
+    () => () => {
+      const key = undoKey.current;
+      undoKey.current = null;
+      if (key !== null) drop(REMOVE_TAG, key);
+    },
+    [drop],
+  );
 
   useLayoutEffect(() => {
     const target = refocus.current;
@@ -87,6 +97,7 @@ export function useStripEdits(
         undoKey.current = row.key;
         push(t('review.strip.removed'), {
           tag: REMOVE_TAG,
+          owner: row.key,
           durationMs: UNDO_TOAST_MS,
           action: {
             label: t('review.strip.undo'),

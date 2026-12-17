@@ -6,7 +6,10 @@
  */
 import { type GeoPoint, parseExifDateTime, parseUtcOffsetMin } from '@trip-pack/core';
 
-import { ensureExifrPatched, exifrParse } from './exifr';
+import { MAX_EXIF_BYTES } from './decodeConstants';
+import { exifrParse } from './exifr';
+import { readHeifMeta, readItemData } from './heifMeta';
+import { sniffPhotoFormat } from './imageSize';
 
 /**
  * Tags picked from EXIF. exifr derives `latitude`/`longitude` from the raw GPS tags, so the raw
@@ -108,13 +111,36 @@ export function photoMetaFromTags(tags: Readonly<Record<string, unknown>>): Phot
 }
 
 /**
+ * TIFF payload of the HEIF `Exif` item (ISO/IEC 23008-12 A.2.1: a 4-byte offset to the TIFF header,
+ * then the payload), located with our bounded parser (prd 3.26.2); null when there is none.
+ */
+async function heifExif(file: Blob): Promise<ArrayBuffer | null> {
+  const meta = await readHeifMeta(file);
+  const item = [...meta.items.values()].find((i) => i.type === 'Exif');
+  if (!item) return null;
+  const data = await readItemData(file, meta, item.id, MAX_EXIF_BYTES);
+  if (data.length < 4) return null;
+  const start = 4 + new DataView(data.buffer).getUint32(0);
+  return start < data.length ? data.buffer.slice(start) : null;
+}
+
+/** What exifr may parse: the start of a JPEG/PNG file, HEIF as its TIFF payload, nothing else. */
+async function exifInput(file: Blob): Promise<Blob | ArrayBuffer | null> {
+  const format = await sniffPhotoFormat(file);
+  if (format === 'heic') return heifExif(file);
+  // Bounded slice: exifr reads a PNG text chunk whole, whatever length it declares.
+  return format === 'jpeg' || format === 'png' ? file.slice(0, MAX_EXIF_BYTES) : null;
+}
+
+/**
  * Reads photo metadata (prd 3.1.5). Never throws: unreadable EXIF yields
  * {@link EMPTY_PHOTO_META} (prd 3.1.6 falls back to `File.lastModified`).
  */
 export async function readPhotoMeta(file: Blob): Promise<PhotoMeta> {
-  ensureExifrPatched();
   try {
-    const tags: unknown = await exifrParse(file, {
+    const input = await exifInput(file);
+    if (input === null) return EMPTY_PHOTO_META;
+    const tags: unknown = await exifrParse(input, {
       pick: EXIF_PICK,
       translateValues: false,
       reviveValues: false,

@@ -4,6 +4,7 @@
  */
 import { HIST_BINS, TONE_HIST_BINS } from '@trip-pack/core';
 import { afterEach, describe, expect, it } from 'vitest';
+import { createPixelReader } from '../src/pixelReader';
 
 import {
   createMetricsPool,
@@ -44,6 +45,25 @@ function solidBitmap(color: string, widthPx = 64, heightPx = 48): ImageBitmap {
 }
 
 describe('metrics worker (browser)', () => {
+  it('clears earlier pixels between transparent frames and handles size changes', () => {
+    const read = createPixelReader();
+    for (const bitmap of [
+      solidBitmap('red'),
+      solidBitmap('transparent'),
+      gradientBitmap(),
+      solidBitmap('#11223380'),
+    ]) {
+      try {
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d', {
+          willReadFrequently: true,
+        })!;
+        ctx.drawImage(bitmap, 0, 0);
+        expect(read(bitmap).data).toEqual(ctx.getImageData(0, 0, bitmap.width, bitmap.height).data);
+      } finally {
+        bitmap.close();
+      }
+    }
+  });
   it('returns an all-ones dHash and transfers the bitmap when the image darkens to the right', async () => {
     pool = createMetricsPool({ size: 1 });
     const bitmap = gradientBitmap();

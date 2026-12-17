@@ -2,6 +2,7 @@ import { AppError } from '@trip-pack/core';
 import { Input } from 'mediabunny';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { VIDEO_META_TIMEOUT_MS } from '../src/decodeConstants';
 import { parseIso6709, readVideoMeta } from '../src/videoMeta';
 import { BASE_MS, makeVideo } from './fixtures/media';
 
@@ -10,6 +11,24 @@ afterEach(() => {
 });
 
 describe('readVideoMeta', () => {
+  it('gives up with E_DECODE_FAILED and frees the input when a container never answers', async () => {
+    // prd 3.26.3
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(Input.prototype, 'getPrimaryVideoTrack').mockReturnValue(
+        new Promise(() => undefined),
+      );
+      const dispose = vi.spyOn(Input.prototype, 'dispose');
+      const result = readVideoMeta(new Blob(['x'])).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(VIDEO_META_TIMEOUT_MS);
+
+      expect(await result).toMatchObject({ code: 'E_DECODE_FAILED' });
+      expect(dispose).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('reads creation time, Apple keys and rotation when the MOV is iPhone-like', async () => {
     // prd 3.1.5: creation time, location atom, rotation, duration, codec
     const mov = await makeVideo({

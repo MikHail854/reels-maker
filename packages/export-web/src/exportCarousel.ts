@@ -64,7 +64,8 @@ export async function exportOneCarousel(options: CarouselExportOptions): Promise
     const files: File[] = [];
     for await (const entry of slideEntries(options, session)) {
       const name = entry.path.join('/');
-      files.push(new File([entry.data], name, { type: SLIDE_MIME_TYPE }));
+      const type = name.endsWith('.mp4') ? 'video/mp4' : SLIDE_MIME_TYPE;
+      files.push(new File([entry.data], name, { type }));
       tick();
     }
     return files;

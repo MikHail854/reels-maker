@@ -13,8 +13,8 @@ import { t } from '../app/i18n/ru';
 import { useApp } from '../app/store';
 import { PhotoThumb } from '../components/SlideThumb';
 import { Button } from '../components/ui/Button';
-import { Toast } from '../components/ui/Toast';
-import { useToastQueue } from '../components/ui/toastQueue';
+import { ToastHost } from '../components/ui/ToastHost';
+import { type ToastQueue, useToastQueue } from '../components/ui/toastQueue';
 import { CaptionField, type ClipboardWriter } from './CaptionField';
 import { CarouselRow, type HandleProps } from './CarouselRow';
 import { clearSuspect, confirmSuspects, nextCaptionVariant, setCaptionText } from './edits';
@@ -40,6 +40,13 @@ type GroupViewProps = {
   readonly captions: PlanCaptions | null;
   readonly suspects: ReadonlyArray<ChapterSuspects>;
   readonly editingKey: string | null;
+  readonly showFormat?: boolean;
+  /**
+   * Toast queue shared by all shown groups (the owner renders its `ToastHost`), so their toasts do
+   * not cover each other; without it the group shows its own toast.
+   */
+  readonly toasts?: ToastQueue;
+  readonly onRemix?: (row: RowModel) => string;
   readonly onEdit: (key: string | null) => void;
   readonly renderEditor: (row: RowModel) => ReactNode;
   readonly onOpenSlide: (key: string, index: number) => void;
@@ -216,13 +223,14 @@ function SuspectsSection({
               />
               <Button
                 size="sm"
-                className="h-auto min-h-8 py-1 whitespace-normal"
+                aria-label={t('review.suspects.confirm')}
+                title={t('review.suspects.confirm')}
                 onClick={() => {
                   setOverrides((o) => confirmSuspects(o, [id]));
                 }}
                 data-testid="suspect-confirm"
               >
-                {t('review.suspects.confirm')}
+                {t('review.suspects.exclude')}
               </Button>
               <Button
                 size="sm"
@@ -295,7 +303,8 @@ export function GroupView(props: GroupViewProps) {
   const { listRef, drag, order, handleFor } = useRowDrag(entry.rows, props.onMove);
   const save = useCarouselSave(props.saveDeps);
   /** One toast for the caption rows («Скопировано», prd 3.22.8) and the save outcomes, queued. */
-  const toasts = useToastQueue();
+  const ownToasts = useToastQueue();
+  const toasts = props.toasts ?? ownToasts;
   const { notice: saveNotice, clearNotice } = save;
   const { push: pushToast } = toasts;
   const { editFor } = useStripEdits(toasts, (key) => isSaving(save.stateOf(key)));
@@ -323,7 +332,7 @@ export function GroupView(props: GroupViewProps) {
             {entry.title}
           </h1>
         </div>
-        <FormatSelector />
+        {props.showFormat !== false && <FormatSelector />}
       </div>
       {entry.rows.length === 0 ? (
         <div className="flex flex-col gap-1" data-testid="group-empty">
@@ -352,6 +361,9 @@ export function GroupView(props: GroupViewProps) {
                 {...(reorderable ? { handle: handleFor(row, index) } : {})}
                 {...dragState}
                 {...(shownIndex === undefined ? {} : { order: shownIndex })}
+                {...(!saving && props.onRemix
+                  ? { onRemix: () => pushToast(props.onRemix!(row)) }
+                  : {})}
                 editing={editingKey === row.key}
                 editor={editingKey === row.key ? props.renderEditor(row) : null}
                 onEdit={() => {
@@ -389,15 +401,7 @@ export function GroupView(props: GroupViewProps) {
         </ol>
       )}
       <SuspectsSection suspects={props.suspects} onOpen={props.onOpenSuspect} />
-      <Toast
-        message={toasts.current?.text ?? null}
-        {...(toasts.current === null ? {} : { messageId: toasts.current.id })}
-        {...(toasts.current?.durationMs === undefined
-          ? {}
-          : { durationMs: toasts.current.durationMs })}
-        {...(toasts.current?.action === undefined ? {} : { action: toasts.current.action })}
-        onHide={toasts.hide}
-      />
+      {props.toasts === undefined && <ToastHost toasts={toasts} />}
     </div>
   );
 }

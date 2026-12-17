@@ -81,6 +81,8 @@ export type WorkerPoolOptions = {
   readonly name?: string | undefined;
   /** Circuit breaker threshold; default {@link MAX_CONSECUTIVE_FRESH_CRASHES}. */
   readonly maxFreshCrashes?: number | undefined;
+  /** For costly model workers, grow only after this many consecutive backlogged completions. */
+  readonly growAfter?: number;
 };
 
 /** Options of {@link WorkerPool.run}. */
@@ -94,6 +96,8 @@ export type RunOptions<T> = {
 export type PoolTask<Api, T> = (api: Comlink.Remote<Api>) => Promise<T>;
 
 type Job = {
+  readonly enqueuedAt: number;
+  startedAt?: number;
   readonly task: (api: Comlink.Remote<unknown>) => Promise<unknown>;
   readonly signal: AbortSignal | undefined;
   readonly resolve: (value: unknown) => void;
@@ -128,6 +132,7 @@ function taskError(error: unknown): AppError {
 
 /** Lazily started pool of Comlink workers exposing `Api`. */
 export class WorkerPool<Api> {
+  readonly activity = { jobs: 0, waitMs: 0, busyMs: 0, peakWorkers: 0 };
   private readonly slots: Slot[];
   private readonly queue: Job[] = [];
   private readonly createWorker: () => Worker;
@@ -137,12 +142,17 @@ export class WorkerPool<Api> {
   private freshCrashes = 0;
   private failure: AppError | null = null;
   private disposed = false;
+  private readonly growAfter: number;
+  private parallelism: number;
+  private backlog = 0;
 
   constructor(options: WorkerPoolOptions) {
     const n =
       options.size === undefined
         ? poolSize(options.env ?? detectPoolEnv())
         : Math.max(1, Math.min(MAX_POOL_WORKERS, Math.floor(options.size)));
+    this.growAfter = options.growAfter ?? 0;
+    this.parallelism = this.growAfter > 0 ? 1 : n;
     this.slots = Array.from({ length: n }, () => ({
       worker: null,
       remote: null,
@@ -195,6 +205,7 @@ export class WorkerPool<Api> {
     if (signal?.aborted === true) return Promise.reject(this.cancelled('task cancelled'));
     return new Promise<T>((resolve, reject) => {
       const job: Job = {
+        enqueuedAt: performance.now(),
         task: task as unknown as Job['task'],
         signal,
         resolve: resolve as (value: unknown) => void,
@@ -294,8 +305,23 @@ export class WorkerPool<Api> {
     return remote;
   }
 
+  /** Start module loading during model initialization. No tasks are submitted. */
+  warmup(limit: number): void {
+    if (this.disposed || this.failure) return;
+    for (const slot of this.slots.slice(0, Math.min(limit, this.parallelism))) {
+      if (slot.worker) continue;
+      try {
+        this.spawn(slot);
+      } catch {
+        // Retry via the ordinary task path, which handles startup errors.
+        break;
+      }
+    }
+  }
+
   private dispatch(): void {
-    for (const slot of this.slots) {
+    for (let i = 0; i < this.parallelism; i++) {
+      const slot = this.slots[i]!;
       if (this.disposed || slot.job !== null) continue;
       const job = this.queue.shift();
       if (job) this.start(slot, job);
@@ -313,6 +339,13 @@ export class WorkerPool<Api> {
       return;
     }
     slot.job = job;
+    job.startedAt = performance.now();
+    this.activity.jobs++;
+    this.activity.waitMs += job.startedAt - job.enqueuedAt;
+    this.activity.peakWorkers = Math.max(
+      this.activity.peakWorkers,
+      this.slots.filter((s) => s.job !== null).length,
+    );
     // A task that throws synchronously becomes a rejection too.
     const work = Promise.resolve().then(() => job.task(remote));
     work.then(
@@ -331,7 +364,15 @@ export class WorkerPool<Api> {
     // The worker answered (a result or its own error): it runs, so the breaker resets.
     slot.proven = true;
     this.freshCrashes = 0;
+    this.activity.busyMs += performance.now() - (job.startedAt ?? performance.now());
     this.settle(job, result);
+    if (this.parallelism < this.size) {
+      this.backlog = this.queue.length > 0 ? this.backlog + 1 : 0;
+      if (this.backlog >= this.growAfter) {
+        this.parallelism++;
+        this.backlog = 0;
+      }
+    }
     this.dispatch();
   }
 }

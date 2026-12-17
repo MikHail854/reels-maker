@@ -4,6 +4,8 @@ import { performance } from 'node:perf_hooks';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  applyOverrides,
+  publicationOrder,
   buildPlan,
   type BuildPlanInput,
   type Chapter,
@@ -18,6 +20,8 @@ import {
   tripPlanSchema,
   type TripPlan,
 } from '../src/index';
+import refs from '../src/quality/sceneReferences.json';
+import { isWasteScene, snapshotFactor } from '../src/quality/wasteScene';
 import {
   BASE_TIME_MS,
   embeddingWithCosine,
@@ -661,4 +665,67 @@ describe('buildPlan — performance', () => {
     expect(plan.chapters.length).toBeGreaterThanOrEqual(10);
     expect(plan.summary?.carousel.slides).toHaveLength(20);
   });
+});
+
+describe('waste scene selection', () => {
+  it('keeps a high scoring dump available as an alternate only', () => {
+    const [first, ...rest] = makeDistinctPhotos(8, BASE_TIME_MS);
+    const dump = withFeatures(first!, {
+      embedding: Float32Array.from(refs.trash),
+      aesthetic: 10,
+      faces: null,
+      subject: null,
+    });
+    const plan = buildPlan(input([dump, ...rest]));
+    const ch = chapterOf(plan, dump.id);
+    expect(ch?.alternates).toContain(dump.id);
+    expect(slideIds(ch)).not.toContain(dump.id);
+  });
+  it('protects travel references and missing embeddings', () => {
+    expect(isWasteScene(Float32Array.from(refs.debris))).toBe(true);
+    for (const ref of [refs.heritage, refs.street, refs.nature, refs.travel, [1]])
+      expect(isWasteScene(Float32Array.from(ref))).toBe(false);
+    expect(isWasteScene(null)).toBe(false);
+  });
+});
+
+it('penalizes informational snapshots but protects scenic signage', () => {
+  for (const ref of [refs.sign, refs.windshield]) {
+    const v = Float32Array.from(ref);
+    expect(snapshotFactor(v, null)).toBeCloseTo(0.4);
+    expect(snapshotFactor(v, 1)).toBeCloseTo(0.7);
+  }
+  for (const ref of [refs.neon, refs.character, refs.art, refs.street])
+    expect(snapshotFactor(Float32Array.from(ref), 0)).toBe(1);
+  expect(snapshotFactor(null, null)).toBe(1);
+});
+
+it('isolates distant trips, balances the combined summary and scopes edits', () => {
+  const a = twoDays().flat();
+  const b = twoDays()
+    .flat()
+    .map((p) => ({ ...p, capturedAt: p.capturedAt + 280 * DAY_MS }));
+  const items = [...a, ...b];
+  const plan = buildPlan(input(items));
+  expect(plan.trips).toHaveLength(2);
+  const [first, second] = plan.trips!;
+  expect(first!.summary!.carousel).toEqual(buildPlan(input(a)).summary!.carousel);
+  expect(second!.summary!.carousel).toEqual(buildPlan(input(b)).summary!.carousel);
+  const ids = new Set(a.map((p) => p.id));
+  expect(plan.summary!.carousel.slides.map((s) => ids.has(s.itemId))).toEqual([true, false, true]);
+  const key = first!.key;
+  const other = second!.summary!.carousel.coverId;
+  const edits = makeOverrides({ carousels: { [key]: { title: 'Local', added: [other] } } });
+  const effective = applyOverrides(plan, edits, items).plan;
+  expect(effective.trips![0]!.summary!.title).toBe('Local');
+  expect(effective.trips![0]!.summary!.carousel.slides.every((s) => ids.has(s.itemId))).toBe(true);
+  expect(effective.trips![1]).toEqual(second);
+  expect(effective.summary).toEqual(plan.summary);
+  expect(publicationOrder(plan, edits, (c) => c.dateFrom).map((e) => e.key)).toEqual([
+    'summary',
+    key,
+    ...first!.chapterIds,
+    second!.key,
+    ...second!.chapterIds,
+  ]);
 });

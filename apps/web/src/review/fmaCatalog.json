@@ -1,0 +1,98 @@
+﻿[
+    {
+        "id":  "fma-holiznacc0-roof-tops",
+        "title":  "Roof Tops",
+        "bpm":  80.7,
+        "mood":  "lofi-chill",
+        "author":  "HoliznaCC0",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://freemusicarchive.org/music/holiznacc0/summer-air-lo-fi/roof-tops/",
+        "sha256":  "f6e619fbfdc0898c409494d5c810d34d9cd29be2b75bb2d8c197e1edb37155b5",
+        "file":  "fma-holiznacc0-roof-tops.mp3",
+        "start":  36.78
+    },
+    {
+        "id":  "fma-holiznacc0-tranquil-mindscape-lofi-happy-reflection",
+        "title":  "Tranquil Mindscape ( Lofi , Happy , Reflection )",
+        "bpm":  143.6,
+        "mood":  "lofi-chill",
+        "author":  "HoliznaCC0",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/tranquil-mindscape-lofi-happy-reflection/",
+        "sha256":  "488d9693c13e44c5213c0647ee89ea91b21e17d9ac602225a78ee089720134c0",
+        "file":  "fma-holiznacc0-tranquil-mindscape-lofi-happy-reflection.mp3",
+        "start":  18.646
+    },
+    {
+        "id":  "fma-holiznacc0-saturation-lofi-calm-relaxed",
+        "title":  "Saturation ( Lofi , Calm , Relaxed )",
+        "bpm":  184.6,
+        "mood":  "lofi-chill",
+        "author":  "HoliznaCC0",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/saturation-lofi-calm-relaxed/",
+        "sha256":  "340a14dffd98001edbae1e7da16e2b9f8f54e0687cd215fa5dfc0b351f4777c2",
+        "file":  "fma-holiznacc0-saturation-lofi-calm-relaxed.mp3",
+        "start":  21.386
+    },
+    {
+        "id":  "fma-holiznacc0-doodles-lofi-happy-mp3",
+        "title":  "Doodles ( LoFi , Happy ).mp3",
+        "bpm":  86.1,
+        "mood":  "lofi-chill",
+        "author":  "HoliznaCC0",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/doodles-lofi-happy-mp3/",
+        "sha256":  "84db72387b14fa51294ba76a0bb3f72f39172527e5eb7964da8567596561ae72",
+        "file":  "fma-holiznacc0-doodles-lofi-happy-mp3.mp3",
+        "start":  45.209
+    },
+    {
+        "id":  "fma-holiznacc0-infinite-echoes-lofi-dreamy-soft",
+        "title":  "Infinite Echoes ( Lofi , Dreamy , Soft )",
+        "bpm":  129.2,
+        "mood":  "lofi-chill",
+        "author":  "HoliznaCC0",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/infinite-echoes-lofi-dreamy-soft/",
+        "sha256":  "0e526a82107409f9937974100dd176e4f5b6c0af115ce6ad8f68d36dc2fd1702",
+        "file":  "fma-holiznacc0-infinite-echoes-lofi-dreamy-soft.mp3",
+        "start":  24.961
+    },
+    {
+        "id":  "fma-holiznacc0-walking-away-lofi-peaceful-motivating",
+        "title":  "Walking Away ( Lofi , Peaceful , Motivating )",
+        "bpm":  80.7,
+        "mood":  "lofi-chill",
+        "author":  "HoliznaCC0",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/walking-away-lofi-peaceful-motivating/",
+        "sha256":  "fd8a618a4076b76f02f69414d6beb4ad7ddf3b8c26164085bd6dc1a9fd2f7610",
+        "file":  "fma-holiznacc0-walking-away-lofi-peaceful-motivating.mp3",
+        "start":  35.387
+    },
+    {
+        "id":  "fma-holiznacc0-one-night-in-france-lofi-nostalgic-chill",
+        "title":  "One Night In France ( Lofi, Nostalgic, Chill )",
+        "bpm":  86.1,
+        "mood":  "lofi-chill",
+        "author":  "HoliznaCC0",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/one-night-in-france-lofi-nostalgic-chill/",
+        "sha256":  "9043a6d5468598f9ff9ec1e70970e9690f324dedea160f2bc266eec9e883d7b0",
+        "file":  "fma-holiznacc0-one-night-in-france-lofi-nostalgic-chill.mp3",
+        "start":  45.232
+    },
+    {
+        "id":  "fma-holiznacc0-going-home",
+        "title":  "Going _Home_",
+        "bpm":  64.6,
+        "mood":  "lofi-chill",
+        "author":  "HoliznaCC0",
+        "licence":  "CC0-1.0",
+        "provenance":  "https://freemusicarchive.org/music/holiznacc0/public-domain-lofi/going-home-3/",
+        "sha256":  "fd62a8ab5999c0b9d972b623156bf24126476ec754c7425e369d5a304d491651",
+        "file":  "fma-holiznacc0-going-home.mp3",
+        "start":  44.35
+    }
+]

@@ -3,8 +3,9 @@
  * output, analysed items, the geo dataset, settings and overrides. Built by `runTrip`, updated by
  * `rebuild`; the UI (T20) keeps it in its store.
  */
-import type { AnalysisStats } from '@trip-pack/analysis-web';
+import type { AnalysisRuntime, AnalysisStats, AnalysisTimings } from '@trip-pack/analysis-web';
 import { FEATURES } from '../app/features';
+import type { MainThreadLoad } from './mainThreadLoad';
 import {
   type AppliedPlan,
   type AppError,
@@ -59,6 +60,21 @@ export type TripSession = {
   readonly posterErrors: ReadonlyArray<ItemError>;
   /** What the analysis did (cache hits, tier-1/tier-2 runs). */
   readonly stats: AnalysisStats;
+  /** Initial run only. Task times overlap and include queueing. */
+  readonly timings?: {
+    readonly totalMs: number;
+    readonly hiddenMs?: number;
+    readonly prepareMs: number;
+    readonly analysisMs: number;
+    readonly waitForPlanMs: number;
+    readonly planMs: number;
+    readonly nearDuplicatesMs?: number;
+    readonly tasks: AnalysisTimings;
+    readonly pixelCacheHits: number;
+    readonly runtime: AnalysisRuntime;
+    /** Main-thread long tasks during the analysis stage (prd 3.25.3). */
+    readonly mainThread?: MainThreadLoad;
+  };
 };
 
 /** Inputs of {@link planOf}. */
@@ -112,8 +128,11 @@ export function planInputOf(input: PlanInput): BuildPlanInput {
  *
  * @throws AppError `E_INTERNAL` when core produces an invalid plan
  */
-export function planOf(input: PlanInput): { plan: TripPlan; applied: AppliedPlan } {
-  const plan = buildPlan(planInputOf(input));
+export function planOf(
+  input: PlanInput,
+  duplicatePhase?: (active: boolean) => void,
+): { plan: TripPlan; applied: AppliedPlan } {
+  const plan = buildPlan(planInputOf(input), duplicatePhase);
   // Auto-enhance parked (FEATURES.autoEnhance): stored enhance overrides are kept but ignored.
   const overrides = FEATURES.autoEnhance
     ? input.overrides

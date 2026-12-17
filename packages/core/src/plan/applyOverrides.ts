@@ -230,7 +230,39 @@ export function applyOverrides(
   if (summary !== null) {
     summary = { ...summary, carousel: recolor(summary.carousel, SUMMARY_KEY, photos, enhance) };
   }
-  const keys = [...(plan.summary === null ? [] : [SUMMARY_KEY]), ...plan.chapters.map((c) => c.id)];
+  const trips = plan.trips?.map((t) => {
+    if (!t.summary) return t;
+    const own = new Set(
+      chapters.filter((c) => t.chapterIds.includes(c.id)).flatMap((c) => c.itemIds),
+    );
+    const allowed = (id: string) => own.has(id) && addable(id);
+    const edit = edits[t.key];
+    const result = edit
+      ? editCarousel(
+          t.summary.carousel,
+          t.summary.alternates,
+          edit,
+          { photos, format, allowed, addable: allowed },
+          SUMMARY_ALTERNATES_MAX,
+        )
+      : t.summary;
+    return {
+      ...t,
+      summary: {
+        title: edit?.title ?? t.summary.title,
+        alternates: result.alternates,
+        carousel: recolor(result.carousel, t.key, photos, enhance),
+      },
+    };
+  });
+  const keys = [
+    ...(trips ?? []).filter((t) => t.summary).map((t) => t.key),
+    ...(plan.summary === null ? [] : [SUMMARY_KEY]),
+    ...plan.chapters.map((c) => c.id),
+  ];
   const skipCarousels = keys.filter((key) => edits[key]?.excludedFromExport === true);
-  return { plan: parseTripPlan({ ...plan, chapters, summary }), skipCarousels };
+  return {
+    plan: parseTripPlan({ ...plan, chapters, summary, ...(trips ? { trips } : {}) }),
+    skipCarousels,
+  };
 }

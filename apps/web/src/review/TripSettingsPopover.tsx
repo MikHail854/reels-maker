@@ -90,7 +90,8 @@ function TripSettingsPanel({ onClose }: { readonly onClose: () => void }) {
           }}
           tone="dialog"
           size="sm"
-          className="flex-wrap self-start"
+          // One row from `sm`; on phones, where four do not fit, an even 2 × 2 grid.
+          className="self-stretch max-sm:grid max-sm:grid-cols-2 sm:self-start"
         />
       </div>
       <DateRangeSection
@@ -104,7 +105,7 @@ function TripSettingsPanel({ onClose }: { readonly onClose: () => void }) {
         {...(validation === null ? {} : { errorId: errorId })}
       />
       {validation !== null && <SettingsValidation id={errorId} message={t(validation)} />}
-      <div className="flex flex-wrap justify-end gap-2 border-t border-line pt-4">
+      <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:justify-end">
         <Button onClick={reshuffle} data-testid="rebuild">
           {t('settings.reshuffle')}
         </Button>
@@ -135,7 +136,7 @@ export function TripSettingsPopover({ open, onClose, anchorRef }: TripSettingsPo
       anchorRef={anchorRef}
       label={t('review.tripSettings')}
       // Phones: the panel is clamped to the viewport width; tall content scrolls inside it.
-      className="max-h-[calc(100dvh-16px)] w-[360px] overflow-y-auto p-5"
+      className="max-h-[calc(100dvh-16px)] w-[400px] overflow-y-auto p-5"
       testId="trip-settings-popover"
     >
       <TripSettingsPanel onClose={close} />

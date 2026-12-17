@@ -39,3 +39,5 @@ export * from './types/parse';
 export * from './types/plan';
 export * from './types/readonly';
 export * from './types/request';
+
+export * from './quality/wasteScene';

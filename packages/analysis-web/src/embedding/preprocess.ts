@@ -46,19 +46,15 @@ export function preprocessInto(
 ): void {
   const s = cfg.size;
   const target = shortestEdgeSize(src.width, src.height, s);
-  const r = resizeBicubic(src, target.widthPx, target.heightPx);
-  const left = Math.floor((r.width - s) / 2);
-  const top = Math.floor((r.height - s) / 2);
+  const r = resizeBicubic(src, target.widthPx, target.heightPx, s, s);
   const plane = s * s;
+  // Each channel has only 256 distinct values after Pillow-compatible rounding.
+  const normalized = new Float32Array(256);
   for (let c = 0; c < 3; c++) {
     const mean = cfg.mean[c] ?? 0;
     const std = cfg.std[c] ?? 1;
+    for (let v = 0; v < 256; v++) normalized[v] = (v / 255 - mean) / std;
     const base = offset + c * plane;
-    for (let y = 0; y < s; y++) {
-      for (let x = 0; x < s; x++) {
-        const v = r.data[((y + top) * r.width + (x + left)) * 4 + c] ?? 0;
-        out[base + y * s + x] = (v / 255 - mean) / std;
-      }
-    }
+    for (let i = 0; i < plane; i++) out[base + i] = normalized[r.data[i * 4 + c]!]!;
   }
 }

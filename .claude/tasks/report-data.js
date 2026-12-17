@@ -6,13 +6,21 @@ window.REPORT_DATA = {
   tagline: "Загружаешь всю поездку — получаешь готовый контент: без дублей и брака, по главам, с готовыми каруселями. Всё в браузере, файлы никуда не уходят.",
 
   now: {
-    stage: "Версия 1.9 (отмена действий, скачивание через браузер): готова, ждёт вашей проверки вместе с 1.8",
+    stage: "Версия 1.10 (скорость обработки): готова, нужен ваш замер в своём Chrome",
     summary: "Добавлены кнопки «Отменить» / «Повторить» (и Ctrl+Z / Ctrl+Shift+Z) до 50 шагов; «Сохранить» у карусели скачивает архив через браузер (в меню загрузок есть «Открыть» и «Показать в папке»), пока он готовится — «Скачивание… i из k» и полоса прогресса.",
     appStatus: "Приложение открывается и работает целиком: выбор поездки → обработка → дни и карусели → подписи → сохранение. Подписи пока из сборника фраз; ИИ-текст отложен."
   },
 
-  lastUpdated: "2026-12-11",
+  lastUpdated: "2026-12-17",
   userActions: [
+    {
+      title: "Повторите замер скорости в своём Chrome (5 минут)",
+      details: [
+        "npx -y pnpm@10.34.9 dev → http://localhost:5173/?debug=1 → папка «Астана сентябрь 2026».",
+        "В отчёте о производительности проверьте строки «Декодирование · отдельный поток» и «Главный поток».",
+        "Пришлите отчёт целиком — сравним со 125.9 с."
+      ]
+    },
     {
       title: "Проверьте отмену и скачивание (5 минут)",
       details: [
@@ -328,6 +336,24 @@ window.REPORT_DATA = {
         { id: 72, name: "web: edit history in the store", title: "Память последних правок", what: "Приложение запоминает до 50 последних правок (кадры, порядок, подписи, формат, цвет), чтобы их можно было отменить и вернуть.", status: "done", progress: 100, notes: "Wave 45. prd 3.24.1.1-1.5. Code review APPROVED iter 1 (+fixes), test review APPROVED iter 1.", updatedAt: "2026-12-10T23:00:00" },
         { id: 74, name: "web: browser downloads + progress", title: "Скачивание через браузер с прогрессом", what: "«Сохранить» у карусели скачивает один архив через браузер (в меню загрузок есть «Открыть» и «Показать в папке»); пока архив готовится, видны надпись «Скачивание…» и полоса прогресса.", status: "done", progress: 100, notes: "Wave 45. prd 3.24.2-3.24.3. Code review APPROVED iter 1 (+fixes), test review APPROVED iter 1.", updatedAt: "2026-12-10T23:00:00" },
         { id: 73, name: "web: undo/redo controls + shortcuts", title: "Кнопки «Отменить» и «Повторить»", what: "В шапке две кнопки-стрелки и сочетания Ctrl+Z / Ctrl+Shift+Z; «Вернуть» после удаления кадра работает через ту же отмену.", status: "done", progress: 100, notes: "Wave 46. prd 3.24.1.6-1.7. Code review APPROVED iter 1, test review APPROVED iter 1.", updatedAt: "2026-12-10T23:00:00" }
+      ]
+    },
+    {
+      id: "TP-MVP1.10",
+      title: "Trip Pack — MVP-1.10 analysis speed: decoding off the main thread (prd 3.25)",
+      titleRu: "Версия 1.10: быстрее обработка фото и видео",
+      status: "done", endDate: "2026-12-17",
+      startDate: "2026-12-17",
+      stages: [
+        { title: "Декодирование в отдельном потоке, быстрые обложки видео, замер нагрузки", taskIds: [75, 76, 77], note: "Распаковка HEIC и видео перестаёт мешать интерфейсу и наоборот." },
+        { title: "Повторный замер на поездке в Астану", taskIds: [78], milestone: true, note: "Сравнить со 125.9 с до изменений." }
+      ],
+      tasks: [
+        { id: 75, name: "analysis-web: decode worker", title: "Распаковка фото и видео в отдельном потоке", what: "HEIC, JPEG и кадры видео распаковываются в фоновом потоке, поэтому аппаратный декодер не ждёт, пока освободится вкладка.", status: "done", progress: 100, notes: "Wave 47. prd 3.25.1. Bench: decode 80–85 ms/file alone, 203 ms/file with a busy main thread. Code review APPROVED iter 1 (+follow-ups), test review APPROVED iter 2.", updatedAt: "2026-12-17T17:00:00" },
+        { id: 76, name: "media-web: key-frame poster", title: "Быстрая обложка видео", what: "Обложка видео берётся с ближайшего ключевого кадра до 10 % длины — один кадр вместо десятков, без долгих задержек.", status: "done", progress: 100, notes: "Wave 47. prd 3.25.2. Bench: median 105 → 70 ms, max 1183 → 132 ms. Code review APPROVED iter 1 (+follow-ups), test review APPROVED iter 2.", updatedAt: "2026-12-17T17:00:00" },
+        { id: 77, name: "web: main-thread long tasks", title: "Замер загрузки вкладки", what: "Отчёт о скорости показывает, сколько времени вкладка была занята, — видно, что ещё тормозит обработку.", status: "done", progress: 100, notes: "Wave 47. prd 3.25.3. Code review APPROVED iter 1 (+follow-ups), test review APPROVED iter 2.", updatedAt: "2026-12-17T17:00:00" },
+        { id: 78, name: "perf: re-measure (Astana)", title: "Повторный замер скорости", what: "Проверка на вашей поездке: насколько быстрее стала обработка.", status: "done", progress: 100, notes: "Wave 48. Headless 61.9 -> 57.1 s, headed 66.7 -> 60.0 s like-for-like; owner run was 125.9 s in own Chrome. docs/perf.md.", updatedAt: "2026-12-17T18:00:00" },
+        { id: 79, name: "hardening: hostile files, headers, CI", title: "Защита от вредоносных файлов и атак", what: "Подложенный скрипт, «бомба» или испорченный снимок исключаются и не вешают вкладку; усилены заголовки сайта и проверка зависимостей.", status: "in_review", progress: 90, notes: "Wave 49. prd 3.26, docs/security.md. Code review iter 1: findings fixed. Checked on trip C (Astana): metadata of all 416 photos identical to the old reader, no false exclusions, analysis 58.9 s. Lint and the full E2E suite green. No second review after the fixes.", updatedAt: "2026-12-17T19:00:00" }
       ]
     }
   ]

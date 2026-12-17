@@ -23,16 +23,16 @@ type Coeffs = {
 };
 
 /** Port of Pillow's `precompute_coeffs` (Resample.c). */
-function coeffs(inSize: number, outSize: number): Coeffs {
+function coeffs(inSize: number, outSize: number, offset: number, length: number): Coeffs {
   const scale = inSize / outSize;
   const filterScale = Math.max(scale, 1);
   const support = 2 * filterScale;
   const stride = Math.ceil(support) * 2 + 1;
-  const start = new Int32Array(outSize);
-  const count = new Int32Array(outSize);
-  const weights = new Float64Array(outSize * stride);
-  for (let xx = 0; xx < outSize; xx++) {
-    const center = (xx + 0.5) * scale;
+  const start = new Int32Array(length);
+  const count = new Int32Array(length);
+  const weights = new Float64Array(length * stride);
+  for (let xx = 0; xx < length; xx++) {
+    const center = (offset + xx + 0.5) * scale;
     const xmin = Math.max(Math.trunc(center - support + 0.5), 0);
     const xmax = Math.min(Math.trunc(center + support + 0.5), inSize) - xmin;
     let sum = 0;
@@ -50,54 +50,73 @@ function coeffs(inSize: number, outSize: number): Coeffs {
   return { start, count, weights, stride };
 }
 
-const clip8 = (v: number): number => (v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v));
+// Uint8ClampedArray handles saturation. Round first to preserve half-up ties.
+const clip8 = Math.round;
 
-function horizontal(src: RgbaPixels, outW: number): Uint8ClampedArray {
-  const { width: inW, height: inH } = src;
-  const cx = coeffs(inW, outW);
-  const tmp = new Uint8ClampedArray(outW * inH * 4);
-  for (let y = 0; y < inH; y++) {
-    for (let xx = 0; xx < outW; xx++) {
-      const s = cx.start[xx] ?? 0;
-      const n = cx.count[xx] ?? 0;
-      for (let c = 0; c < 4; c++) {
-        let acc = 0;
-        for (let k = 0; k < n; k++) {
-          acc += (src.data[(y * inW + s + k) * 4 + c] ?? 0) * (cx.weights[xx * cx.stride + k] ?? 0);
-        }
-        tmp[(y * outW + xx) * 4 + c] = clip8(acc);
-      }
-    }
-  }
-  return tmp;
-}
-
-function vertical(
-  tmp: Uint8ClampedArray,
-  inH: number,
+/** Compute only the requested center crop, keeping the full resize's pixel coordinates. */
+export function resizeBicubic(
+  src: RgbaPixels,
   outW: number,
   outH: number,
-): Uint8ClampedArray {
-  const cy = coeffs(inH, outH);
-  const out = new Uint8ClampedArray(outW * outH * 4);
-  for (let yy = 0; yy < outH; yy++) {
-    const s = cy.start[yy] ?? 0;
-    const n = cy.count[yy] ?? 0;
-    for (let x = 0; x < outW; x++) {
-      for (let c = 0; c < 4; c++) {
-        let acc = 0;
-        for (let k = 0; k < n; k++) {
-          acc += (tmp[((s + k) * outW + x) * 4 + c] ?? 0) * (cy.weights[yy * cy.stride + k] ?? 0);
-        }
-        out[(yy * outW + x) * 4 + c] = clip8(acc);
-      }
+  cropWidth = outW,
+  cropHeight = outH,
+): RgbaPixels {
+  const left = Math.floor((outW - cropWidth) / 2);
+  const top = Math.floor((outH - cropHeight) / 2);
+  const rowBytes = cropWidth * 4;
+  if (outW === src.width && outH === src.height) {
+    const data = new Uint8ClampedArray(rowBytes * cropHeight);
+    for (let y = 0; y < cropHeight; y++) {
+      const start = ((top + y) * src.width + left) * 4;
+      data.set(src.data.subarray(start, start + rowBytes), y * rowBytes);
     }
+    return { data, width: cropWidth, height: cropHeight };
   }
-  return out;
+  const cx = coeffs(src.width, outW, left, cropWidth);
+  const cy = coeffs(src.height, outH, top, cropHeight);
+  const first = cy.start[0]!;
+  const last = cy.start[cropHeight - 1]! + cy.count[cropHeight - 1]!;
+  const tmp = new Uint8ClampedArray(rowBytes * (last - first));
+  for (let y = first; y < last; y++) {
+    resampleLine(src.data, y * src.width * 4, 4, cx, tmp, (y - first) * rowBytes, 4);
+  }
+  const data = new Uint8ClampedArray(rowBytes * cropHeight);
+  for (let x = 0; x < cropWidth; x++) {
+    resampleLine(tmp, x * 4 - first * rowBytes, rowBytes, cy, data, x * 4, rowBytes);
+  }
+  return { data, width: cropWidth, height: cropHeight };
 }
 
-/** Resizes RGBA pixels to `outW`×`outH` exactly like Pillow's BICUBIC filter. */
-export function resizeBicubic(src: RgbaPixels, outW: number, outH: number): RgbaPixels {
-  const tmp = horizontal(src, outW);
-  return { data: vertical(tmp, src.height, outW, outH), width: outW, height: outH };
+/** Apply identical taps to all channels, rounding to 8 bits between the two passes. */
+function resampleLine(
+  input: Uint8ClampedArray,
+  srcOffset: number,
+  srcStep: number,
+  taps: Coeffs,
+  output: Uint8ClampedArray,
+  dstOffset: number,
+  dstStep: number,
+): void {
+  const { start, count, weights, stride } = taps;
+  for (let i = 0; i < start.length; i++) {
+    let p = srcOffset + start[i]! * srcStep;
+    const n = count[i]!;
+    // Accumulate in the original order before rounding.
+    let r = 0,
+      g = 0,
+      b = 0,
+      a = 0;
+    for (let k = 0; k < n; k++, p += srcStep) {
+      const weight = weights[i * stride + k]!;
+      r += input[p]! * weight;
+      g += input[p + 1]! * weight;
+      b += input[p + 2]! * weight;
+      a += input[p + 3]! * weight;
+    }
+    const dst = dstOffset + i * dstStep;
+    output[dst] = clip8(r);
+    output[dst + 1] = clip8(g);
+    output[dst + 2] = clip8(b);
+    output[dst + 3] = clip8(a);
+  }
 }

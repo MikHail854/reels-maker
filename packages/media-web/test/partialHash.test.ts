@@ -28,6 +28,14 @@ function bytes(length: number, seed: number): Uint8Array<ArrayBuffer> {
 }
 
 describe('headTailHash', () => {
+  it('reads a small file once while preserving the doubled hash input', async () => {
+    const data = bytes(1024, 9);
+    const file = new Blob([data]);
+    const slice = vi.spyOn(file, 'slice');
+    expect(await headTailHash(file)).toBe(await sha256Hex(concatBytes(data, data)));
+    expect(slice).toHaveBeenCalledTimes(1);
+  });
+
   it('returns the same hash when copies are byte-identical', async () => {
     // prd 3.1.4
     const data = bytes(3 * CHUNK, 1);

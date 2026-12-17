@@ -16,7 +16,8 @@
  *   item and decode size, not by colour), so a colour-only change (enhance switches, strength,
  *   «До/после», prd 3.20.5–3.20.7) re-renders without decoding the file again.
  * Each kind has its own bounded lane; an aborted request leaves its lane at once (off-screen tiles
- * cancel their decodes). Every returned `ImageBitmap` belongs to the caller.
+ * cancel their decodes). Every returned `ImageBitmap` belongs to the caller and has the orientation
+ * baked in ({@link uprightBitmap}), so any canvas can show it.
  */
 import {
   AppError,
@@ -39,6 +40,7 @@ import {
 
 import { heicNativeOnce } from '../export/heicNative';
 import { LUT_URLS } from '../export/lutUrls';
+import { uprightBitmap } from './uprightBitmap';
 
 /**
  * Slide preview size of the default 4:5 format (prd 3.8.1), ≈ 2× a 180 CSS px card. Other formats:
@@ -244,7 +246,7 @@ export function createMediaService(
     if (item.format !== 'heic') return browser(itemId, target, signal);
     const decoder = await heicDecoder();
     const longSidePx = Math.max(target.widthPx, target.heightPx);
-    return (await decoder.decode(file, longSidePx, { signal })).bitmap;
+    return (await decoder.decode(file, longSidePx, { signal, quality: 'high' })).bitmap;
   }
 
   return {
@@ -259,7 +261,7 @@ export function createMediaService(
           heic: decoder,
           tier1LongSidePx: THUMB_LONG_SIDE_PX,
         });
-        return result.bitmap;
+        return item.format === 'heic' ? result.bitmap : uprightBitmap(result.bitmap);
       }),
     slidePreview: (slide, look, signal, format = SLIDE_FORMAT_DEFAULT) =>
       run(lanes.slide, signal, async (s) => {
@@ -277,7 +279,10 @@ export function createMediaService(
     image: (itemId, target, signal, adjust) =>
       run(lanes.full, signal, async (s) => {
         const size = capped(target);
-        if (adjust === undefined) return decodeOriented(itemId, size, s);
+        if (adjust === undefined) {
+          const decoded = await decodeOriented(itemId, size, s);
+          return photo(itemId).item.format === 'heic' ? decoded : uprightBitmap(decoded);
+        }
         const cacheable = Math.max(size.widthPx, size.heightPx) <= screenLongSidePx();
         const bitmap = cacheable
           ? await fullSources.take(sizeKey(itemId, size), () => decodeOriented(itemId, size, s))

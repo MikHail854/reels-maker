@@ -40,7 +40,12 @@ export default defineProject({
       'comlink',
       '@mediapipe/tasks-vision',
       'onnxruntime-web/wasm',
+      // Decode worker tests (prd 3.25.1): media-web deps reached inside the worker.
+      '@trip-pack/media-web > exifr',
+      'mediabunny',
     ],
+    // libheif's wasm bundle is loaded lazily as-is, never pre-bundled (T8 note).
+    exclude: ['libheif-js'],
   },
   worker: { format: 'es' },
   test: {

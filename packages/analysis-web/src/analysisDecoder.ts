@@ -16,15 +16,30 @@ import {
   decodeTier1,
   decodeTier2,
   type HeicDecoder,
+  type HeicPath,
   MAX_HEVC_DECODERS,
   type PhotoSource,
+  type PosterStats,
   Semaphore,
   type Tier1Result,
   videoPoster,
 } from '@trip-pack/media-web';
+import { AnalysisConcurrency } from './analysisConcurrency';
+
+/** Where decoding ran (prd 3.25.1.5); `none` before the first decode. */
+export type DecodeBackendKind = 'worker' | 'thread' | 'none';
 
 /** Decoded images of one item; see {@link createAnalysisDecoder}. */
 export interface AnalysisDecoder {
+  /** Decode worker or main thread (prd 3.25.1.5); absent = in-thread decoder / test fake. */
+  backendKind?(): DecodeBackendKind;
+  /** Resolves when pending stats updates have arrived (decode worker, prd 3.25.1.3). */
+  flush?(): Promise<void>;
+  readonly concurrency?: AnalysisConcurrency['stats'];
+  finished?(video: boolean, remaining: number): void;
+  readonly posterStats?: PosterStats;
+  readonly hevcQueue?: { waits: number; totalMs: number; maxMs: number; maxHeldMs: number };
+  readonly heicPaths?: Readonly<Record<HeicPath, number>>;
   /**
    * Tier-1 image (≤ 256 px, prd 3.2.1); with `keepTier2` the 512 image is returned too when it
    * was decoded anyway (one decode for both tiers, T8 note).
@@ -65,22 +80,88 @@ function photoSource(item: PhotoItem, file: File): PhotoSource {
   };
 }
 
+/** Measure contention separately from time spent holding the shared hardware slots. */
+class AnalysisSlots extends Semaphore {
+  readonly stats = { waits: 0, totalMs: 0, maxMs: 0, maxHeldMs: 0 };
+  readonly budget = new AnalysisConcurrency(this.limit, this.stats);
+  private readonly serial = new Semaphore(1);
+  override async acquire(signal?: AbortSignal): Promise<() => void> {
+    const limited = this.budget.stats.current === 1;
+    const blocked = this.inUse >= this.limit || (limited && this.serial.inUse > 0);
+    const start = performance.now();
+    const leave = limited ? await this.serial.acquire(signal) : undefined;
+    let release: () => void;
+    try {
+      release = await super.acquire(signal);
+    } catch (error) {
+      leave?.();
+      throw error;
+    }
+    const acquired = performance.now();
+    if (blocked) {
+      this.stats.waits++;
+      this.stats.totalMs += acquired - start;
+      this.stats.maxMs = Math.max(this.stats.maxMs, acquired - start);
+    }
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.stats.maxHeldMs = Math.max(this.stats.maxHeldMs, performance.now() - acquired);
+      release();
+      leave?.();
+    };
+  }
+}
+
 /** Decoder over media-web with one shared HEVC semaphore and a lazy HEIC decoder. */
 export function createAnalysisDecoder(options: AnalysisDecoderOptions): AnalysisDecoder {
-  const slots = new Semaphore(MAX_HEVC_DECODERS);
+  const slots = new AnalysisSlots(MAX_HEVC_DECODERS);
+  const posterStats = {
+    hevc: 0,
+    unsupported: 0,
+    retries: 0,
+    timeouts: 0,
+    failed: 0,
+    maxDecodeMs: 0,
+  };
+  const heicPaths = { native: 0, webcodecs: 0, libheif: 0 };
   let heic: HeicDecoder | null = null;
   const heicFor = (item: PhotoItem): HeicDecoder | undefined => {
     if (item.format !== 'heic') return undefined;
-    heic ??= createHeicDecoder({ heicNative: options.heicNative, slots });
+    if (!heic) {
+      const decoder = createHeicDecoder({ heicNative: options.heicNative, slots });
+      heic = {
+        ...decoder,
+        async decode(...args) {
+          const result = await decoder.decode(...args);
+          heicPaths[result.path]++;
+          return result;
+        },
+      };
+    }
     return heic;
   };
   return {
+    heicPaths,
+    hevcQueue: slots.stats,
+    concurrency: slots.budget.stats,
+    finished: (video, remaining) => slots.budget.finished(video, remaining),
+    posterStats,
     tier1: (item, file, keepTier2, signal) =>
       decodeTier1(photoSource(item, file), { signal, heic: heicFor(item), keepTier2 }),
     tier2: (item, file, signal) =>
       decodeTier2(photoSource(item, file), { signal, heic: heicFor(item) }),
     poster: (item, file, signal) =>
-      videoPoster(file, { signal, slots, durationSec: item.durationSec }),
+      videoPoster(file, {
+        signal,
+        slots,
+        durationSec: item.durationSec,
+        stats: posterStats,
+        // A stalled first seek can occupy half the shared HEVC capacity.
+        // Retry the identical timestamp on a fresh track with the full 20 s budget.
+        firstAttemptMs: 4_000,
+      }),
     clone: (bitmap) => createImageBitmap(bitmap),
     dispose: () => {
       heic?.dispose();

@@ -10,11 +10,34 @@ import type { AppError, Look } from '@trip-pack/core';
 
 import { modelKindOf } from '../errorKinds';
 
+export const clipText = {
+  suggest: 'Найти удачный момент',
+  searching: 'Сравниваем фрагменты…',
+  noMoment: 'Не удалось подобрать момент. Выберите границы вручную.',
+  open: 'Выбрать фрагмент',
+  start: 'Начало, с',
+  end: 'Конец, с',
+  play: 'Смотреть фрагмент',
+  save: 'Скачать MP4',
+  cancel: 'Отменить',
+  close: 'Закрыть',
+  invalid: 'Выберите отрезок до 60 секунд в пределах видео.',
+  failed: 'Не удалось сохранить фрагмент. Проверьте поддержку кодеков в браузере.',
+  unreadable: 'Браузер не смог воспроизвести это видео.',
+};
+
 export const ru = {
   'app.title': 'Trip Pack',
   'app.nav.back': 'Назад',
   'app.nav.about': 'О программе',
   'app.restart': 'Начать заново',
+  'app.restart.title': 'Начать заново?',
+  'app.restart.text':
+    'Откроется стартовый экран. Анализ и ваши правки хранятся в браузере: если снова выбрать те же файлы, поездка откроется быстро. Несохранённые рилсы придётся собрать заново.',
+  'app.restart.cancel': 'Отмена',
+  'links.label': 'О приложении и документы',
+  'links.privacy.short': 'Политика',
+  'links.terms.short': 'Условия',
 
   // --- prd §4 error table ---
   'error.E_UNSUPPORTED_BROWSER':
@@ -73,6 +96,29 @@ export const ru = {
   'pick.mobileHint': 'На телефоне выбирайте до 500 файлов — иначе может не хватить памяти',
   'pick.mobileTooMany': 'Выбрано больше 500 файлов — на телефоне обработка может прерваться',
   'pick.start': 'Начать',
+  'pick.clearCache': 'Очистить кэш анализа',
+  'pick.cacheExplain':
+    'Результаты анализа всех поездок в этом браузере будут удалены. Фотографии, ручные правки, настройки и загруженные модели сохранятся. Следующий анализ займёт больше времени.',
+  'pick.cacheCleared': 'Кэш очищен. Можно начинать новый замер.',
+  'pick.cacheFailed':
+    'Не удалось очистить кэш. Закройте другие вкладки приложения и повторите попытку.',
+  'pick.cancelCache': 'Отмена',
+  'pick.confirmCache': 'Очистить',
+  'pick.clearing': 'Очистка…',
+  'perf.title': 'Время обработки',
+  'perf.copy': 'Скопировать отчёт',
+  'perf.copied': 'Скопировано',
+  'perf.failed': 'Выделите текст отчёта и скопируйте его вручную.',
+  'perf.info':
+    'Только числа и названия этапов. Фотографии, имена файлов и координаты в отчёт не входят.',
+  // prd 3.25.3: main-thread long tasks during analysis and the decoder-probe interval line.
+  'perf.mainThread': 'Главный поток · длинных задач {n} · сумма {total} · максимум {max} мс',
+  'perf.mainThreadUnsupported': 'Главный поток · не измеряется',
+  // prd 3.25.1.5: where analysis decoding ran.
+  'perf.decodeWorker': 'Декодирование · отдельный поток',
+  'perf.decodeThread': 'Декодирование · главный поток',
+  'perf.probeInterval':
+    'Интервал между файлами при пробе, мс · при {initial} — {normal} · при 1 — {limited}',
   'pick.clear': 'Очистить выбор',
   'pick.limits': 'До 3000 фото и видео: jpg, heic, png, webp, mp4, mov',
 
@@ -141,8 +187,6 @@ export const ru = {
   'review.coverOptions': 'Другие варианты обложки', // prd 3.16.7
   'review.coverOption': 'Сделать обложкой: слайд {n}', // prd 3.16.7
   'review.slide.fit': 'Целиком с размытым фоном',
-  'review.slide.toFit': 'Показать целиком с размытым фоном',
-  'review.slide.toCrop': 'Кадрировать {format}', // prd 3.22.3: the plan's slide format
   'review.slide.replace': 'Заменить',
   'review.slide.remove': 'Убрать из карусели',
   // --- Auto-enhance (prd 3.20.7) ---
@@ -160,10 +204,10 @@ export const ru = {
   'review.alternates.title': 'Заменить слайд',
   'review.alternates.empty': 'Нет других фото для замены',
   'review.alternates.choose': 'Выбрать',
-  'review.alternates.use': 'Поставить в карусель',
   'review.alternates.nearDuplicate': 'Похожее',
   'review.alternates.close': 'Закрыть',
   'review.suspects.hint': 'Эти фото не попадают в карусели, пока вы не решите',
+  'review.suspects.exclude': 'Исключить',
   'review.suspects.confirm': 'Это документ — исключить',
   'review.suspects.keep': 'Оставить',
   'review.suspects.confirmAll': 'Исключить все',
@@ -290,37 +334,27 @@ export const ru = {
 
   // --- About (T20c, prd 3.10, licences) ---
   'about.purpose':
-    'Trip Pack разбирает всю поездку: убирает дубли и неудачные кадры, делит поездку на главы и собирает готовые карусели, которые можно сохранить.',
+    'Trip Pack разбирает всю поездку: убирает дубли и неудачные кадры, делит поездку на главы и собирает карусели и рилсы, которые можно сохранить.',
+  'about.version': 'Версия',
+  'about.build': 'Сборка',
+  'about.build.dev': 'режим разработки',
+  'about.copyright': 'Автор и права',
   'about.privacy.title': 'Приватность',
   'about.privacy':
-    'Файлы не покидают ваше устройство: всё считается в браузере, без аккаунтов и серверов. Фото, видео, координаты и метаданные никуда не отправляются.',
+    'Файлы не покидают ваше устройство: всё обрабатывается в браузере, аккаунт не нужен. Фото, видео, координаты и метаданные никуда не отправляются.',
   'about.readonly':
     'Исходные файлы только читаются: приложение их не меняет, не перемещает и не удаляет.',
-  'about.cache': 'Результаты анализа хранятся в кэше браузера на этом устройстве.',
-  'about.licenses.title': 'Данные, модели и лицензии',
-  'about.libraries.title': 'Библиотеки',
-  'about.notice.geonames':
-    'Названия городов и стран для глав. Данные GeoNames (geonames.org) изменены: оставлены нужные поля, добавлены русские названия, формат перекодирован.',
-  'about.notice.clip':
-    'Распознавание содержания фото (скриншоты, документы, похожие кадры). Карточка модели называет «развёрнутое использование» вне рамок — это не часть лицензии MIT; решение будет пересмотрено до публичного запуска.',
-  'about.notice.aesthetic': 'Оценка привлекательности кадра.',
-  'about.notice.faces': 'Поиск лиц, улыбок и открытых глаз.',
-  'about.notice.sface':
-    'Узнавание участников поездки по лицам — только на устройстве, данные лиц не покидают браузер и не попадают в сохранённые файлы.',
-  'about.notice.mediapipe': 'Среда выполнения моделей лиц (с файлом NOTICE пакета).',
-  'about.notice.onnx': 'Среда выполнения моделей CLIP и SFace.',
-  'about.notice.libheif':
-    'Чтение HEIC там, где браузер не умеет. Загружается отдельным модулем; исходный код и тексты лицензий — по ссылкам.',
-  'about.notice.luts': 'Цветовые стили — собственная работа, общественное достояние.',
-  'about.notice.library': 'Используется в приложении.',
-  'about.link.source': 'Источник',
-  'about.link.sourceOf': 'Исходный код {name}',
-  'about.link.license': 'Лицензия',
-  'about.link.notice': 'NOTICE',
-  'about.link.lgplText': 'Текст LGPL-3.0',
-  'about.link.gplText': 'Текст GPL-3.0',
-  'about.link.oflText': 'Текст SIL OFL 1.1',
-  'about.notice.font': 'Шрифт интерфейса, хранится на этом сайте.',
+  'about.faces':
+    'Приложение находит и сравнивает лица, чтобы узнавать участников поездки. Это происходит только на вашем устройстве.',
+  'about.cache':
+    'Результаты анализа, ручные правки и настройки хранятся в браузере на этом устройстве. Анализ можно удалить здесь, а всё сразу — очистив данные сайта в настройках браузера.',
+  'about.clearData': 'Удалить данные анализа',
+  'about.dataCleared': 'Данные анализа удалены.',
+  'about.contact.title': 'Обратная связь',
+  'about.contact': 'Сообщить о проблеме или предложить идею:',
+  'legal.updated': 'Редакция от {date}',
+  'about.licenses': 'Лицензии открытого ПО',
+  'about.geonames': 'Данные о городах (изменены):',
 
   // --- Review redesign (T61, prd 3.22.6) ---
   'review.header.excluded': 'Исключено · {n}', // prd 3.22.6.1
@@ -499,3 +533,7 @@ export function errorIdText(error: AppError): string | null {
   const id = detail(error, 'errorId');
   return id === undefined ? null : t('error.id', { id });
 }
+export const clipSelection = {
+  keep: 'Запомнить фрагмент на время сессии',
+  remove: 'Сбросить сохранённый фрагмент',
+};

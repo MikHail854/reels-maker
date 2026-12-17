@@ -1,7 +1,7 @@
 import { EMPTY_PLAN_OVERRIDES, type PlanOverrides, SUMMARY_KEY } from '@trip-pack/core';
 import { describe, expect, it } from 'vitest';
 
-import { reviewModel, selectedEntry } from './layout';
+import { reviewModel, SECTION_ALL, SECTION_REELS, selectedView } from './layout';
 import { may, planOf, UTC_START } from './testPlan';
 
 const IST = { name: 'Стамбул', country: 'Турция' };
@@ -140,7 +140,7 @@ describe('reviewModel', () => {
   });
 });
 
-describe('selectedEntry', () => {
+describe('selectedView', () => {
   const plan = planOf(
     [
       { id: 'a', dateFrom: may(1) },
@@ -150,28 +150,33 @@ describe('selectedEntry', () => {
   );
   const { entries } = reviewModel(plan, EMPTY_PLAN_OVERRIDES, UTC_START);
 
-  // prd 3.22.6.4: the first group on open
-  it('selects the first day group when nothing was picked', () => {
-    const entry = selectedEntry(entries, null);
-
-    expect(entry?.key).toBe('day:19844');
+  // prd 3.22.6.4: every carousel on open
+  it('shows all carousels when nothing was picked', () => {
+    expect(selectedView(entries, null)).toBe(SECTION_ALL);
   });
 
-  it('keeps the picked entry when it exists', () => {
-    const entry = selectedEntry(entries, SUMMARY_KEY);
+  it.each([SUMMARY_KEY, 'day:19844', SECTION_ALL, SECTION_REELS])(
+    'keeps the picked view when it is %s',
+    (picked) => {
+      expect(selectedView(entries, picked)).toBe(picked);
+    },
+  );
 
-    expect(entry?.key).toBe(SUMMARY_KEY);
+  it('falls back to all carousels when the picked group disappeared', () => {
+    expect(selectedView(entries, 'day:1')).toBe(SECTION_ALL);
   });
+});
 
-  it('falls back to the first day group when the picked group disappeared', () => {
-    const entry = selectedEntry(entries, 'day:1');
-
-    expect(entry?.key).toBe('day:19844');
-  });
-
-  it('returns null when there is no entry', () => {
-    const entry = selectedEntry([], null);
-
-    expect(entry).toBeNull();
-  });
+it('restarts day labels after a long gap and preserves distinct carousel keys', () => {
+  const plan = planOf([
+    { id: 'a', dateFrom: may(1), place: { name: 'Осака', country: 'Япония' } },
+    { id: 'b', dateFrom: may(280), place: IST },
+    { id: 'c', dateFrom: may(281), place: IZM },
+  ]);
+  const { entries } = reviewModel(plan, EMPTY_PLAN_OVERRIDES, UTC_START);
+  expect(entries.map((e) => e.dayIndex)).toEqual([1, 1, 2]);
+  expect(entries[0]?.tripHeading).toContain('Япония');
+  expect(entries[1]?.tripHeading).toContain('Турция');
+  expect(entries[2]?.tripHeading).toBeUndefined();
+  expect(entries.flatMap((e) => e.rows.map((r) => r.key))).toEqual(['a', 'b', 'c']);
 });

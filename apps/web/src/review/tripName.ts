@@ -69,6 +69,18 @@ export function defaultTripName(
   const ends = chapters.map((c, i) => (starts[i] ?? 0) + (c.dateTo - c.dateFrom));
   const first = Math.min(...starts);
   const last = Math.max(...ends);
+  if (new Date(last).getUTCFullYear() !== new Date(first).getUTCFullYear())
+    return t('tripName.format', {
+      place,
+      months:
+        monthName(first) +
+        ' ' +
+        new Date(first).getUTCFullYear() +
+        ' – ' +
+        monthName(last) +
+        ' ' +
+        new Date(last).getUTCFullYear(),
+    });
   const sameMonth = monthIndex(first) === monthIndex(last);
   const months = sameMonth ? monthName(first) : `${monthName(first)}–${monthName(last)}`;
   const year = new Date(first).getUTCFullYear();

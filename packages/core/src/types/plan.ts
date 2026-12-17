@@ -268,6 +268,16 @@ const tripPlanObjectSchema = z.object({
   format: slideFormatSchema,
   chapters: z.array(chapterSchema),
   summary: summarySchema.nullable(),
+  trips: z
+    .array(
+      z.object({
+        key: z.string().min(1),
+        name: z.string().min(1),
+        chapterIds: z.array(z.string()).min(1),
+        summary: summarySchema.nullable(),
+      }),
+    )
+    .optional(),
   excluded: z.array(excludedItemSchema),
   undated: z.array(itemIdSchema),
   suspects: z.array(suspectItemSchema),
@@ -285,6 +295,37 @@ export const tripPlanSchema = tripPlanObjectSchema.superRefine((plan, ctx) => {
   checkChapters(plan.chapters, ctx);
   checkChapterSlides(plan, ctx);
   checkSummary(plan, ctx);
+  if (plan.trips) {
+    const byId = new Map(plan.chapters.map((c) => [c.id, c]));
+    const assigned = new Set<string>();
+    const keys = new Set([SUMMARY_KEY, ...byId.keys()]);
+    const suspects = new Set(plan.suspects.map((s) => s.itemId));
+    for (const [i, trip] of plan.trips.entries()) {
+      const invalid = () =>
+        ctx.addIssue({
+          code: 'custom',
+          path: ['trips', i],
+          message: 'Invalid trip membership or summary',
+        });
+      if (keys.has(trip.key)) invalid();
+      keys.add(trip.key);
+      const own = new Set<string>();
+      for (const id of trip.chapterIds) {
+        const chapter = byId.get(id);
+        if (!chapter || assigned.has(id)) invalid();
+        assigned.add(id);
+        for (const item of chapter?.itemIds ?? []) own.add(item);
+      }
+      if (
+        trip.summary &&
+        (trip.summary.carousel.slides.some((s) => !own.has(s.itemId) || suspects.has(s.itemId)) ||
+          trip.summary.alternates.some((id) => !own.has(id)))
+      )
+        invalid();
+    }
+    if (assigned.size !== byId.size)
+      ctx.addIssue({ code: 'custom', path: ['trips'], message: 'Missing chapter' });
+  }
   checkExcluded(plan, ctx);
   checkSuspects(plan, ctx);
   addDuplicateIssues(plan.undated, ctx, ['undated'], 'undated itemIds must be unique');

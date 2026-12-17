@@ -48,6 +48,24 @@ export function contentSecurityPolicy(dev: boolean): string {
   ].join('; ');
 }
 
+/**
+ * Browser features the app never uses: switched off for the page and everything it loads, so
+ * injected code could not ask for them either (prd 3.26.6).
+ */
+const PERMISSIONS_POLICY = [
+  'camera',
+  'microphone',
+  'geolocation',
+  'payment',
+  'usb',
+  'serial',
+  'hid',
+  'midi',
+  'display-capture',
+]
+  .map((feature) => `${feature}=()`)
+  .join(', ');
+
 /** Headers of every response: COOP/COEP + CSP (+ hardening that changes no behaviour). */
 export function securityHeaders(dev: boolean): Record<string, string> {
   return {
@@ -55,6 +73,10 @@ export function securityHeaders(dev: boolean): Record<string, string> {
     'Content-Security-Policy': contentSecurityPolicy(dev),
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': PERMISSIONS_POLICY,
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    // Browsers ignore it over http, so localhost is unaffected.
+    'Strict-Transport-Security': 'max-age=31536000',
   };
 }
 

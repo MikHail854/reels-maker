@@ -271,6 +271,9 @@ importers:
       fake-indexeddb:
         specifier: 'catalog:'
         version: 6.2.9
+      mediabunny:
+        specifier: 'catalog:'
+        version: 1.66.5
       playwright:
         specifier: 'catalog:'
         version: 1.65.2

@@ -29,6 +29,8 @@ import { type DecodeSource, type ExportSources, decodeSizePx } from './sources';
 export type SlideJpegRenderer = Pick<RendererWorkerClient, 'renderToJpeg'>;
 
 /** One carousel to save (prd 3.22.7.3). */
+type OutputSlide = Slide | { itemId: string; encodeClip: (signal: AbortSignal) => Promise<Blob> };
+
 export type CarouselJob = {
   /** Overrides key: chapter id or `summary`. */
   readonly key: string;
@@ -38,7 +40,7 @@ export type CarouselJob = {
   readonly title: string;
   /** Folder name `<NN title>` (sanitized). */
   readonly folder: string;
-  readonly slides: ReadonlyArray<Slide>;
+  readonly slides: ReadonlyArray<OutputSlide>;
   /** Slide format the slides were framed for (`TripPlan.format`, prd 3.22.3). */
   readonly format: SlideFormat;
 };
@@ -81,9 +83,13 @@ export function listCarousels(
   const jobs: CarouselJob[] = [];
   for (const entry of publicationOrder(plan, overrides, startWall)) {
     const target = titleTarget(plan, entry.key, entry.chapterId, dayIndexOf);
-    const slides = slidesOf(plan, entry.chapterId);
+    const local = plan.trips?.find((t) => t.key === entry.key)?.summary;
+    const slides = local?.carousel.slides ?? slidesOf(plan, entry.chapterId);
     if (entry.number === null || target === null || slides.length === 0) continue;
-    const title = fullTitle(target, overrides.carousels[entry.key]);
+    const title =
+      local?.title ??
+      (plan.trips && entry.chapterId === null ? plan.summary?.title : undefined) ??
+      fullTitle(target, overrides.carousels[entry.key]);
     jobs.push({
       key: entry.key,
       number: entry.number,
@@ -118,7 +124,7 @@ export type RenderCarouselsOptions = {
 };
 
 type SlideTask = {
-  readonly slide: Slide;
+  readonly slide: OutputSlide;
   readonly format: SlideFormat;
   readonly path: ReadonlyArray<string>;
 };
@@ -128,7 +134,13 @@ function slideTasks(jobs: ReadonlyArray<CarouselJob>): SlideTask[] {
     job.slides.map((slide, i) => ({
       slide,
       format: job.format,
-      path: [job.folder, slideFileName(i, job.slides.length)],
+      path: [
+        job.folder,
+        slideFileName(i, job.slides.length).replace(
+          /\.jpg$/,
+          'encodeClip' in slide ? '.mp4' : '.jpg',
+        ),
+      ],
     })),
   );
 }
@@ -138,6 +150,15 @@ async function renderSlide(task: SlideTask, options: RenderCarouselsOptions): Pr
   const { signal } = options;
   const details = { itemId: slide.itemId, path: path.join('/') };
   throwIfAborted(signal);
+  if ('encodeClip' in slide) {
+    try {
+      const data = await slide.encodeClip(signal);
+      throwIfAborted(signal);
+      return { path, data };
+    } catch (error) {
+      throw toExportError(error, signal, details);
+    }
+  }
   const source = options.sources.get(slide.itemId);
   if (source?.kind !== 'photo') {
     throw new AppError('E_INTERNAL', 'Slide source missing or not a photo', { details });
@@ -209,5 +230,7 @@ export function renderCarousels(
   options: RenderCarouselsOptions,
 ): AsyncGenerator<ExportEntry> {
   const limit = Math.max(1, Math.floor(options.concurrency ?? EXPORT_RENDER_CONCURRENCY));
-  return mapOrdered(slideTasks(jobs), limit, (task) => renderSlide(task, options));
+  const tasks = slideTasks(jobs);
+  const mixed = tasks.some(({ slide }) => 'encodeClip' in slide);
+  return mapOrdered(tasks, mixed ? 1 : limit, (task) => renderSlide(task, options));
 }

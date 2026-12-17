@@ -11,7 +11,7 @@ import type * as OrtWeb from 'onnxruntime-web';
 
 import type { EmbeddingModelSpec } from '../models';
 import type { MlAssets } from './assets';
-import { EMBED_WASM_THREADS } from './constants';
+import { EMBED_WASM_THREADS, EMBED_WASM_THREADS_LARGE } from './constants';
 import { inputLength, preprocessInto, type RgbaPixels } from './preprocess';
 import {
   aestheticPromptScore,
@@ -82,10 +82,12 @@ export type OrtWasmOptions = {
   readonly sessionLogSeverity?: 0 | 1 | 2 | 3 | 4 | undefined;
 };
 
-/** Threads: {@link EMBED_WASM_THREADS} clamped to the cores; 1 without cross-origin isolation. */
+/** Use the larger pool only when the rest of the pipeline retains at least as many cores. */
 export function wasmThreads(options: OrtWasmOptions): number {
   if (!options.crossOriginIsolated) return 1;
   const cores = options.hardwareConcurrency ?? 1;
+  if (!Number.isFinite(cores)) return 1;
+  if (cores >= 2 * EMBED_WASM_THREADS_LARGE) return EMBED_WASM_THREADS_LARGE;
   return Math.max(1, Math.min(EMBED_WASM_THREADS, Math.floor(cores)));
 }
 
@@ -169,6 +171,7 @@ export function assertTier1Image(image: RgbaPixels): void {
 /** Embeds tier-1 images with one ONNX session. Runs are serialized (one session, one input). */
 export class Embedder {
   private queue: Promise<unknown> = Promise.resolve();
+  private input: Float32Array | undefined;
 
   private constructor(
     private readonly runtime: OrtRuntime,
@@ -207,20 +210,37 @@ export class Embedder {
   }
 
   /** L2-normalized embedding of upright RGBA pixels (may contain NaN if the runtime is broken). */
-  embed(image: RgbaPixels): Promise<Float32Array> {
-    const run = this.queue.then(() => this.run(image));
+  embed(
+    image: RgbaPixels,
+    timing?: { waitMs: number; busyMs: number; modelMs: number },
+  ): Promise<Float32Array> {
+    const queued = performance.now();
+    const run = this.queue.then(async () => {
+      const start = performance.now();
+      if (timing) timing.waitMs = start - queued;
+      try {
+        return await this.run(image, timing);
+      } finally {
+        if (timing) timing.busyMs = performance.now() - start;
+      }
+    });
     this.queue = run.catch(() => undefined);
     return run;
   }
 
-  private async run(image: RgbaPixels): Promise<Float32Array> {
+  private async run(image: RgbaPixels, timing?: { modelMs: number }): Promise<Float32Array> {
     assertTier1Image(image);
     const { size } = this.spec.preprocess;
-    const input = new Float32Array(inputLength(this.spec.preprocess));
+    // The queue serializes inference and tensor disposal. Replace a detached buffer if needed.
+    const length = inputLength(this.spec.preprocess);
+    if (this.input?.length !== length) this.input = new Float32Array(length);
+    const input = this.input;
     preprocessInto(image, this.spec.preprocess, input);
     const tensor = this.runtime.createTensor(input, [1, 3, size, size]);
     try {
+      const start = performance.now();
       const out = await this.session.run({ [this.spec.inputName]: tensor });
+      if (timing) timing.modelMs = performance.now() - start;
       const result = out[this.spec.outputName];
       if (result === undefined)
         throw new AppError('E_INTERNAL', `Missing output ${this.spec.outputName}`);
@@ -231,6 +251,8 @@ export class Embedder {
       }
     } finally {
       tensor.dispose?.();
+      // An idle session may be reused briefly. Do not retain the last normalized photo.
+      if (input.length) input.fill(0);
     }
   }
 

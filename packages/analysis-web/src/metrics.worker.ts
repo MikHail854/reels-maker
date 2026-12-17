@@ -17,6 +17,7 @@ import {
   tier1Metrics,
   tier2Metrics,
 } from './metrics';
+import { createPixelReader } from './pixelReader';
 import { rethrowForTransfer } from './pool';
 
 /** A decoded, upright image handed to the worker. */
@@ -46,20 +47,14 @@ function drawable(input: MetricsInput): ImageBitmap | OffscreenCanvas {
 }
 
 /** Draws `src` scaled to `widthPx`×`heightPx` (aspect ignored) and reads the pixels back. */
-function readPixels(
-  src: ImageBitmap | OffscreenCanvas,
-  widthPx: number,
-  heightPx: number,
-): RgbaImage {
-  const ctx = context(widthPx, heightPx);
-  ctx.drawImage(src, 0, 0, widthPx, heightPx);
-  const { data, width, height } = ctx.getImageData(0, 0, widthPx, heightPx);
-  return { data, width, height };
-}
+const readHash = createPixelReader(true);
+const readSmall = createPixelReader(true);
+const readLarge = createPixelReader(true);
 
 /** Full-size pixels: RGBA input is used as is, a bitmap is read back once. */
 function fullPixels(input: MetricsInput): RgbaImage {
-  return input instanceof ImageBitmap ? readPixels(input, input.width, input.height) : input;
+  if (!(input instanceof ImageBitmap)) return input;
+  return Math.max(input.width, input.height) <= 256 ? readSmall(input) : readLarge(input);
 }
 
 function release(input: MetricsInput): void {
@@ -71,7 +66,7 @@ const api = {
   tier1(input: MetricsInput): Tier1Metrics {
     try {
       // The canvas is used only for the 9×8 dHash rendition; hist reads the input directly.
-      const small = readPixels(drawable(input), DHASH_WIDTH, DHASH_HEIGHT);
+      const small = readHash(drawable(input), DHASH_WIDTH, DHASH_HEIGHT);
       const result = tier1Metrics(fullPixels(input), small);
       return Comlink.transfer(result, [result.hist.buffer]);
     } catch (error) {

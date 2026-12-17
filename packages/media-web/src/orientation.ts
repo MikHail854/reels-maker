@@ -172,12 +172,14 @@ export function scaledSize(
 /**
  * Draws `source` (a `srcScale`-scaled rendition of the plan's source) upright into a new canvas
  * scaled by `outScale` relative to the plan's source units. One `setTransform` + one `drawImage`.
+ * `srcScaleY` (default `srcScale`): the vertical scale when rounding made the two axes differ.
  */
 export function drawOriented(
   source: CanvasImageSource,
   plan: OrientationPlan,
   srcScale: number,
   outScale: number,
+  srcScaleY = srcScale,
 ): OffscreenCanvas {
   const size = scaledSize(plan.widthPx, plan.heightPx, outScale);
   const canvas = new OffscreenCanvas(size.widthPx, size.heightPx);
@@ -186,20 +188,20 @@ export function drawOriented(
   // output = S_out · M · S_src⁻¹ · stage
   const toOut = compose(
     [size.widthPx / plan.widthPx, 0, 0, size.heightPx / plan.heightPx, 0, 0],
-    compose(plan.matrix, [1 / srcScale, 0, 0, 1 / srcScale, 0, 0]),
+    compose(plan.matrix, [1 / srcScale, 0, 0, 1 / srcScaleY, 0, 0]),
   );
   ctx.setTransform(...toOut);
   const { x, y, widthPx, heightPx } = plan.crop;
   ctx.drawImage(
     source,
     x * srcScale,
-    y * srcScale,
+    y * srcScaleY,
     widthPx * srcScale,
-    heightPx * srcScale,
+    heightPx * srcScaleY,
     x * srcScale,
-    y * srcScale,
+    y * srcScaleY,
     widthPx * srcScale,
-    heightPx * srcScale,
+    heightPx * srcScaleY,
   );
   return canvas;
 }

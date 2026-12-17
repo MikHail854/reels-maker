@@ -43,11 +43,43 @@ type FeatureKey = [number, string, string];
 type PosterlessRecord = { readonly analysisVersion: number; readonly posterless: true };
 
 interface CacheDb extends DBSchema {
-  features: { key: FeatureKey; value: ItemFeatures | PosterlessRecord };
+  features: { key: FeatureKey; value: ItemFeatures | PosterlessRecord | Float32Array };
   overrides: { key: string; value: PlanOverrides };
 }
 
 type Db = IDBPDatabase<CacheDb>;
+
+/** Clear computed features and pixel vectors without touching edits or model assets. */
+export async function clearAnalysisFeatures(dbName = CACHE_DB_NAME): Promise<void> {
+  const db = await openCacheDb(dbName, () => db.close());
+  try {
+    await db.clear(FEATURES_STORE);
+  } finally {
+    db.close();
+  }
+}
+
+/** Auxiliary CLIP vectors share the analysis DB and its version pruning, never the item keys. */
+export type ClipCache = {
+  get(key: string): Promise<Float32Array | null>;
+  put(key: string, vector: Float32Array): Promise<void>;
+  close(): void;
+};
+
+export async function openClipCache(model: string, dbName = CACHE_DB_NAME): Promise<ClipCache> {
+  const key = (digest: string): FeatureKey => [ANALYSIS_VERSION, `clip-pixels:${model}`, digest];
+  const db = await openCacheDb(dbName, () => db.close());
+  return {
+    async get(digest) {
+      const record = await db.get(FEATURES_STORE, key(digest));
+      return record instanceof Float32Array ? record : null;
+    },
+    async put(digest, vector) {
+      await db.put(FEATURES_STORE, vector, key(digest));
+    },
+    close: () => db.close(),
+  };
+}
 
 /** Why the cache went into no-op mode (`details.reason` of the `E_STORAGE_QUOTA` warning). */
 export type CacheDegradeReason = 'quota' | 'unavailable' | 'blocked' | 'lost' | 'failed';
@@ -75,6 +107,11 @@ export type CachedFeaturesEntry = {
   readonly features: ItemFeatures;
 };
 
+type AnalysisRecords = {
+  readonly features: ReadonlyMap<string, ItemFeatures>;
+  readonly posterless: ReadonlySet<string>;
+};
+
 /**
  * Analysis cache handle. Never throws for storage problems: on failure it degrades to no-op mode
  * and records one `E_STORAGE_QUOTA` warning (prd 3.9.3).
@@ -89,6 +126,8 @@ export type AnalysisCache = {
    * Missing, stale or invalid records are absent from the map.
    */
   getFeatures(itemIds: ReadonlyArray<string>): Promise<ReadonlyMap<string, ItemFeatures>>;
+  /** Read both kinds of records in one transaction when the backend supports it. */
+  getAnalysis?(itemIds: ReadonlyArray<string>): Promise<AnalysisRecords>;
   /**
    * Writes (or overwrites) feature records in batches of {@link CACHE_WRITE_BATCH_SIZE}. The
    * pipeline is progressive: write tier-1 features first and the merged tier-1 + tier-2 record
@@ -187,7 +226,11 @@ class IdbAnalysisCache implements AnalysisCache {
   }
 
   async getFeatures(itemIds: ReadonlyArray<string>): Promise<ReadonlyMap<string, ItemFeatures>> {
-    const empty: ReadonlyMap<string, ItemFeatures> = new Map();
+    return (await this.getAnalysis(itemIds)).features;
+  }
+
+  async getAnalysis(itemIds: ReadonlyArray<string>): Promise<AnalysisRecords> {
+    const empty: AnalysisRecords = { features: new Map(), posterless: new Set() };
     if (itemIds.length === 0) return empty;
     return this.run(empty, async (db) => {
       const tx = db.transaction(FEATURES_STORE, 'readonly');
@@ -195,13 +238,19 @@ class IdbAnalysisCache implements AnalysisCache {
         Promise.all(itemIds.map((id) => tx.store.get(this.key(id)))),
         tx.done,
       ]);
-      const result = new Map<string, ItemFeatures>();
+      const features = new Map<string, ItemFeatures>();
+      const posterless = new Set<string>();
       records.forEach((record: unknown, i) => {
         const id = itemIds[i];
-        const features = this.validFeatures(record);
-        if (id !== undefined && features !== null) result.set(id, features);
+        if (id === undefined) return;
+        if (this.isPosterless(record)) {
+          posterless.add(id);
+          return;
+        }
+        const value = this.validFeatures(record);
+        if (value !== null) features.set(id, value);
       });
-      return result;
+      return { features, posterless };
     });
   }
 

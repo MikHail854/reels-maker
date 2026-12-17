@@ -7,12 +7,17 @@ import { MessageChannel, type MessagePort } from 'node:worker_threads';
 
 import { isAppError } from '@trip-pack/core';
 import * as Comlink from 'comlink';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { MlAssetsInput } from '../src/embedding/assets';
 import { NO_ML_FEATURES } from '../src/embedding/embedder';
 import type { RgbaPixels } from '../src/embedding/preprocess';
-import { type EmbedWorkerEndpoint, type EmbeddingClient, startEmbedding } from '../src/embedClient';
+import {
+  type EmbedWorkerEndpoint,
+  type EmbeddingClient,
+  embeddingStandby,
+  startEmbedding,
+} from '../src/embedClient';
 import { createEmbedWorkerApi, type EmbedWorkerDeps } from '../src/embedWorkerMain';
 import { CLIP_B32_INT8, modelUrl } from '../src/models';
 import { fakeRuntime, inputHashVector, MemoryCaches, shippedAssets } from './mlHelpers';
@@ -102,6 +107,55 @@ async function start(
   clients.push(client);
   return client;
 }
+
+describe('embeddingStandby', () => {
+  it('hands off only idle workers, separates run ownership and terminates after 20 seconds', async () => {
+    const { deps, assets } = await workingDeps();
+    const endpoint = channel(deps);
+    const terminate = vi.spyOn(endpoint, 'terminate');
+    const createWorker = vi.fn(() => endpoint);
+    const standby = embeddingStandby({ init: { baseUrl: BASE, assets }, createWorker }, () => true);
+    const first = await standby.start();
+    clients.push(first);
+    const pending = first.analyze(pixels());
+    expect(standby.retain(first)).toBe(false);
+    const features = await pending;
+    expect(features.embedding).not.toBeNull();
+    expect(standby.retain(first)).toBe(true);
+    const second = await standby.start();
+    clients.push(second);
+    await expect(first.analyze(pixels())).rejects.toMatchObject({ code: 'E_CANCELLED' });
+    expect(await second.analyze(pixels())).toEqual(features);
+    expect(createWorker).toHaveBeenCalledTimes(1);
+    vi.useFakeTimers();
+    try {
+      expect(standby.retain(second)).toBe(true);
+      vi.advanceTimersByTime(20000);
+      expect(terminate).toHaveBeenCalledTimes(1);
+    } finally {
+      standby.clear();
+      vi.useRealTimers();
+    }
+  });
+
+  it('drops a parked session if it cannot stay in memory', async () => {
+    const { deps, assets } = await workingDeps();
+    let visible = true;
+    const createWorker = vi.fn(() => channel(deps));
+    const standby = embeddingStandby(
+      { init: { baseUrl: BASE, assets }, createWorker },
+      () => visible,
+    );
+    const first = await standby.start();
+    clients.push(first);
+    expect(standby.retain(first)).toBe(true);
+    visible = false;
+    const second = await standby.start();
+    clients.push(second);
+    expect(createWorker).toHaveBeenCalledTimes(2);
+    expect(standby.retain(second)).toBe(false);
+  });
+});
 
 describe('startEmbedding', () => {
   it('degrades to null features with an E_MODEL_LOAD_FAILED warning when the model file is missing', async () => {

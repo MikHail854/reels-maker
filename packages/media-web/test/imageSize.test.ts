@@ -1,8 +1,14 @@
 import { AppError } from '@trip-pack/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { readHeifSize } from '../src/heifSize';
-import { orientedSize, readPhotoSize, sniffPhoto, sniffPhotoFormat } from '../src/imageSize';
+import {
+  orientedSize,
+  readPhotoHeader,
+  readPhotoSize,
+  sniffPhoto,
+  sniffPhotoFormat,
+} from '../src/imageSize';
 import { box, concat, fullBox, str, u32 } from './fixtures/isobmff';
 import { makeHeic, makeJpeg, makePng, makeWebp } from './fixtures/media';
 
@@ -59,6 +65,49 @@ describe('sniffPhotoFormat', () => {
 });
 
 describe('readPhotoSize', () => {
+  it('shares one header read for detection and dimensions', async () => {
+    const files = [
+      makeHeic({ width: 32, height: 16 }),
+      await makePng(32, 16),
+      await makeWebp(32, 16),
+      await makeJpeg(32, 16),
+    ];
+    for (const file of files) {
+      const slice = vi.spyOn(file, 'slice');
+      const header = await readPhotoHeader(file);
+      if (!header.sniff || header.sniff === 'notHeif') throw new Error('unexpected format');
+      expect(await header.size(header.sniff)).toMatchObject({ widthPx: 32, heightPx: 16 });
+      expect(slice).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('skips large mdat before HEIF metadata', async () => {
+    const file = makeHeic({ width: 32, height: 16, rotationDeg: 90 });
+    const end = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
+    const padded = new Blob([
+      file.slice(0, end),
+      box('mdat', new Uint8Array(8192)),
+      file.slice(end),
+    ]);
+    expect(await (await readPhotoHeader(padded)).size('heic')).toMatchObject({
+      widthPx: 16,
+      heightPx: 32,
+    });
+  });
+
+  it.each([4095, 12000])(
+    'reads a JPEG frame at byte %i after a large APP segment',
+    async (offset) => {
+      const length = offset - 4;
+      const file = new Blob([
+        new Uint8Array([0xff, 0xd8, 0xff, 0xe1, length >> 8, length & 255]),
+        new Uint8Array(length - 2),
+        (await makeJpeg(32, 16)).slice(2),
+      ]);
+      expect(await readPhotoSize(file, 'jpeg')).toEqual({ widthPx: 32, heightPx: 16 });
+    },
+  );
+
   it('reads JPEG size behind an EXIF segment', async () => {
     const jpeg = await makeJpeg(40, 30, { make: 'X', dateTimeOriginal: '2026:07:14 10:00:00' });
 
@@ -94,6 +143,19 @@ describe('readPhotoSize', () => {
 
     expect(await readPhotoSize(vp8x, 'webp')).toEqual({ widthPx: 800, heightPx: 512 });
     expect(await readPhotoSize(vp8l, 'webp')).toEqual({ widthPx: 100, heightPx: 50 });
+  });
+
+  it('reads the real JPEG size when a stuffed FF 00 pretends to be a segment', async () => {
+    // prd 3.26.1: decoders skip FF 00, so a fake segment must not hide the real frame header
+    const real = await makeJpeg(40, 30);
+    const fakeSof = [0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0];
+    const hidden = new Blob([
+      new Uint8Array([0xff, 0xd8, 0xff, 0x00, real.size >> 8, real.size & 255]),
+      real.slice(2),
+      new Uint8Array(fakeSof),
+    ]);
+
+    expect(await readPhotoSize(hidden, 'jpeg')).toEqual({ widthPx: 40, heightPx: 30 });
   });
 
   it('tolerates padding bytes between JPEG segments', async () => {
@@ -158,6 +220,15 @@ describe('readHeifSize', () => {
 
     expect(r90).toEqual({ widthPx: 300, heightPx: 400, rotationDeg: 90 });
     expect(r180).toEqual({ widthPx: 400, heightPx: 300, rotationDeg: 180 });
+  });
+
+  it('raises E_FILE_TOO_LARGE when the coded size exceeds the pixel limit', async () => {
+    // prd 3.26.1
+    const error: unknown = await readHeifSize(makeHeic({ width: 60_000, height: 60_000 })).catch(
+      (e: unknown) => e,
+    );
+
+    expect((error as AppError).code).toBe('E_FILE_TOO_LARGE');
   });
 
   it('finds meta after mdat', async () => {

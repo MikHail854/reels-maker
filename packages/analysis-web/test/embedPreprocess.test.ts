@@ -46,6 +46,38 @@ describe('resizeBicubic', () => {
 });
 
 describe('preprocessInto', () => {
+  it.each([
+    [45, 17],
+    [17, 45],
+    [25, 31],
+    [1, 33],
+    [33, 1],
+    [48, 48],
+    [23, 32],
+    [32, 23],
+    [23, 23],
+  ])('matches the full bicubic resize followed by center crop for %dx%d', (width, height) => {
+    const src = solid(width, height, [0, 0, 0]);
+    for (let i = 0; i < src.data.length; i++) src.data[i] = (i * 73 + (i >> 4)) & 255;
+    const size = 23;
+    const target = shortestEdgeSize(width, height, size);
+    const full = resizeBicubic(src, target.widthPx, target.heightPx);
+    const left = Math.floor((full.width - size) / 2);
+    const top = Math.floor((full.height - size) / 2);
+    const expected = new Float32Array(3 * size * size);
+    for (let c = 0; c < 3; c++) {
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const value = full.data[((top + y) * full.width + left + x) * 4 + c]!;
+          expected[(c * size + y) * size + x] = (value / 255 - cfg.mean[c]!) / cfg.std[c]!;
+        }
+      }
+    }
+    const result = new Float32Array(expected.length);
+    preprocessInto(src, { ...cfg, size }, result);
+    expect(result).toEqual(expected);
+  });
+
   it('writes (x / 255 − mean) / std per NCHW plane when given a solid image', () => {
     const out = new Float32Array(inputLength(cfg));
 

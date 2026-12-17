@@ -89,6 +89,9 @@ test.describe('review edits', () => {
     await editor.getByTestId('slide-replace').first().click();
     const drawer = page.getByTestId('alternates-drawer');
     await expect(drawer).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(drawer).toHaveCount(0);
+    await editor.getByTestId('slide-replace').first().click();
     const choices = drawer.getByTestId('alternate-choose');
     if ((await choices.count()) > 0) await choices.first().click();
     else await drawer.getByTestId('alternates-close').click();
@@ -137,6 +140,12 @@ test.describe('review edits', () => {
     await editor.getByTestId('carousel-add').click();
     const drawer = page.getByTestId('add-drawer');
     await expect(drawer).toBeVisible();
+    // A click inside keeps the picker open, a click on the dimmed backdrop closes it.
+    await drawer.getByTestId('add-counter').click();
+    await expect(drawer).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(drawer).toHaveCount(0);
+    await editor.getByTestId('carousel-add').click();
     await expect(drawer.getByTestId('add-tab-alternates')).toHaveAttribute('aria-selected', 'true');
     await expect(drawer.getByTestId('add-counter')).toHaveAttribute('data-count', String(initial));
     // «Запасные»: add the first alternate (the synthetic trip leaves alternates); it leaves the list.

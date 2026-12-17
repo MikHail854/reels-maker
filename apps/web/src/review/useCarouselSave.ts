@@ -68,7 +68,7 @@ const DEFAULT_DEPS: CarouselSaveDeps = {
 /** What the rows need from {@link useCarouselSave}. */
 export type CarouselSave = {
   readonly stateOf: (key: string) => RowSaveState;
-  /** A save is running (the other rows' buttons are disabled). */
+  /** A save is running in any group (the other rows' buttons are disabled). */
   readonly busy: boolean;
   /** Starts saving carousel `key`; call it from the click. */
   readonly start: (key: string) => void;
@@ -105,6 +105,8 @@ export function useCarouselSave(deps: Partial<CarouselSaveDeps> = {}): CarouselS
   const applied = useApp((s) => s.applied);
   const trackResource = useApp((s) => s.trackResource);
   const setExporting = useApp((s) => s.setExporting);
+  /** Several groups are mounted in the «all» view: their saves share this flag. */
+  const exporting = useApp((s) => s.exporting);
   const [active, setActive] = useState<Active | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const controller = useRef<AbortController | null>(null);
@@ -125,6 +127,13 @@ export function useCarouselSave(deps: Partial<CarouselSaveDeps> = {}): CarouselS
       held.current?.release();
     };
   }, []);
+  // prd 3.24.2.2: a save started elsewhere (another group, «Сохранить все») is the «next save» too.
+  useEffect(() => {
+    if (!exporting || controller.current !== null) return; // no save, or our own
+    files.current = null;
+    held.current?.release();
+    setActive((cur) => (cur?.state.kind === 'ready' ? null : cur));
+  }, [exporting]);
   const clearNotice = useCallback(() => {
     setNotice(null);
   }, []);
@@ -158,7 +167,7 @@ export function useCarouselSave(deps: Partial<CarouselSaveDeps> = {}): CarouselS
   };
 
   const start = (key: string): void => {
-    if (controller.current !== null) return; // one save at a time
+    if (controller.current !== null || exporting) return; // one save at a time, in any group
     const job =
       session === null || applied === null
         ? undefined
@@ -231,7 +240,7 @@ export function useCarouselSave(deps: Partial<CarouselSaveDeps> = {}): CarouselS
 
   return {
     stateOf: (key) => (active?.key === key ? active.state : IDLE),
-    busy: active?.state.kind === 'running',
+    busy: exporting || active?.state.kind === 'running',
     start,
     share,
     downloadAgain: () => {

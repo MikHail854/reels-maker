@@ -23,8 +23,7 @@ type AlternatesDrawerProps = {
 
 /**
  * "Заменить слайд" (prd 3.11.2): a modal list of the carousel's alternates; each can be chosen
- * directly or opened full screen (where «Поставить в карусель» is available). Esc closes; focus is
- * trapped and restored.
+ * or opened full screen to look at it. Esc or a click on the backdrop closes; focus is trapped and restored.
  */
 export function AlternatesDrawer({
   alternates,
@@ -47,7 +46,13 @@ export function AlternatesDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center">
+    <div
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/50 sm:items-center"
+      onMouseDown={(event) => {
+        // Only the dimmed backdrop itself, not the panel or a preview opened from it.
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div
         ref={ref}
         role="dialog"

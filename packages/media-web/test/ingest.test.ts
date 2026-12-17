@@ -1,4 +1,10 @@
-import { AppError, MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, type MediaItem } from '@trip-pack/core';
+import {
+  AppError,
+  MAX_PHOTO_BYTES,
+  MAX_PHOTO_PIXELS,
+  MAX_VIDEO_BYTES,
+  type MediaItem,
+} from '@trip-pack/core';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { browserOffsetMin, ingest, wallInBrowserZone } from '../src/ingest';
@@ -383,6 +389,53 @@ describe('ingest — size limits', () => {
     const edgeItem = byName(result.items, 'edge.mp4');
     expect(result.itemErrors.map((e) => e.error.code)).not.toContain('E_FILE_TOO_LARGE');
     expect(result.excluded).not.toContainEqual({ itemId: edgeItem.id, reason: 'unsupported' });
+  });
+});
+
+/** PNG header declaring `width × height` without any pixel data (a decompression bomb in size). */
+async function pngDeclaring(width: number, height: number): Promise<Blob> {
+  const bytes = new Uint8Array(await (await makePng(2, 2)).arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return new Blob([bytes]);
+}
+
+describe('ingest — hostile files', () => {
+  it('excludes a tiny file that declares gigapixels as unsupported', async () => {
+    // prd 3.26.1
+    const bomb = fileOf(await pngDeclaring(60_000, 60_000), 'bomb.png');
+
+    const result = await ingest([picked(bomb), picked(fileOf(fx.noDate, 'ok.png'))]);
+
+    const id = byName(result.items, 'bomb.png').id;
+    expect(result.excluded).toEqual([{ itemId: id, reason: 'unsupported' }]);
+    expect(result.itemErrors[0]?.error.code).toBe('E_FILE_TOO_LARGE');
+  });
+
+  it('accepts a photo of exactly the pixel limit and rejects one row more', async () => {
+    // prd 3.26.1: the limit is inclusive
+    const edge = fileOf(await pngDeclaring(MAX_PHOTO_PIXELS / 10_000, 10_000), 'edge.png');
+    const over = fileOf(await pngDeclaring(MAX_PHOTO_PIXELS / 10_000, 10_001), 'over.png');
+
+    const result = await ingest([picked(edge), picked(over)]);
+
+    expect(result.excluded.map((e) => e.itemId)).toEqual([byName(result.items, 'over.png').id]);
+  });
+
+  it.each([
+    ['a script', '<script>alert(1)</script>'],
+    ['an SVG with a script', '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'],
+    ['a Windows executable', `MZ${'\0'.repeat(200)}`],
+  ])('excludes %s renamed to .jpg as decode_failed', async (_, content) => {
+    // prd 3.26.4
+    const fake = fileOf(new Blob([content]), 'photo.jpg');
+
+    const result = await ingest([picked(fake), picked(fileOf(fx.noDate, 'ok.png'))]);
+
+    const id = byName(result.items, 'photo.jpg').id;
+    expect(result.excluded).toEqual([{ itemId: id, reason: 'decode_failed' }]);
+    expect(result.itemErrors[0]?.error.message).toBe('Not a photo');
   });
 });
 

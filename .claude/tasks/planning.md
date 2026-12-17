@@ -474,3 +474,29 @@ API and `showDirectoryPicker` are feature-detected, never UA-sniffed.
 
 Waves: **45** — T72 (store history) ∥ T74 (downloads + progress; disjoint files except `ru.ts`, each task adds only its
 own key block). **46** — T73 (undo UI + shortcuts + strip toast via `undo()`; needs T72).
+
+## MVP-1.10 — Analysis speed: decoding off the main thread (prd 3.25)
+- **No new dependencies.** Comlink (already used) for the decode worker; mediabunny `EncodedPacketSink` for key-frame posters.
+- **Where:** `packages/analysis-web` (it already owns the decoder service and its stats). New:
+  `src/decode.worker.ts` (thin Comlink expose, like `metrics.worker.ts`), `src/decodeWorkerMain.ts` (API over the existing
+  in-thread `createAnalysisDecoder`: one instance per worker, so HEVC slots / `AnalysisConcurrency` / lazy HEIC decoder live
+  in the worker unchanged), `src/decodeClient.ts` (`createWorkerAnalysisDecoder(options)` implementing `AnalysisDecoder`).
+  `analysisServices.ts` picks the worker client and falls back to `createAnalysisDecoder` when the worker cannot start.
+- **Protocol:** one long-lived worker, not a `WorkerPool` (a pool would split the HEVC budget; `WorkerPool` also kills a
+  worker on abort, which here would drop every in-flight decode). Each call carries a numeric `callId`; the worker keeps an
+  `AbortController` per call; `abort(callId)` aborts it. Replies: `{ result, stats }` with bitmaps via `Comlink.transfer`.
+  `Tier1Result.decodePrimary` (a closure) becomes a worker call `decodePrimary(callId of the tier-1 call)`: the worker keeps
+  the pending primary closure keyed by that id until it is consumed, aborted or the item finishes (`dropPrimary`).
+- **Fallback detection:** a `ready()` ping with a 5 s timeout at creation; failure → in-thread decoder for the whole run.
+- **Stats:** worker replies carry `{ heicPaths, posterStats, hevcQueue, concurrency }` snapshots (small objects); the client
+  exposes the latest snapshot through the same `AnalysisDecoder` readonly fields (mutable objects updated in place so
+  `performanceReport.ts` needs no change).
+- **Poster:** `videoPoster.ts` `grab()` resolves the key packet timestamp ≤ target first, then `VideoSampleSink.getSample(keyTs)`.
+- **Long tasks:** `apps/web/src/pipeline/mainThreadLoad.ts` (observer start/stop → `{ supported, count, totalMs, maxMs }`),
+  wired in `runTrip.ts` around analysis, shown by `performanceReport.ts`; strings in `ru.ts`.
+- **Measurement:** T78 re-runs `perf.spec` on `D:\VibeProjects\private\trip\Астана сентябрь 2026` (never committed) and
+  records before/after in `docs/perf.md`. If decode is no longer the bottleneck, the next step (out of scope here) is CLIP
+  thread count vs faces/metrics workers on 12 logical cores.
+
+Waves: **47** — T75 (decode worker; analysis-web) ∥ T76 (key-frame poster; media-web videoPoster) ∥ T77 (long tasks +
+report wording; apps/web). Disjoint files. **48** — T78 (perf re-run + docs; main session).

@@ -21,6 +21,8 @@ export type ToastOptions = {
   readonly durationMs?: number;
   /** Entries with the same tag replace each other (see the module comment). */
   readonly tag?: string;
+  /** Who pushed the tagged entry: lets `drop` spare a newer one of another source. */
+  readonly owner?: string;
 };
 
 /** One queued message; `id` changes whenever its timer must restart. */
@@ -52,12 +54,18 @@ export function shiftToast(queue: ReadonlyArray<ToastEntry>): ReadonlyArray<Toas
   return queue.slice(1);
 }
 
-/** Queue without the entries tagged `tag` (e.g. an undo that is no longer allowed). */
+/**
+ * Queue without the entries tagged `tag` (e.g. an undo that is no longer allowed); with `owner`,
+ * only those pushed by it.
+ */
 export function dropToast(
   queue: ReadonlyArray<ToastEntry>,
   tag: string,
+  owner?: string,
 ): ReadonlyArray<ToastEntry> {
-  return queue.some((e) => e.tag === tag) ? queue.filter((e) => e.tag !== tag) : queue;
+  const dropped = (e: ToastEntry): boolean =>
+    e.tag === tag && (owner === undefined || e.owner === owner);
+  return queue.some(dropped) ? queue.filter((e) => !dropped(e)) : queue;
 }
 
 /** What a screen needs to drive one {@link Toast} from several sources. */
@@ -67,8 +75,8 @@ export type ToastQueue = {
   readonly push: (text: string, options?: ToastOptions) => void;
   /** The shown message hid itself (pass as the toast's `onHide`). */
   readonly hide: () => void;
-  /** Drops the entries tagged `tag`, shown or queued. */
-  readonly drop: (tag: string) => void;
+  /** Drops the entries tagged `tag` (of `owner` when given), shown or queued. */
+  readonly drop: (tag: string, owner?: string) => void;
 };
 
 /** State of a toast queue (see the module comment). */
@@ -83,8 +91,8 @@ export function useToastQueue(): ToastQueue {
   const hide = useCallback(() => {
     setQueue(shiftToast);
   }, []);
-  const drop = useCallback((tag: string) => {
-    setQueue((q) => dropToast(q, tag));
+  const drop = useCallback((tag: string, owner?: string) => {
+    setQueue((q) => dropToast(q, tag, owner));
   }, []);
   return { current: queue[0] ?? null, push, hide, drop };
 }

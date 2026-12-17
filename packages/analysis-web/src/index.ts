@@ -28,5 +28,13 @@ export type { PixelBox } from './faces/geometry';
 export * from './facesWorkerMain';
 export * from './facesClient';
 export * from './analysisDecoder';
+export * from './decodeClient';
+export {
+  type DecodeReply,
+  type DecodeStats,
+  type DecodeWorkerApi,
+  type HevcQueueStats,
+  type WorkerTier1,
+} from './decodeWorkerMain';
 export * from './analysisServices';
 export * from './analyzeTrip';

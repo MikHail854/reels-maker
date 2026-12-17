@@ -52,6 +52,17 @@ describe('pagesHeadersFile', () => {
     expect(csp).not.toMatch(/https?:|unsafe-inline|ws:/);
   });
 
+  it('switches off unused device features and pins HTTPS when deployed', () => {
+    // prd 3.26.6
+    const headers = rules['/*'] ?? {};
+
+    for (const feature of ['camera', 'microphone', 'geolocation', 'payment']) {
+      expect(headers['Permissions-Policy']).toContain(`${feature}=()`);
+    }
+    expect(headers['Strict-Transport-Security']).toMatch(/max-age=\d{8}/);
+    expect(headers['Cross-Origin-Resource-Policy']).toBe('same-origin');
+  });
+
   it('caches hashed assets immutably and revalidates the HTML entry point', () => {
     expect(rules['/assets/*']?.['Cache-Control']).toContain('immutable');
     expect(rules['/index.html']?.['Cache-Control']).toBe('no-cache');

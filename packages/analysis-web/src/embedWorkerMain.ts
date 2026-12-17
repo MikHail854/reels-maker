@@ -12,6 +12,7 @@ import {
   toAppError,
 } from '@trip-pack/core';
 
+import { openClipCache } from './cache';
 import type { MlAssetsInput } from './embedding/assets';
 import {
   assertTier1Image,
@@ -19,7 +20,9 @@ import {
   NO_ML_FEATURES,
   type OrtRuntime,
 } from './embedding/embedder';
+import { PixelCache } from './embedding/pixelCache';
 import type { RgbaPixels } from './embedding/preprocess';
+import { createPixelReader } from './pixelReader';
 import {
   type EmbeddingModelSpec,
   type EmbeddingModelState,
@@ -30,6 +33,8 @@ import {
 
 /** Worker init payload (structured-cloneable). */
 export type EmbedWorkerInit = {
+  /** Optional shared analysis DB for exact decoded pixel matches. */
+  readonly pixelCacheDb?: string;
   /** URL prefix of the model files, e.g. `/models/` (same origin). */
   readonly baseUrl: string;
   /** Parsed `@trip-pack/assets/ml/{prompts,aesthetic-head,selfcheck}.json`. */
@@ -51,6 +56,8 @@ export type EmbedResult =
   | {
       readonly ok: true;
       readonly features: MlFeatures;
+      readonly cacheHit?: boolean;
+      readonly timing?: { waitMs: number; busyMs: number; modelMs: number };
       /**
        * Set when inference failed: `E_MODEL_LOAD_FAILED` (reason `runtime`). The features are null
        * and every later call returns null features with the same warning (prd 3.2.6).
@@ -96,19 +103,13 @@ function isBitmap(input: EmbedInput): input is ImageBitmap {
 }
 
 /** Pixels of an upright bitmap at its own size (no resampling: preprocessing resizes). */
-export function bitmapPixels(bitmap: ImageBitmap): RgbaPixels {
-  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) throw new Error('2d context unavailable');
-  ctx.drawImage(bitmap, 0, 0);
-  const { data, width, height } = ctx.getImageData(0, 0, bitmap.width, bitmap.height);
-  return { data, width, height };
-}
+export const bitmapPixels = createPixelReader();
 
 /** Builds the worker API around an injected ONNX runtime. */
 export function createEmbedWorkerApi(deps: EmbedWorkerDeps): EmbedWorkerApi {
   const toPixels = deps.toPixels ?? bitmapPixels;
   let state: Promise<Loaded> | null = null;
+  let cache: PixelCache | null = null;
   /** Set by the first inference failure; the model is not used again (prd 3.2.6). */
   let broken: AppError | null = null;
 
@@ -121,6 +122,12 @@ export function createEmbedWorkerApi(deps: EmbedWorkerDeps): EmbedWorkerApi {
         assets: init.assets,
         ...(deps.spec ? { spec: deps.spec } : {}),
       });
+      // Self-check always uses the actual runtime, even on a fully cached trip.
+      if (model.status === 'ready' && init.pixelCacheDb) {
+        const tag = [model.identity, model.embedder.spec.sha256, runtime.threads].join('|');
+        const storage = await openClipCache(tag, init.pixelCacheDb).catch(() => null);
+        if (storage) cache = new PixelCache(storage);
+      }
       return { model, threads: runtime.threads };
     } catch (error) {
       // Runtime construction failed (e.g. ORT wasm missing): same degraded mode (prd 3.2.6).
@@ -147,7 +154,16 @@ export function createEmbedWorkerApi(deps: EmbedWorkerDeps): EmbedWorkerApi {
         const pixels = isBitmap(input) ? toPixels(input) : input;
         assertTier1Image(pixels);
         try {
-          return { ok: true, features: await model.embedder.analyze(pixels) };
+          const timing = { waitMs: 0, busyMs: 0, modelMs: 0 };
+          const infer = () => model.embedder.embed(pixels, timing);
+          if (!cache) return { ok: true, features: model.embedder.features(await infer()), timing };
+          const { vector, hit } = await cache.embed(pixels, model.embedder.spec.dim, infer);
+          return {
+            ok: true,
+            features: model.embedder.features(vector),
+            cacheHit: hit,
+            ...(hit ? {} : { timing }),
+          };
         } catch (cause) {
           broken = modelLoadFailed(model.embedder.spec.id, 'runtime', 'inference failed', {
             cause,
@@ -163,6 +179,8 @@ export function createEmbedWorkerApi(deps: EmbedWorkerDeps): EmbedWorkerApi {
 
     async dispose() {
       const loaded = await state;
+      cache?.close();
+      cache = null;
       state = null;
       if (loaded?.model.status === 'ready') await loaded.model.embedder.release();
     },

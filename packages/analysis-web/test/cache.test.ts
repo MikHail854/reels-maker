@@ -17,6 +17,8 @@ import {
   type AnalysisCache,
   type AnalysisCacheOptions,
   CACHE_SCHEMA_VERSION,
+  clearAnalysisFeatures,
+  openClipCache,
   computeTripKey,
   openAnalysisCache,
   tripKeyInput,
@@ -180,6 +182,16 @@ describe('openAnalysisCache features', () => {
     const read = (await cache.getFeatures(['v.mp4:1:1'])).get('v.mp4:1:1');
 
     expect(read).toEqual(features);
+  });
+
+  it('reads features and posterless markers together, ignoring missing records', async () => {
+    const cache = await open({ dbName: uniqueDbName() });
+    const features = tier1();
+    await cache.putFeatures([{ itemId: 'photo', features }]);
+    await cache.putPosterless(['video']);
+    const records = await cache.getAnalysis?.(['video', 'missing', 'photo']);
+    expect(records?.features).toEqual(new Map([['photo', features]]));
+    expect(records?.posterless).toEqual(new Set(['video']));
   });
 
   it('marks a video as posterless without returning it as features (prd 3.2.3)', async () => {
@@ -375,6 +387,24 @@ describe('openAnalysisCache features', () => {
 });
 
 describe('openAnalysisCache overrides', () => {
+  it('clears feature and CLIP caches while retaining manual edits', async () => {
+    const dbName = uniqueDbName();
+    const cache = await open({ dbName });
+    const clip = await openClipCache('model', dbName);
+    try {
+      await cache.putOverrides('trip', OVERRIDES);
+      await cache.putFeatures([{ itemId: 'a', features: tier1({ tone: null }) }]);
+      await clip.put('pixels', new Float32Array([1]));
+      expect((await cache.getFeatures(['a'])).size).toBe(1);
+      await clearAnalysisFeatures(dbName);
+      expect((await cache.getFeatures(['a'])).size).toBe(0);
+      expect(await clip.get('pixels')).toBeNull();
+      expect(await cache.getOverrides('trip')).toEqual(OVERRIDES);
+    } finally {
+      clip.close();
+      cache.close();
+    }
+  });
   it('restores overrides when the same trip key is opened again', async () => {
     // prd 3.9.2
     const dbName = uniqueDbName();

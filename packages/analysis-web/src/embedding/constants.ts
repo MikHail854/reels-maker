@@ -10,6 +10,9 @@ export const ZERO_SHOT_LOGIT_SCALE = 100; // prd 3.3
  */
 export const EMBED_WASM_THREADS = 4;
 
+/** Above the default, reserve at least half the logical cores for decoding, metrics and faces. */
+export const EMBED_WASM_THREADS_LARGE = 6;
+
 /** Cache Storage bucket of model files; bump the suffix to drop every cached model. */
 export const MODEL_CACHE_NAME = 'trip-pack-models-v1';
 
