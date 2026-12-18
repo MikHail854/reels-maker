@@ -158,9 +158,14 @@ describe('selectedView', () => {
   it.each([SUMMARY_KEY, 'day:19844', SECTION_ALL, SECTION_REELS])(
     'keeps the picked view when it is %s',
     (picked) => {
-      expect(selectedView(entries, picked)).toBe(picked);
+      expect(selectedView(entries, picked, true)).toBe(picked);
     },
   );
+
+  it('falls back to all carousels when reels are picked but switched off', () => {
+    // FEATURES.reels off: the first release has no reels section
+    expect(selectedView(entries, SECTION_REELS, false)).toBe(SECTION_ALL);
+  });
 
   it('falls back to all carousels when the picked group disappeared', () => {
     expect(selectedView(entries, 'day:1')).toBe(SECTION_ALL);

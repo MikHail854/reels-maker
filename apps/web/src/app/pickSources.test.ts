@@ -73,6 +73,13 @@ describe('countMediaFiles', () => {
   it('ignores other types and system files', () => {
     const files = [file('A/1.heic'), file('A/2.MOV'), file('A/n.txt'), file('A/.thumbnails/3.jpg')];
 
-    expect(countMediaFiles(files)).toBe(2);
+    expect(countMediaFiles(files, true)).toBe(2);
+  });
+
+  it('ignores videos when video is off', () => {
+    // prd 3.1.2: photo-only release (FEATURES.video off)
+    const files = [file('A/1.heic'), file('A/2.MOV'), file('A/3.mp4')];
+
+    expect(countMediaFiles(files, false)).toBe(1);
   });
 });

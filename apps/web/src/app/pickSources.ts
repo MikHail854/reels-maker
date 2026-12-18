@@ -6,6 +6,8 @@
 import { makeMediaItemId } from '@trip-pack/core';
 import { classifyFile, type PickedFile } from '@trip-pack/media-web';
 
+import { FEATURES } from './features';
+
 /** One source of the selection; a file belongs to exactly one source. */
 export type PickSource = {
   /** Unique within the selection (React key, argument of {@link removeSource}). */
@@ -87,12 +89,18 @@ export function filesOfSources(sources: ReadonlyArray<PickSource>): ReadonlyArra
   return sources.flatMap((s) => s.files);
 }
 
-/** Files ingest would accept by name (prd 3.1.2): what the 3000 limit is compared with. */
-export function countMediaFiles(files: ReadonlyArray<PickedFile>): number {
+/**
+ * Files ingest would accept by name (prd 3.1.2): what the 3000 limit is compared with. Videos
+ * count only while `FEATURES.video` is on (the same switch as ingest's `acceptVideo`).
+ */
+export function countMediaFiles(
+  files: ReadonlyArray<PickedFile>,
+  acceptVideo: boolean = FEATURES.video,
+): number {
   let count = 0;
   for (const { file, relativePath } of files) {
     const { kind } = classifyFile(file.name, relativePath);
-    if (kind === 'photo' || kind === 'video') count++;
+    if (kind === 'photo' || (kind === 'video' && acceptVideo)) count++;
   }
   return count;
 }

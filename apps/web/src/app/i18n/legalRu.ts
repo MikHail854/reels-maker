@@ -3,6 +3,8 @@
  * send data, measure usage or take payments changes the privacy policy first. Update
  * {@link LEGAL_UPDATED} with every change of the meaning.
  */
+import { FEATURES } from '../features';
+
 export type LegalPageId = 'privacy' | 'terms';
 
 export type LegalSection = {
@@ -24,7 +26,8 @@ export const LEGAL_SECTIONS: Readonly<Record<LegalPageId, ReadonlyArray<LegalSec
     {
       title: 'Ваши файлы',
       paragraphs: [
-        'Фото и видео обрабатываются в браузере на вашем устройстве. Мы не получаем ни сами файлы, ни координаты, ни другие метаданные.',
+        (FEATURES.video ? 'Фото и видео' : 'Фото') +
+          ' обрабатываются в браузере на вашем устройстве. Мы не получаем ни сами файлы, ни координаты, ни другие метаданные.',
         'Исходные файлы только читаются: приложение их не меняет, не перемещает и не удаляет.',
       ],
     },
@@ -70,7 +73,8 @@ export const LEGAL_SECTIONS: Readonly<Record<LegalPageId, ReadonlyArray<LegalSec
     {
       title: 'Ваши материалы',
       paragraphs: [
-        'Права на ваши фото и видео, а также на готовые карусели и рилсы остаются у вас.',
+        (FEATURES.video ? 'Права на ваши фото и видео' : 'Права на ваши фото') +
+          ', а также на готовые подборки остаются у вас.',
         'Вы отвечаете за то, что имеете право использовать эти материалы и что у вас есть согласие людей на них, если оно требуется.',
       ],
     },

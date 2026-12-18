@@ -57,6 +57,11 @@ export type IngestOptions = {
   readonly dateRange?: DateRange | null;
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: IngestProgress) => void;
+  /**
+   * Accept video files (default true). False → videos are skipped and counted like files of
+   * another type (prd 3.1.2), for a photo-only release.
+   */
+  readonly acceptVideo?: boolean;
   /** Files read in parallel; non-finite or < 1 falls back to the default (4). */
   readonly concurrency?: number;
   /**
@@ -145,13 +150,13 @@ type Accepted =
 type Classified = { accepted: Accepted[]; other: number; system: number };
 
 /** prd 3.1.2: accepted types; system files and other types are counted apart; repeated ids dropped. */
-function classifyPicked(picked: ReadonlyArray<PickedFile>): Classified {
+function classifyPicked(picked: ReadonlyArray<PickedFile>, acceptVideo: boolean): Classified {
   const out: Classified = { accepted: [], other: 0, system: 0 };
   const seen = new Set<string>();
   for (const p of picked) {
     const k = classifyFile(p.file.name, p.relativePath);
     if (k.kind === 'system') out.system++;
-    else if (k.kind === 'other') out.other++;
+    else if (k.kind === 'other' || (k.kind === 'video' && !acceptVideo)) out.other++;
     else {
       const id = makeMediaItemId(p.relativePath, p.file.size, p.file.lastModified);
       if (seen.has(id)) continue; // the same file picked twice
@@ -442,7 +447,7 @@ export async function ingest(
   options: IngestOptions = {},
 ): Promise<IngestResult> {
   const offsetResolver = options.offsetResolver ?? browserOffsetMin;
-  const classified = classifyPicked(picked);
+  const classified = classifyPicked(picked, options.acceptVideo ?? true);
   const built = await mapPool(
     classified.accepted,
     poolSize(options.concurrency),

@@ -27,6 +27,7 @@ import {
 } from '@trip-pack/core';
 import { browserOffsetMin, ingest, type PickedFile } from '@trip-pack/media-web';
 
+import { FEATURES } from '../app/features';
 import { DRAFT_STRIP_INTERVAL_MS } from '../app/progress';
 import { reportRunError, withItemErrorIds } from './errors';
 import { startMainThreadLoad } from './mainThreadLoad';
@@ -75,6 +76,8 @@ export type RunTripOptions = {
   /** Warnings as they happen (`E_TOO_MANY_FILES`, `E_MODEL_LOAD_FAILED`, `E_STORAGE_QUOTA`). */
   readonly onWarning?: (warning: AppError) => void;
   readonly draftEvery?: number;
+  /** Ingest video files (prd 3.1.2). Default: `FEATURES.video` (off for the photo-only release). */
+  readonly acceptVideo?: boolean;
   /** Default: {@link defaultRunTripDeps}. */
   readonly deps?: RunTripDeps;
 };
@@ -132,6 +135,7 @@ async function prepare(options: RunTripOptions) {
     dependencies,
     ingest(options.picked, {
       dateRange: settings.dateRange,
+      acceptVideo: options.acceptVideo ?? FEATURES.video,
       offsetResolver: options.deps?.offsetResolver ?? browserOffsetMin,
       ...(options.signal ? { signal: options.signal } : {}),
       onProgress: (p) => options.onProgress?.({ stage: 'ingest', ...p }),

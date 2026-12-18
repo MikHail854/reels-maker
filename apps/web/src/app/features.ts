@@ -10,4 +10,15 @@ export const FEATURES = {
    * overrides kept but ignored.
    */
   autoEnhance: false,
+  /**
+   * Video files: picking, ingest, posters, clips in carousels (prd 3.1.2, 3.2.3). Parked
+   * 2026-12-18: the first release is photo-only. Off → the picker offers images only, ingest skips
+   * videos as files of another type, no video reaches analysis, carousels or export.
+   */
+  video: false,
+  /**
+   * The «Рилсы» review section (MVP-2 reels). Parked 2026-12-18: the first release has no reels.
+   * Off → the section is hidden and a stored `reels` selection falls back to all carousels.
+   */
+  reels: false,
 } as const;

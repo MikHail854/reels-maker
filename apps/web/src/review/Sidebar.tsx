@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { FEATURES } from '../app/features';
 import { t } from '../app/i18n/ru';
 import { FOCUS_RING } from '../components/ui/styles';
 import type { GroupNavProps } from './GroupChips';
@@ -103,21 +104,20 @@ export function ReviewSections({
 }) {
   return (
     <div className="flex gap-1 rounded-card border border-line p-1 lg:flex-col">
-      {[
-        [SECTION_ALL, 'Все подборки'],
-        [SECTION_REELS, 'Рилсы'],
-      ].map(([key, label]) => (
-        <button
-          key={key}
-          type="button"
-          aria-pressed={selected === key}
-          className={`flex-1 rounded-btn px-3 py-2.5 text-sm font-medium lg:text-left ${selected === key ? 'bg-sel text-ink' : 'text-nav-fg hover:bg-sel'}`}
-          onClick={() => select(key!)}
-          data-testid={`review-section-${key!}`}
-        >
-          {label}
-        </button>
-      ))}
+      {[[SECTION_ALL, 'Все подборки'], ...(FEATURES.reels ? [[SECTION_REELS, 'Рилсы']] : [])].map(
+        ([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={selected === key}
+            className={`flex-1 rounded-btn px-3 py-2.5 text-sm font-medium lg:text-left ${selected === key ? 'bg-sel text-ink' : 'text-nav-fg hover:bg-sel'}`}
+            onClick={() => select(key!)}
+            data-testid={`review-section-${key!}`}
+          >
+            {label}
+          </button>
+        ),
+      )}
     </div>
   );
 }

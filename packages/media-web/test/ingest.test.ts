@@ -294,6 +294,29 @@ describe('ingest — file types', () => {
     expect(result.skippedOtherCount).toBe(0);
   });
 
+  it('skips videos as other types when acceptVideo is false', async () => {
+    // prd 3.1.2: photo-only release (FEATURES.video off)
+    const files: PickedFile[] = [
+      picked(fileOf(fx.exifWithOffset, 'IMG_1.JPG')),
+      picked(fileOf(fx.androidMp4, 'VID_1.mp4')),
+    ];
+
+    const result = await ingest(files, { acceptVideo: false });
+
+    expect(result.items.map((i) => i.fileName)).toEqual(['IMG_1.JPG']);
+    expect(result.files.size).toBe(1);
+    expect(result.skippedOtherCount).toBe(1);
+  });
+
+  it('throws E_NO_VALID_MEDIA when only videos are picked and acceptVideo is false', async () => {
+    // prd 3.1.2, prd §4
+    const error = await errorOf(
+      ingest([picked(fileOf(fx.androidMp4, 'VID_1.mp4'))], { acceptVideo: false }),
+    );
+
+    expect(error.code).toBe('E_NO_VALID_MEDIA');
+  });
+
   it('ignores the second pick when the same file is picked twice', async () => {
     // prd 3.1.1: a folder dropped twice is not a duplicate of itself
     const file = fileOf(fx.exifWithOffset, 'IMG_1.JPG');

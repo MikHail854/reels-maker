@@ -16,7 +16,7 @@ consistent look. Platforms: web → Android/iOS. Pivot to "Trip Pack" decided on
 | MVP-1.8 | Redesign (variant A, light/dark), slide formats 4:5/3:4/1:1/original, day groups + publication order, per-carousel save + save-all (originals export dropped), offline caption drafts | built (2026-12-10; T53–T67, cleanup/E2E/axe T66); owner eye-check on desktop and phone pending; AI captions spike T68 parked | `.claude/tasks/prd.md` 3.22, `tasks.md` (T53–T66) |
 | MVP-1.9 | Undo/redo of review edits (50 steps, Ctrl+Z), per-carousel save = browser ZIP download, download progress bar | built (2026-12-11; T72–T74); owner eye-check pending | `.claude/tasks/prd.md` 3.24, `tasks.md` (T72–T74) |
 | MVP-1.10 | Analysis speed: all decoding in one decode worker (fallback in-thread), video poster = key frame ≤ 10 %, main-thread long tasks + decode backend in the perf report | built (2026-12-17; T75–T78): Astana trip 61.9 → 57.1 s like-for-like; owner re-run in own Chrome pending; next bottleneck CLIP | `.claude/tasks/prd.md` 3.25, `docs/perf.md` |
-| MVP-2 | Reels: per chapter + "Итоги поездки" | backlog | draft spec `.claude/tasks/prd-reels-draft.md` + below |
+| MVP-2 | Reels: per chapter + "Итоги поездки" | backlog; **first release is photo-only without reels** (owner 2026-12-18): video ingest/clips and the «Рилсы» section are built but hidden by `FEATURES.video` / `FEATURES.reels` (apps/web/src/app/features.ts), resume after the release | draft spec `.claude/tasks/prd-reels-draft.md` + below |
 | 3 | Official track recommendation + AI extras | backlog | below |
 | 4 | Editor and formats | backlog | below |
 | 5 | Mobile apps | backlog | below (may move before 6 — see note) |

@@ -20,6 +20,7 @@ import {
   type TripPlan,
 } from '@trip-pack/core';
 
+import { FEATURES } from '../app/features';
 import type { CarouselKey } from './edits';
 
 /** One carousel of an entry (prd 3.22.6.4). */
@@ -199,9 +200,14 @@ export const SECTION_REELS = 'reels';
 
 /**
  * What the main area shows (prd 3.22.6.4): the picked section or the picked entry's key while that
- * entry exists, else `SECTION_ALL` (also the view on open, right after the analysis).
+ * entry exists, else `SECTION_ALL` (also the view on open, right after the analysis). The reels
+ * section exists only while `reelsEnabled` (`FEATURES.reels`).
  */
-export function selectedView(entries: ReadonlyArray<EntryModel>, picked: string | null): string {
-  if (picked === SECTION_REELS) return SECTION_REELS;
+export function selectedView(
+  entries: ReadonlyArray<EntryModel>,
+  picked: string | null,
+  reelsEnabled: boolean = FEATURES.reels,
+): string {
+  if (picked === SECTION_REELS) return reelsEnabled ? SECTION_REELS : SECTION_ALL;
   return entries.find((e) => e.key === picked)?.key ?? SECTION_ALL;
 }

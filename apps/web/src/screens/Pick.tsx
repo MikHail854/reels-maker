@@ -4,6 +4,7 @@ import { type DragEvent, useId, useMemo, useRef, useState } from 'react';
 
 import { dateRangeFromDays, daysFromDateRange } from '../app/dateRange';
 import { DEV_TOOLS } from '../app/devTools';
+import { FEATURES } from '../app/features';
 import { t } from '../app/i18n/ru';
 import { countMediaFiles } from '../app/pickSources';
 import { useApp } from '../app/store';
@@ -18,7 +19,7 @@ import { Button } from '../components/ui/Button';
 export const MOBILE_MAX_FILES = 500;
 
 /** Accepted by the multi-select dialog (prd 3.1.2); ingest filters precisely. */
-const ACCEPT = 'image/*,video/*,.heic,.heif,.mov,.m4v';
+const ACCEPT = FEATURES.video ? 'image/*,video/*,.heic,.heif,.mov,.m4v' : 'image/*,.heic,.heif';
 
 function isCoarsePointer(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;

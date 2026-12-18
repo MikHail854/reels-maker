@@ -26,7 +26,7 @@ test.describe('errors and degradation', () => {
     await expect(blocking).toHaveAttribute('data-code', 'E_NO_VALID_MEDIA', {
       timeout: RUN_TIMEOUT_MS,
     });
-    await expect(blocking).toContainText('Нет подходящих фото и видео');
+    await expect(blocking).toContainText('Нет подходящих фото');
     await blocking.getByTestId('restart').click();
     await expect(page.getByTestId('screen-pick')).toBeVisible();
   });

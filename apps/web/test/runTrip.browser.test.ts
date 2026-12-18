@@ -156,6 +156,20 @@ function reasons(
 }
 
 describe('runTrip (fixture trip, browser)', () => {
+  it('leaves videos out of the plan when acceptVideo is false', async () => {
+    // prd 3.1.2: photo-only release (FEATURES.video off)
+    const session = await runTrip({
+      picked: trip.picked,
+      settings: SETTINGS,
+      deps: deps(),
+      acceptVideo: false,
+    });
+
+    expect(session.applied.plan.chapters.flatMap((c) => c.videoIds)).toEqual([]);
+    expect(session.timings?.tasks.poster).toBeUndefined();
+    expect(session.ingest.skippedOtherCount).toBeGreaterThanOrEqual(trip.videos.length);
+  }, 120_000);
+
   it('builds a schema-valid plan with chapters, a summary and every exclusion reason', async () => {
     const drafts: number[] = [];
 
@@ -165,6 +179,7 @@ describe('runTrip (fixture trip, browser)', () => {
       deps: deps(),
       draftEvery: 10,
       onDraft: (d) => drafts.push(d.analyzed),
+      acceptVideo: true, // the video path stays tested while FEATURES.video is off
     });
 
     expect(safeParseTripPlan(session.plan).ok).toBe(true);
